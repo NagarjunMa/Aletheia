@@ -354,6 +354,7 @@ export async function generateYcApplication(
     }
     completeGrounding("success", { ready: context.readiness.ready });
     const reviewedEvidence = context.reviewedEvidence;
+    const observeCheck = reviewedEvidence ? timing?.reviewedCheck : undefined;
     if (reviewedEvidence) timing?.config({ claimSelection: "reviewed_draft" });
     timing?.metrics({
       sourceChars: context.sources.reduce(
@@ -645,6 +646,7 @@ export async function generateYcApplication(
     });
     const processingTime = dependencies.now() - startedAt;
     timing?.enter("postProcessing");
+    observeCheck?.("provider_response");
     timing?.metrics({
       inputUnits: message.usage.input_tokens,
       outputUnits: message.usage.output_tokens,
@@ -663,8 +665,10 @@ export async function generateYcApplication(
         : {}),
     });
     validationStage = "tool_parse";
-    if (message.stop_reason === "max_tokens")
+    if (message.stop_reason === "max_tokens") {
+      observeCheck?.("tool_envelope");
       throw new YcApplicationStructuredOutputError("YC_TOOL_TRUNCATED");
+    }
     let plannedAnswers;
     if (plannedOptions) {
       try {
@@ -674,30 +678,35 @@ export async function generateYcApplication(
       }
     }
     const draftedAnswers = reviewedEvidence
-      ? parseReviewedDrafts(message, questions.length).map((item) => {
-          assertApplicationAnswerFraming(item.body.trim());
-          const draft = validateReviewedDraft({
-            item,
-            facts: reviewedEvidence.facts,
-            excludedClaims: reviewedEvidence.excludedClaims,
-            requiredRoots: reviewedEvidence.requiredRoots,
-            projectTitles: reviewedEvidence.projectTitles,
-            constraint: applicationConstraint,
-          });
-          return {
-            usedSources: draft.usedSources,
-            questionId: item.id,
-            body: draft.body,
-            claims: draft.claims.map((claim) => ({
-              ...claim,
-              sourceIds: [claim.source_id],
-            })),
-            fingerprintPatternCount: draft.fingerprintPatternCount,
-          };
-        })
+      ? parseReviewedDrafts(message, questions.length, observeCheck).map(
+          (item) => {
+            observeCheck?.("application_framing");
+            assertApplicationAnswerFraming(item.body.trim());
+            const draft = validateReviewedDraft({
+              item,
+              facts: reviewedEvidence.facts,
+              excludedClaims: reviewedEvidence.excludedClaims,
+              requiredRoots: reviewedEvidence.requiredRoots,
+              projectTitles: reviewedEvidence.projectTitles,
+              constraint: applicationConstraint,
+              ...(observeCheck ? { observeCheck } : {}),
+            });
+            return {
+              usedSources: draft.usedSources,
+              questionId: item.id,
+              body: draft.body,
+              claims: draft.claims.map((claim) => ({
+                ...claim,
+                sourceIds: [claim.source_id],
+              })),
+              fingerprintPatternCount: draft.fingerprintPatternCount,
+            };
+          },
+        )
       : undefined;
     if (draftedAnswers && reviewedEvidence) {
       validationStage = "grounding";
+      observeCheck?.("approval_refresh");
       const usedSources = new Map(
         draftedAnswers.flatMap(({ usedSources }) =>
           usedSources.map((source) => [source.id, source] as const),
@@ -714,6 +723,7 @@ export async function generateYcApplication(
           ? getApplicationBatchToolInput(message)
           : [{ questionId: "q1", ...dependencies.parseMessage(message) }]);
     validationStage = "batch_contract";
+    observeCheck?.("batch_contract");
     const byId = new Map(
       parsedAnswers.map((answer) => [answer.questionId, answer]),
     );
@@ -759,6 +769,7 @@ export async function generateYcApplication(
       const draft = draftedAnswers?.[index];
       if (draft) {
         validationStage = "grounding";
+        observeCheck?.("answer_distinctness");
         checkDistinct(
           draft.claims,
           normalizedQuestions.indexOf(normalizedQuestions[index]!) + 1,
@@ -804,6 +815,7 @@ export async function generateYcApplication(
         selectedClaims: sanitized.output.claims,
       });
     }
+    observeCheck?.("release");
     const answers = validatedAnswers.map((answer) => ({
       questionId: answer.questionId,
       question: answer.question,

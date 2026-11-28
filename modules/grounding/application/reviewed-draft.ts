@@ -3,6 +3,7 @@ import { z } from "zod";
 import { separateJobContext } from "@/lib/ai/prompts/job-context";
 import { scanForInjection } from "@/lib/ai/prompts/injection-heuristic";
 import { isGroundedTextSafe, stripSurrogates } from "@/lib/ai/sanitizer";
+import type { ObserveReviewedCheck } from "@/lib/generation-timing";
 import {
   evidenceFactFields,
   readFactReview,
@@ -215,20 +216,39 @@ export const reviewedDraftTool = {
   }) as Anthropic.Messages.Tool["input_schema"],
 };
 
+function isClaimShapeIssue(issue: z.ZodError["issues"][number]): boolean {
+  return (
+    issue.path.includes("claims") ||
+    (issue.code === "invalid_union" &&
+      issue.errors.some(
+        (branch) => branch.length > 0 && branch.every(isClaimShapeIssue),
+      ))
+  );
+}
+
 export function parseReviewedDrafts(
   message: Anthropic.Messages.Message,
   count: number,
+  observeCheck?: ObserveReviewedCheck,
 ) {
+  observeCheck?.("tool_envelope");
   const blocks = message.content.filter((block) => block.type === "tool_use");
   const tool = blocks[0];
-  if (
-    message.stop_reason !== "tool_use" ||
-    blocks.length !== 1 ||
-    tool?.name !== reviewedDraftTool.name
-  )
+  if (message.stop_reason !== "tool_use" || blocks.length !== 1 || !tool)
     throw new AtomicClaimValidationError("CLAIM_SCHEMA");
+  observeCheck?.("tool_name");
+  if (tool.name !== reviewedDraftTool.name)
+    throw new AtomicClaimValidationError("CLAIM_SCHEMA");
+  observeCheck?.("tool_input");
   const result = selectionSchema.safeParse(tool.input);
-  if (!result.success || result.data.items.length !== count)
+  if (!result.success) {
+    const [firstIssue] = result.error.issues;
+    if (observeCheck && firstIssue && isClaimShapeIssue(firstIssue))
+      observeCheck("claim_shape", "rejected");
+    throw new AtomicClaimValidationError("CLAIM_SCHEMA");
+  }
+  observeCheck?.("item_ids");
+  if (result.data.items.length !== count)
     throw new AtomicClaimValidationError("CLAIM_SCHEMA");
   const byId = new Map(result.data.items.map((item) => [item.id, item]));
   const ordered = Array.from({ length: count }, (_, index) =>
@@ -239,7 +259,10 @@ export function parseReviewedDrafts(
   const gaps = ordered.flatMap((item, index) =>
     item && "gap" in item ? [index + 1] : [],
   );
-  if (gaps.length) throw new ReviewedDraftGap(gaps);
+  if (gaps.length) {
+    observeCheck?.("evidence_gap");
+    throw new ReviewedDraftGap(gaps);
+  }
   return ordered.filter((item): item is ReviewedDraft =>
     Boolean(item && "body" in item),
   );
@@ -433,6 +456,7 @@ export function validateReviewedDraft(input: {
   projectTitles?: ReadonlyMap<string, string>;
   requiredRoots?: readonly string[];
   trustedIdentity?: CandidateIdentity;
+  observeCheck?: ObserveReviewedCheck;
 }) {
   const { item, constraint } = input;
   const isEmail =
@@ -458,12 +482,15 @@ export function validateReviewedDraft(input: {
   );
   const explicitlyAttributed = new Set<string>();
   const claims = item.claims.map((claim) => {
+    input.observeCheck?.("claim_source");
     const fact = byId.get(claim.id);
     if (!fact || used.has(claim.id))
       throw new AtomicClaimValidationError("CLAIM_SOURCE");
     const original = normalizeVerbatimClaimText(claim.text);
+    input.observeCheck?.("claim_wording");
     if (original !== fact.content)
       throw new AtomicClaimValidationError("CLAIM_REWRITE");
+    input.observeCheck?.("claim_attribution");
     const originalProjects = mentions(original);
     const fitted =
       constraint.category === "linkedin_connection" &&
@@ -486,6 +513,7 @@ export function validateReviewedDraft(input: {
       throw new AtomicClaimValidationError("CLAIM_COVERAGE");
     if (namedProjects.some(({ independent }) => independent))
       explicitlyAttributed.add(displayedFact.id);
+    input.observeCheck?.("claim_exclusion");
     if (isExcluded(fact.content))
       throw new AtomicClaimValidationError("CLAIM_EXCLUDED");
     if (fitted) {
@@ -502,13 +530,18 @@ export function validateReviewedDraft(input: {
     };
   });
   const body = signature ? [draftBody, signature].join("\n\n") : draftBody;
+  input.observeCheck?.("output_framing");
   if (
     isEmail !== Boolean(subject) ||
     /—|\s--\s/u.test(body) ||
-    (subject !== undefined && !SUBJECTS.includes(subject)) ||
-    (constraint.category === "yc_application" && body.length > 3_000)
+    (subject !== undefined && !SUBJECTS.includes(subject))
   )
     throw new AtomicClaimValidationError("CLAIM_COVERAGE");
+  if (constraint.category === "yc_application" && body.length > 3_000) {
+    input.observeCheck?.("channel_limit");
+    throw new AtomicClaimValidationError("CLAIM_COVERAGE");
+  }
+  input.observeCheck?.("story_selection");
   if (
     !includesSelectedEvidence(
       input.requiredRoots ?? [],
@@ -518,6 +551,7 @@ export function validateReviewedDraft(input: {
     throw new AtomicClaimValidationError("CLAIM_SOURCE");
   const roots = new Set(sources.map(({ rootId }) => rootId));
   if (roots.size > 1) {
+    input.observeCheck?.("claim_attribution");
     const paragraphs = draftBody.split(/\n[ \t]*\n/u);
     if (
       sources.some(
@@ -547,6 +581,8 @@ export function validateReviewedDraft(input: {
       ? undefined
       : INVITATIONS.find((phrase) => ending.endsWith(phrase));
   const invitationStart = invitation ? ending.length - invitation.length : 0;
+  if (constraint.category !== "yc_application")
+    input.observeCheck?.("output_framing");
   if (
     constraint.category !== "yc_application" &&
     (!invitation || !/\s/u.test(draftBody[invitationStart - 1] ?? ""))
@@ -565,6 +601,7 @@ export function validateReviewedDraft(input: {
     sources,
     excludedClaims: input.excludedClaims,
     requireVerbatimClaims: true,
+    ...(input.observeCheck ? { observeCheck: input.observeCheck } : {}),
     ...(invitation
       ? {
           scopedFields: [

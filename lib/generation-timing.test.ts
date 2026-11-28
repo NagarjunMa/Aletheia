@@ -3,6 +3,25 @@ import { createGenerationTiming } from "./generation-timing";
 import { sanitizeLogFields } from "./logging-core";
 
 describe("generation timing", () => {
+  it("projects only bounded reviewed checks through compensation and the log redactor", () => {
+    const timing = createGenerationTiming(() => 0);
+    timing.enter("postProcessing");
+    timing.reviewedCheck("provider_response");
+    timing.reviewedCheck("tool_envelope");
+    timing.reviewedCheck("tool_name");
+    timing.reviewedCheck("tool_input");
+    timing.reviewedCheck("claim_shape", "rejected");
+    timing.reviewedCheck("FORGED_VALUE_CANARY" as never);
+    timing.enter("refund");
+    const summary = timing.finish(502);
+    expect(summary).toMatchObject({
+      failedStage: "postProcessing",
+      reviewedChecks: { lastPassed: "tool_name", failed: "claim_shape" },
+    });
+    expect(sanitizeLogFields(summary)).toEqual(summary);
+    expect(JSON.stringify(summary)).not.toContain("FORGED_VALUE_CANARY");
+  });
+
   it("preserves a safe failure cause through refund and ignores arbitrary or late codes", () => {
     const timing = createGenerationTiming(() => 0);
     timing.enter("model");

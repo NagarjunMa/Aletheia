@@ -69,6 +69,34 @@ type Config = Partial<
 type Stage = (typeof STAGES)[number];
 type Category = (typeof CATEGORIES)[number];
 type Metrics = Partial<Record<(typeof METRICS)[number], number>>;
+const REVIEWED_CHECKS = [
+  "provider_response",
+  "tool_envelope",
+  "tool_name",
+  "tool_input",
+  "claim_shape",
+  "item_ids",
+  "evidence_gap",
+  "application_framing",
+  "claim_source",
+  "claim_wording",
+  "claim_attribution",
+  "claim_exclusion",
+  "output_framing",
+  "story_selection",
+  "output_safety",
+  "content_proof",
+  "channel_limit",
+  "approval_refresh",
+  "batch_contract",
+  "answer_distinctness",
+  "release",
+] as const;
+type ReviewedCheck = (typeof REVIEWED_CHECKS)[number];
+export type ObserveReviewedCheck = (
+  check: ReviewedCheck,
+  failureDetail?: "rejected",
+) => void;
 const MAX_NUMBER = 1_000_000_000;
 // Shared with the offline projection; never accept arbitrary error text/codes.
 export const GENERATION_FAILURE_CODES = [
@@ -106,6 +134,8 @@ export function createGenerationTiming(
   const metrics: Metrics = {};
   const config: Config = {};
   let finished: ReturnType<typeof snapshot> | undefined;
+  let activeReviewedCheck: ReviewedCheck | undefined;
+  let lastPassedReviewedCheck: ReviewedCheck | undefined;
   function tick() {
     const delta = now() - initial;
     if (Number.isFinite(delta))
@@ -127,9 +157,32 @@ export function createGenerationTiming(
       stages: { ...stages },
       metrics: { ...metrics },
       config: { ...config },
+      ...(activeReviewedCheck
+        ? {
+            reviewedChecks:
+              status < 400
+                ? { lastPassed: activeReviewedCheck }
+                : {
+                    lastPassed: lastPassedReviewedCheck ?? null,
+                    failed: activeReviewedCheck,
+                  },
+          }
+        : {}),
     };
   }
   return {
+    reviewedCheck(check: ReviewedCheck, failureDetail?: "rejected") {
+      if (
+        finished ||
+        !REVIEWED_CHECKS.includes(check) ||
+        check === activeReviewedCheck
+      )
+        return;
+      // A schema failure can refine the active check without marking it passed.
+      if (failureDetail !== "rejected")
+        lastPassedReviewedCheck = activeReviewedCheck;
+      activeReviewedCheck = check;
+    },
     failure(code: (typeof GENERATION_FAILURE_CODES)[number]) {
       if (!finished && GENERATION_FAILURE_CODES.includes(code))
         failureCode = code;

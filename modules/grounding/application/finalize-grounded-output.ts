@@ -4,6 +4,7 @@ import {
   type OutputConstraint,
 } from "@/lib/ai/output-constraints";
 import { inspectGroundedText } from "@/lib/ai/sanitizer";
+import type { ObserveReviewedCheck } from "@/lib/generation-timing";
 import type { CandidateIdentity } from "@/modules/candidate-context/domain/candidate-context.types";
 import {
   normalizeClaimText,
@@ -55,7 +56,9 @@ export function finalizeGroundedOutput(input: {
   requireVerbatimClaims?: boolean;
   /** Caller-scoped server identity, allowed only for the exact rendered terminal block. */
   trustedIdentity?: CandidateIdentity;
+  observeCheck?: ObserveReviewedCheck;
 }) {
+  input.observeCheck?.("output_safety");
   const inspectedBody = input.requireVerbatimClaims
     ? normalizeClaimText(input.body)
     : input.body;
@@ -68,6 +71,7 @@ export function finalizeGroundedOutput(input: {
       input.subject,
       input.platform,
     ).fingerprintPatterns.length;
+  input.observeCheck?.("content_proof");
   let body = input.body;
   if (input.trustedIdentity?.fullName) {
     const terminal = `\n\n${groundedSignature(input.trustedIdentity)}`;
@@ -95,6 +99,7 @@ export function finalizeGroundedOutput(input: {
   });
   if (input.scopedFields)
     validateAtomicOutput({ ...proof, fields: input.scopedFields });
+  input.observeCheck?.("channel_limit");
   const actualCount = countOutputUnits(input.body, input.bodyConstraint.unit);
   if (
     actualCount < input.bodyConstraint.minimum ||

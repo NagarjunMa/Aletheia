@@ -2870,3 +2870,8 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 - After optional framing is exhausted, the server can use a specifically related, separately approved shorter implementation statement from the same project. The final validator still enforces grounding, invitation, qualifications and the selected cap. Both approvals are rechecked under the caller's account.
 - The red run reproduced both Cal HTTP 502s and the unit output-limit error. Hosted acceptance is still open. See docs/operations/ale-80-reviewed-evidence.md.
 - Independent review showed why inferred wording changes are unreliable for literal claims. The final implementation requires exact current approvals for both versions and applies the existing exclusion predicate to the original and displayed text. A fresh review of this design remains pending after the three earlier review rounds.
+
+## 2026-11-28 — ALE-81 reviewed draft diagnostics
+
+- Started `feat/ale-81-reviewed-draft-diagnostics` from main at `4502462` in a separate worktree. Risk is Critical because the checks run beside private evidence and generated text.
+- Red tests reproduced missing rejection checkpoints and a malformed gap incorrectly classified as a malformed claim. The 1,400 focused tests pass with bounded check names and the existing response and compensation contracts. The Cal and Overjet results are synthetic. See docs/operations/ale-81-reviewed-draft-diagnostics.md.
