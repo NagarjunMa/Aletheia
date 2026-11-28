@@ -2437,14 +2437,41 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
         { copied: true, limit: 300, compact: true },
         { copied: false, limit: 200, compact: true, revoke: true },
         { copied: false, limit: 200, compact: true, exclude: true },
+        { copied: false, limit: 200, check: ["tool_name", "tool_envelope"] },
+        { copied: false, limit: 200, check: ["tool_input", "tool_name"] },
+        { copied: false, limit: 200, check: ["item_ids", "tool_input"] },
+        { copied: false, limit: 200, check: ["claim_shape", "tool_name"] },
+        { copied: false, limit: 200, check: ["claim_source", "item_ids"] },
+        { copied: false, limit: 200, check: ["claim_wording", "claim_source"] },
+        {
+          copied: false,
+          limit: 200,
+          check: ["channel_limit", "content_proof"],
+        },
       ] as const)(
-        "fits the reviewed Cal note ($limit chars, copied=$copied, compact=$compact, revoke=$revoke, exclude=$exclude)",
+        "checks the reviewed Cal note ($limit chars, copied=$copied, compact=$compact, revoke=$revoke, exclude=$exclude, check=$check)",
         async (scenario) => {
           const { copied, limit } = scenario;
           const compact = "compact" in scenario;
           const revoke = "revoke" in scenario;
           const exclude = "exclude" in scenario;
+          const check = "check" in scenario ? scenario.check : undefined;
+          const failure = check?.[0];
+          const logger = {
+            info: vi.fn(),
+            warn: vi.fn(),
+            error: vi.fn(),
+            debug: vi.fn(),
+            child: vi.fn(),
+          };
+          const spy = vi
+            .spyOn(loggerModule, "createRequestLogger")
+            .mockReturnValue(logger);
           vi.stubEnv("REVIEWED_DRAFTS_ENABLED", "true");
+          vi.stubEnv(
+            "VERCEL_GIT_COMMIT_SHA",
+            "45024623be74ed4ada9eec2590d2e8005dca3f27",
+          );
           try {
             const baselineFact =
               "I built a record of automated AI agent decisions in order to trace approvals, in order to identify recurring errors, and in order to document recommendations from a prototype.";
@@ -2456,7 +2483,12 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                 : "";
             const longFact = compact
               ? "In order to " + purpose + continuation
-              : baselineFact;
+              : failure === "channel_limit"
+                ? baselineFact.replace(
+                    "a prototype.",
+                    "a prototype that was used solely for internal testing with synthetic approval records.",
+                  )
+                : baselineFact;
             const shorter = "To " + purpose + continuation;
             const framedNote =
               "Hi there, " + longFact + " Open to connecting? Thank you.";
@@ -2467,6 +2499,9 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                 ? reviewed(longFact, [longFact, shorter], 1, shorter)
                 : reviewed(longFact, [longFact], 1),
             ];
+            const acceptableStoryIds = [
+              "evidence:ae550000-1111-4111-8111-111111111111",
+            ];
             const exclusions: string[] = [];
             await useRealPreparation(exclusions, evidence);
             const input = copied
@@ -2474,15 +2509,17 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                 calPostBody +
                 "\n\n#ai"
               : calPostBody;
+            const inputCanary = check ? "\n\nINPUT_CANARY" : "";
+            let sourceId: string | undefined;
             mockAnthropicCreate
               .mockReset()
               .mockImplementationOnce(async (call) => {
                 const provider = JSON.parse(call.messages[0].content);
                 expect(provider.jobDescription).toBe(
-                  copied
+                  (copied
                     ? "Cal Carlisle\nAI Search Partner | US, Europe & UK\n\n" +
-                        calPostBody
-                    : calPostBody,
+                      calPostBody
+                    : calPostBody) + inputCanary,
                 );
                 expect(provider.postHashtags).toEqual(copied ? ["#ai"] : []);
                 expect(
@@ -2499,6 +2536,17 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                 const fact = provider.facts.find(
                   ({ content }: { content: string }) => content === longFact,
                 );
+                expect(
+                  provider.facts.some(({ rootId }: { rootId: string }) =>
+                    acceptableStoryIds.includes(rootId),
+                  ),
+                ).toBe(true);
+                expect(acceptableStoryIds).toContain(fact.rootId);
+                sourceId = fact.id;
+                const wording =
+                  failure === "claim_wording"
+                    ? longFact.replace("prototype", "production deployment")
+                    : longFact;
                 if (revoke) evidence[1] = reviewed(longFact, [longFact], 1);
                 if (exclude)
                   exclusions.push("In order   to trace approval decision");
@@ -2508,28 +2556,91 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                   content: [
                     {
                       type: "tool_use",
-                      name: "return_reviewed_drafts",
+                      name:
+                        failure === "tool_name"
+                          ? "TOOL_CANARY"
+                          : "return_reviewed_drafts",
                       input: {
                         items: [
-                          {
-                            id: "q1",
-                            body: framedNote,
-                            claims: [{ id: fact.id, text: longFact }],
-                          },
+                          failure === "tool_input"
+                            ? { id: "q1", gap: "INVALID_GAP_CANARY" }
+                            : {
+                                id: failure === "item_ids" ? "q2" : "q1",
+                                body: framedNote.replace(longFact, wording),
+                                claims: [
+                                  {
+                                    id:
+                                      failure === "claim_source"
+                                        ? "SOURCE_ID_CANARY"
+                                        : fact.id,
+                                    text:
+                                      failure === "claim_shape"
+                                        ? { private: "DRAFT_CANARY" }
+                                        : wording,
+                                  },
+                                ],
+                              },
                         ],
                       },
                     },
                   ],
                 };
               });
-            const response = await generateSparse(
-              copied ? input + "\n\n" + input : input,
-              sparseProfile,
-              limit,
+            const requestId = "a357246f-51bd-469d-b210-3c0457f40a3f";
+            const operationId = "de90b674-6cd4-4e1a-a53f-a18c71073377";
+            const request = makeRequest({
+              method: "POST",
+              headers: {
+                authorization: "Bearer test",
+                "x-request-id": requestId,
+                "x-aletheia-operation-id": operationId,
+              },
+              body: {
+                category: "linkedin_connection",
+                intent: "job_inquiry",
+                profileMarkdown: sparseProfile,
+                jd: (copied ? input + "\n\n" + input : input) + inputCanary,
+                connectionNoteLimit: limit,
+              },
+            });
+            const response = await POST(request);
+            expect(spy).toHaveBeenCalledWith("generate-route", request);
+            expect(spy.mock.calls[0]?.[1].headers.get("x-request-id")).toBe(
+              requestId,
             );
+            expect(
+              spy.mock.calls[0]?.[1].headers.get("x-aletheia-operation-id"),
+            ).toBe(operationId);
             expect(mockAnthropicCreate).toHaveBeenCalledTimes(1);
-            if (revoke || exclude) {
+            const records = logger.info.mock.calls
+              .map(([fields]) => fields)
+              .filter((fields) => fields.event === "generation.timing");
+            expect(records).toHaveLength(1);
+            expect(records[0]).toMatchObject({
+              deployment: "45024623be74ed4ada9eec2590d2e8005dca3f27",
+              durationMs: expect.any(Number),
+            });
+            const logged = JSON.stringify([
+              ...logger.info.mock.calls,
+              ...logger.warn.mock.calls,
+              ...logger.error.mock.calls,
+              ...logger.debug.mock.calls,
+            ]);
+            expect(logged).not.toMatch(
+              /(?:INPUT|DRAFT|SOURCE_ID|TOOL|INVALID_GAP)_CANARY/u,
+            );
+            expect(logged).not.toContain(longFact);
+            expect(logged).not.toContain(sourceId!);
+            expect(logged).not.toContain(evidence[1]!.id);
+            if (revoke || exclude || check) {
               expect(response.status).toBe(502);
+              await expect(response.json()).resolves.toMatchObject({
+                code: "PARSE_FAILED",
+              });
+              expect(records[0]?.reviewedChecks).toEqual({
+                failed: check?.[0] ?? "approval_refresh",
+                lastPassed: check?.[1] ?? "channel_limit",
+              });
               expect(
                 mockRpc.mock.calls.filter(
                   ([name]) => name === "release_generation_daily_slot",
@@ -2538,6 +2649,9 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
               return;
             }
             expect(response.status).toBe(200);
+            expect(records[0]?.reviewedChecks).toEqual({
+              lastPassed: "release",
+            });
             const output = await response.json();
             expect(output.body).toBe(
               compact
@@ -2558,6 +2672,7 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
               },
             });
           } finally {
+            spy.mockRestore();
             vi.unstubAllEnvs();
           }
         },

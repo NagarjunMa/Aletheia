@@ -1155,6 +1155,7 @@ async function handlePost(
 
     const processingTime = Date.now() - startTime;
     timing.enter("postProcessing");
+    if (reviewedEvidence) timing.reviewedCheck("provider_response");
     const tokenUsage = response.usage;
     timing.metrics({
       inputUnits: tokenUsage.input_tokens,
@@ -1229,7 +1230,7 @@ async function handlePost(
     });
 
     if (reviewedEvidence) {
-      const [item] = parseReviewedDrafts(response, 1);
+      const [item] = parseReviewedDrafts(response, 1, timing.reviewedCheck);
       if (!item) throw new AtomicClaimValidationError("CLAIM_SCHEMA");
       const draft = validateReviewedDraft({
         item,
@@ -1238,15 +1239,18 @@ async function handlePost(
         requiredRoots: reviewedEvidence.requiredRoots,
         projectTitles: reviewedEvidence.projectTitles,
         constraint,
+        observeCheck: timing.reviewedCheck,
         ...(category === "cold_email"
           ? { trustedIdentity: preparedGrounding.identity }
           : {}),
       });
+      timing.reviewedCheck("approval_refresh");
       await reviewedEvidence.recheck(
         draft.originalWordingSource
           ? [...draft.usedSources, draft.originalWordingSource]
           : draft.usedSources,
       );
+      timing.reviewedCheck("release");
       const quality = buildQualityMetadata({
         claims: draft.claims,
         sources: reviewedEvidence.facts,

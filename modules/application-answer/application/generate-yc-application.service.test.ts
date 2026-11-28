@@ -3633,6 +3633,9 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
     id: "ae800000-1111-4111-8111-111111111110",
     sortOrder: 0,
   };
+  const acceptableImpactStoryIds = [
+    "evidence:ae800000-1111-4111-8111-111111111110",
+  ];
   // Fictional analogues of the work discussed during the live testing.
   const accompanyingFacts = [
     {
@@ -3643,19 +3646,22 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
     },
     {
       title: "Device setup automation",
-      question: "Tell us about a manual workflow you improved. How did you measure the result?",
+      question:
+        "Tell us about a manual workflow you improved. How did you measure the result?",
       reviewedAction:
         "I wrote a script to apply and verify device settings on a lab fleet. In a controlled trial, I measured the setup time before and after the change and found that the script reduced the median time per device from forty minutes to twelve minutes. I checked the applied settings after each run to verify that the faster setup still produced the expected configuration.",
     },
     {
       title: "Volunteer scheduling backend",
-      question: "Describe a time you made an integration more reliable for its operators.",
+      question:
+        "Describe a time you made an integration more reliable for its operators.",
       reviewedAction:
         "I added retry handling and duplicate detection to a prototype volunteer scheduling integration. I replayed a synthetic stream of failed and repeated signups and checked that operators saw one assignment per volunteer and a clear status for each failed import. I showed the results to the scheduling team so they could distinguish unresolved imports from signups that had recovered.",
     },
     {
       title: "Browser draft assistant",
-      question: "What did you build that gave users more control over AI output?",
+      question:
+        "What did you build that gave users more control over AI output?",
       reviewedAction:
         "I built a preview and edit step for a prototype browser assistant. Users could inspect the proposed draft, change its wording, or discard it before copying, and I tested that no draft could be sent by the assistant. I also tested that the copy action used the latest edit instead of the original generated draft.",
     },
@@ -3701,16 +3707,64 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
   async function run(
     questions: string[],
     jd: string,
-    gapSlot = 0,
-    forged = false,
-    revoke = false,
-    repeated = false,
+    {
+      gapSlot = 0,
+      forged = false,
+      revoke = false,
+      refreshUnavailable = false,
+      repeated = false,
+      failure,
+    }: {
+      gapSlot?: number;
+      forged?: boolean;
+      revoke?: boolean;
+      refreshUnavailable?: boolean;
+      repeated?: boolean;
+      failure?:
+        | "tool_name"
+        | "item_ids"
+        | "claim_shape"
+        | "claim_source"
+        | "channel_limit";
+    } = {},
   ) {
+    const timing = createGenerationTiming();
+    const logger = createLogger("ale81-test");
+    const warn = vi.spyOn(logger, "warn");
+    const chosenAction =
+      failure === "channel_limit" ? "I built a prototype." : action;
+    const shortStory = { ...story, actions: chosenAction };
+    const approvedCandidate =
+      failure === "channel_limit"
+        ? {
+            ...candidate,
+            confirmedEvidence: [
+              {
+                ...shortStory,
+                factReview: prepareFactReview(shortStory, [
+                  {
+                    id: "ae800000-1111-4111-8111-111111111111",
+                    kind: "action",
+                    excerpt: chosenAction,
+                    confirmed: true,
+                  },
+                ]),
+              },
+              ...candidate.confirmedEvidence.slice(1),
+            ],
+          }
+        : candidate;
     const loadCandidateData = vi
       .fn()
-      .mockResolvedValueOnce(candidate)
+      .mockResolvedValueOnce(approvedCandidate)
       .mockResolvedValue(
-        revoke ? { ...candidate, confirmedEvidence: [] } : candidate,
+        revoke
+          ? { ...approvedCandidate, confirmedEvidence: [] }
+          : approvedCandidate,
+      );
+    if (refreshUnavailable)
+      loadCandidateData.mockRejectedValue(
+        new Error("VALIDATOR_MESSAGE_CANARY " + chosenAction),
       );
     const deps = dependencies({
       prepareGrounding: (input) =>
@@ -3730,30 +3784,56 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
             ),
           ).toEqual(questions);
           expect(payload.facts).toHaveLength(5);
+          expect(
+            payload.facts.some(({ rootId }: { rootId: string }) =>
+              acceptableImpactStoryIds.includes(rootId),
+            ),
+          ).toBe(true);
           const items = questions.map((question, index) => {
             const id = `q${index + 1}`;
-            if (index + 1 === gapSlot)
+            if (index + 1 === gapSlot) {
+              expect(question).toBe(unsupported);
               return { id, gap: "missing_reviewed_facts" };
+            }
+            const impactQuestion =
+              question === impact || question === impactRephrased;
             const target =
-              question === impact || question === impactRephrased || repeated
-                ? action
+              impactQuestion || repeated
+                ? chosenAction
                 : accompanyingFacts.find(
                     (entry) => entry.question === question,
                   )!.reviewedAction;
             const fact = payload.facts.find(
               ({ content }: { content: string }) => content === target,
             );
+            if (impactQuestion)
+              expect(acceptableImpactStoryIds).toContain(fact.rootId);
             const text = forged
               ? target.replace("prototype", "production")
               : target;
-            return { id, body: text, claims: [{ id: fact.id, text }] };
+            return {
+              id: failure === "item_ids" ? "q2" : id,
+              body: text,
+              claims: [
+                {
+                  id: failure === "claim_source" ? "SOURCE_ID_CANARY" : fact.id,
+                  text:
+                    failure === "claim_shape"
+                      ? { private: "DRAFT_CANARY" }
+                      : text,
+                },
+              ],
+            };
           });
           return {
             stop_reason: "tool_use",
             content: [
               {
                 type: "tool_use",
-                name: "return_reviewed_drafts",
+                name:
+                  failure === "tool_name"
+                    ? "TOOL_CANARY"
+                    : "return_reviewed_drafts",
                 input: { items: items.reverse() },
               },
             ],
@@ -3769,10 +3849,20 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
           request: { category: "yc_application", questions, jd },
           corsHeaders: {},
           applicationBaseUrl: "https://aletheia.live",
+          timing,
+          logger,
         },
         deps,
       );
-      return { response, deps, result: await response.json() };
+      return {
+        response,
+        deps,
+        result: await response.json(),
+        summary: timing.finish(response.status),
+        warningFields: warn.mock.calls.map(([fields]) =>
+          sanitizeLogFields(fields as Record<string, unknown>),
+        ),
+      };
     } finally {
       vi.unstubAllEnvs();
     }
@@ -3793,19 +3883,32 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
     [impact, ""],
     [impactRephrased, overjet],
     [impactRephrased, ""],
-  ])(
-    "answers %s with context %j",
-    async (question, jd) => {
-      const { response, result, deps } = await run([question], jd);
-      expect(response.status).toBe(200);
-      expect(result.answers).toMatchObject([
-        { question, body: action },
-      ]);
-      expect(result).toMatchObject({ creditCost: 4, creditsRemaining: 36 });
-      expect(deps.createMessage).toHaveBeenCalledTimes(1);
-      expect(deps.refundCredits).not.toHaveBeenCalled();
-    },
-  );
+  ])("answers %s with context %j", async (question, jd) => {
+    const { response, result, deps, summary } = await run([question], jd);
+    expect(response.status).toBe(200);
+    const words = action.split(/\s+/u).length;
+    expect(result.answers).toMatchObject([
+      {
+        question,
+        body: action,
+        word_count: words,
+        character_count: action.length,
+      },
+    ]);
+    expect(words).toBeGreaterThanOrEqual(50);
+    expect(words).toBeLessThanOrEqual(150);
+    expect(action.length).toBeLessThanOrEqual(3_000);
+    expect(result).toMatchObject({
+      creditCost: 4,
+      creditsRemaining: 36,
+      evalMetadata: { groundingValidationPassed: true },
+    });
+    expect(deps.createMessage).toHaveBeenCalledTimes(1);
+    expect(deps.refundCredits).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({
+      reviewedChecks: { lastPassed: "release" },
+    });
+  });
 
   it.each([3, 5])(
     "returns each of %i drafts in the original order",
@@ -3834,7 +3937,7 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
       ...accompanyingFacts.map(({ question }) => question),
     ];
     questions[3] = unsupported;
-    const first = await run(questions, overjet, 4);
+    const first = await run(questions, overjet, { gapSlot: 4 });
     expect(first.response.status).toBe(422);
     expect(first.result).toMatchObject({
       code: "INSUFFICIENT_GROUNDING",
@@ -3842,6 +3945,9 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
       evidenceGap: { reason: "missing_reviewed_facts", questionNumbers: [4] },
     });
     expect(first.result).not.toHaveProperty("answers");
+    expect(first.summary).toMatchObject({
+      reviewedChecks: { failed: "evidence_gap", lastPassed: "item_ids" },
+    });
     expect(first.deps.refundCredits).toHaveBeenCalledTimes(1);
     expect(first.deps.releaseRateLimit).toHaveBeenCalledTimes(1);
     const remaining = questions.filter((_, index) => index !== 3);
@@ -3856,7 +3962,9 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
   });
 
   it("refunds a fabricated deployment despite a valid reviewed fact ID", async () => {
-    const { response, result, deps } = await run([impact], overjet, 0, true);
+    const { response, result, deps, summary } = await run([impact], overjet, {
+      forged: true,
+    });
     expect(response.status).toBe(502);
     expect(result).toMatchObject({
       code: "YC_OUTPUT_INVALID",
@@ -3864,18 +3972,16 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
     });
     expect(deps.refundCredits).toHaveBeenCalledTimes(1);
     expect(deps.releaseRateLimit).toHaveBeenCalledTimes(1);
+    expect(summary).toMatchObject({
+      reviewedChecks: { failed: "claim_wording", lastPassed: "claim_source" },
+    });
   });
 
   it("refunds repeated reviewed claims for distinct questions", async () => {
     const questions = [impact, accompanyingFacts[0]!.question];
-    const { response, result, deps } = await run(
-      questions,
-      overjet,
-      0,
-      false,
-      false,
-      true,
-    );
+    const { response, result, deps } = await run(questions, overjet, {
+      repeated: true,
+    });
     expect(response.status).toBe(502);
     expect(result).toMatchObject({
       code: "YC_OUTPUT_INVALID",
@@ -3885,13 +3991,9 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
   });
 
   it("refunds a draft when approval was revoked during the model request", async () => {
-    const { response, result, deps } = await run(
-      [impact],
-      overjet,
-      0,
-      false,
-      true,
-    );
+    const { response, result, deps, summary } = await run([impact], overjet, {
+      revoke: true,
+    });
     expect(response.status).toBe(502);
     expect(result).toMatchObject({
       code: "YC_OUTPUT_INVALID",
@@ -3900,5 +4002,64 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
     expect(result).not.toHaveProperty("answers");
     expect(deps.refundCredits).toHaveBeenCalledTimes(1);
     expect(deps.releaseRateLimit).toHaveBeenCalledTimes(1);
+    expect(summary).toMatchObject({
+      reviewedChecks: {
+        failed: "approval_refresh",
+        lastPassed: "channel_limit",
+      },
+    });
   });
+
+  it("keeps a refresh error with private values out of logs and the response", async () => {
+    const { response, result, warningFields, summary } = await run(
+      [impact],
+      overjet,
+      { refreshUnavailable: true },
+    );
+    expect(response.status).toBe(502);
+    expect(result).toMatchObject({
+      code: "YC_OUTPUT_INVALID",
+      billing: "refunded",
+    });
+    expect(summary).toMatchObject({
+      reviewedChecks: {
+        failed: "approval_refresh",
+        lastPassed: "channel_limit",
+      },
+    });
+    const serialized = JSON.stringify([warningFields, summary, result]);
+    expect(serialized).not.toContain("VALIDATOR_MESSAGE_CANARY");
+    expect(serialized).not.toContain(action);
+  });
+
+  it.each([
+    ["tool_name", "tool_envelope"],
+    ["item_ids", "tool_input"],
+    ["claim_shape", "tool_name"],
+    ["claim_source", "application_framing"],
+    ["channel_limit", "content_proof"],
+  ] as const)(
+    "reports the first failed reviewed check (%s)",
+    async (failure, lastPassed) => {
+      const { response, result, summary, warningFields, deps } = await run(
+        [impact],
+        overjet + "\n\nINPUT_CANARY",
+        { failure },
+      );
+      expect(response.status).toBe(502);
+      expect(result).toMatchObject({
+        code: "YC_OUTPUT_INVALID",
+        billing: "refunded",
+      });
+      expect(deps.refundCredits).toHaveBeenCalledTimes(1);
+      expect(summary).toMatchObject({
+        reviewedChecks: { failed: failure, lastPassed },
+      });
+      expect(sanitizeLogFields(summary)).toEqual(summary);
+      const logs = JSON.stringify([summary, warningFields]);
+      expect(logs).not.toMatch(/(?:INPUT|DRAFT|SOURCE_ID|TOOL)_CANARY/u);
+      expect(logs).not.toContain(action);
+      expect(logs).not.toContain(story.id);
+    },
+  );
 });

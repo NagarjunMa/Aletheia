@@ -2,6 +2,9 @@
 
 ## Active Work
 
+ALE-81 adds bounded reviewed-draft rejection diagnostics to the generation timing
+event. See the [diagnostic guide and synthetic baseline](../operations/ale-81-reviewed-draft-diagnostics.md).
+
 ALE-31 adds AI usage guidance to the existing evidence editor. The
 [grounded outreach rollout runbook](../runbooks/grounded-outreach-rollout.md)
 covers source selection, failure triage, extension packaging, and rollback.
