@@ -2,6 +2,9 @@
 
 ## Active Work
 
+ALE-82 adds the inactive reviewed paraphrase verifier and synthetic reference
+cases. See the [verifier contract](../operations/ale-82-paraphrase-verifier.md).
+
 ALE-81 adds bounded reviewed-draft rejection diagnostics to the generation timing
 event. See the [diagnostic guide and synthetic baseline](../operations/ale-81-reviewed-draft-diagnostics.md).
 

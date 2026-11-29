@@ -2875,3 +2875,13 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 
 - Started `feat/ale-81-reviewed-draft-diagnostics` from main at `4502462` in a separate worktree. Risk is Critical because the checks run beside private evidence and generated text.
 - Red tests reproduced missing rejection checkpoints and a malformed gap incorrectly classified as a malformed claim. The 1,400 focused tests pass with bounded check names and the existing response and compensation contracts. The Cal and Overjet results are synthetic. See docs/operations/ale-81-reviewed-draft-diagnostics.md.
+
+## 2026-11-28 — ALE-82 reviewed paraphrase verifier
+
+- Started `feat/ale-82-paraphrase-verifier` from main at `1a43607`. The inactive verifier checks the exact visible body, scoped source references, approved fact freshness, channel constraints, and separate question relevance. The current generation routes retain their verbatim validation.
+- Synthetic reference pairs and adversarial mock judgments cover qualifier preservation, full-body coverage, claims made using employer context, and an irrelevant but true answer. Live judge quality and human calibration remain pending. See docs/operations/ale-82-paraphrase-verifier.md.
+
+## 2026-11-28 — ALE-82 fourth-review corrections
+
+- Added red regressions for the remaining role-status, inherited actor/project, numeral representation, and qualified-quantity findings. The verifier now carries attribution between connected spans and compares explicit quantities in their own propositions. Positive controls retain valid scope changes, project changes, and equivalent amounts.
+- The verifier remains inactive pending the separate review and live calibration. See docs/operations/ale-82-paraphrase-verifier.md.

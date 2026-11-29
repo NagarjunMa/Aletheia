@@ -41,6 +41,15 @@ export class GroundedOutputLimitError extends Error {
   }
 }
 
+export function assertGroundedBodyLimit(
+  body: string,
+  constraint: OutputConstraint,
+) {
+  const actualCount = countOutputUnits(body, constraint.unit);
+  if (actualCount < constraint.minimum || actualCount > constraint.maximum)
+    throw new GroundedOutputLimitError(actualCount, constraint);
+}
+
 /** Last content gate: validate displayed text, never the pre-render components alone. */
 export function finalizeGroundedOutput(input: {
   body: string;
@@ -100,12 +109,7 @@ export function finalizeGroundedOutput(input: {
   if (input.scopedFields)
     validateAtomicOutput({ ...proof, fields: input.scopedFields });
   input.observeCheck?.("channel_limit");
-  const actualCount = countOutputUnits(input.body, input.bodyConstraint.unit);
-  if (
-    actualCount < input.bodyConstraint.minimum ||
-    actualCount > input.bodyConstraint.maximum
-  )
-    throw new GroundedOutputLimitError(actualCount, input.bodyConstraint);
+  assertGroundedBodyLimit(input.body, input.bodyConstraint);
   if (
     input.subject !== undefined &&
     (!input.subject.length ||
