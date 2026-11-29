@@ -278,7 +278,7 @@ function projectName(value: string): string {
     .trim();
 }
 
-function projectMentions(titles: ReadonlyMap<string, string>) {
+export function reviewedProjectMentions(titles: ReadonlyMap<string, string>) {
   const rootsByName = new Map<string, string[]>();
   for (const [rootId, title] of titles) {
     const name = projectName(title);
@@ -336,6 +336,12 @@ const INVITATIONS = NEUTRAL_FRAMING.filter(
 const OPTIONAL_THANK_YOU = /\s+Thank you\.$/u;
 const OPTIONAL_GREETING = /^(?:Hi there,|Hello,)\s+/u;
 const PURPOSE_PREFIX = "In order to ";
+
+export function reviewedInvitationStart(body: string): number | undefined {
+  const ending = body.replace(OPTIONAL_THANK_YOU, "");
+  const invitation = INVITATIONS.find((phrase) => ending.endsWith(phrase));
+  return invitation ? ending.length - invitation.length : undefined;
+}
 
 function fitLinkedinFraming(
   body: string,
@@ -476,7 +482,7 @@ export function validateReviewedDraft(input: {
   const used = new Set<string>();
   const sources: ReviewedFact[] = [];
   let originalWordingSource: ReviewedFact | undefined;
-  const mentions = projectMentions(
+  const mentions = reviewedProjectMentions(
     input.projectTitles ??
       new Map(input.facts.map(({ rootId, title }) => [rootId, title])),
   );
@@ -575,17 +581,16 @@ export function validateReviewedDraft(input: {
         throw new AtomicClaimValidationError("CLAIM_COVERAGE");
     }
   }
-  const ending = draftBody.replace(OPTIONAL_THANK_YOU, "");
-  const invitation =
+  const invitationStart =
     constraint.category === "yc_application"
       ? undefined
-      : INVITATIONS.find((phrase) => ending.endsWith(phrase));
-  const invitationStart = invitation ? ending.length - invitation.length : 0;
+      : reviewedInvitationStart(draftBody);
   if (constraint.category !== "yc_application")
     input.observeCheck?.("output_framing");
   if (
     constraint.category !== "yc_application" &&
-    (!invitation || !/\s/u.test(draftBody[invitationStart - 1] ?? ""))
+    (invitationStart === undefined ||
+      !/\s/u.test(draftBody[invitationStart - 1] ?? ""))
   )
     throw new AtomicClaimValidationError("CLAIM_COVERAGE");
 
@@ -602,7 +607,7 @@ export function validateReviewedDraft(input: {
     excludedClaims: input.excludedClaims,
     requireVerbatimClaims: true,
     ...(input.observeCheck ? { observeCheck: input.observeCheck } : {}),
-    ...(invitation
+    ...(invitationStart !== undefined
       ? {
           scopedFields: [
             {

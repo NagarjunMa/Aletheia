@@ -254,7 +254,7 @@ const CONDITIONAL_HIRING = new RegExp(
   String.raw`\b(?:${OPENING}|${HIRING_ACTIVITY}) (?:(?:is|are|remain|remains) )?(?:contingent on|subject to|depends? on)\b`,
   "iu",
 );
-const STATUS_ADVERB = String.raw`(?:already|currently|now|still|temporarily)`;
+export const STATUS_ADVERB = String.raw`(?:already|currently|now|still|temporarily)`;
 const STATUS_NEGATION = String.raw`(?:not|no longer)(?: ${STATUS_ADVERB})?`;
 const NEGATED_COPULA = String.raw`(?:is|are|was|were)n['’]t(?: ${STATUS_ADVERB})?`;
 const OPEN_STATE = "(?:open|available)";
@@ -727,21 +727,37 @@ function hasNegatedJobTopic(passages: readonly { text: string }[]) {
 }
 
 /** Check the whole pasted JD before projecting independently usable paragraphs. */
-export function linkedinJobHasRetraction(paragraphs: readonly string[]) {
+export function linkedinJobHasRetraction(
+  paragraphs: readonly string[],
+  claimedRoles?: readonly string[],
+) {
   const passages = paragraphs.flatMap((paragraph) =>
     linkedinPassages(paragraph, true),
   );
   const lists = paragraphs.flatMap(
     (paragraph) => linkedinHiringRoleList(paragraph) ?? [],
   );
-  if (lists.some((list) => list.unavailable)) return true;
+  const scopedRoles = claimedRoles?.map(openingTitle);
+  if (
+    lists.some(
+      (list) =>
+        list.unavailable &&
+        (!scopedRoles ||
+          list.titles.some((title) =>
+            scopedRoles.includes(openingTitle(title)),
+          )),
+    )
+  )
+    return true;
   const advertisedRoles = [
     ...new Set([
-      ...lists.flatMap(({ titles }) => titles.map(openingTitle)),
-      ...passages.flatMap(({ text }) => {
-        const title = COFOUNDER_HIRING_ROLE.exec(text)?.[1];
-        return title ? [openingTitle(title)] : [];
-      }),
+      ...(scopedRoles ?? [
+        ...lists.flatMap(({ titles }) => titles.map(openingTitle)),
+        ...passages.flatMap(({ text }) => {
+          const title = COFOUNDER_HIRING_ROLE.exec(text)?.[1];
+          return title ? [openingTitle(title)] : [];
+        }),
+      ]),
     ]),
   ];
   if (advertisedRoles.length) {
