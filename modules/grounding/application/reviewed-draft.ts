@@ -52,6 +52,7 @@ export function safeReviewedDraftInput(text: string) {
 type ReviewedFact = AtomicSource & { rootId: string; title: string };
 export type ReviewedEvidence = ReturnType<typeof collectReviewedEvidence> & {
   recheck: ReturnType<typeof recheckReviewedEvidence>;
+  candidateName?: string;
 };
 
 export class ReviewedContextTooLargeError extends Error {
@@ -152,11 +153,15 @@ export function collectReviewedEvidence(
 
 // A review can change while Claude is drafting. Recheck only the roots used.
 export function recheckReviewedEvidence(
-  load: () => Promise<CandidateGroundingData>,
+  load: (_signal?: AbortSignal) => Promise<CandidateGroundingData>,
 ) {
-  return async (used: readonly ReviewedFact[]) => {
+  return async (
+    used: readonly ReviewedFact[],
+    bodies: readonly string[] = [],
+    signal?: AbortSignal,
+  ) => {
     try {
-      const candidate = await load();
+      const candidate = await load(signal);
       const roots = new Set(used.map(({ rootId }) => rootId));
       const current = collectReviewedEvidence({
         ...candidate,
@@ -167,6 +172,7 @@ export function recheckReviewedEvidence(
       const byId = new Map(current.facts.map((fact) => [fact.id, fact]));
       const isExcluded = claimExclusionCheck(current.excludedClaims);
       if (
+        !bodies.some(isExcluded) &&
         used.every((fact) => {
           const refreshed = byId.get(fact.id);
           return (

@@ -1,3 +1,4 @@
+import type { ObserveReviewedCheck } from "@/lib/generation-timing";
 import { z } from "zod";
 import {
   APPLICATION_ANSWER_MAX_CHARACTERS,
@@ -84,8 +85,9 @@ const JUDGE_INSTRUCTIONS = [
   "Return exact consecutive text spans in body order, ignoring only whitespace between spans. Include every assertion, including uncited assertions. Use separate spans for distinct claims in a sentence and start a new span at an explicit independent clause. Never cross a sentence boundary. Include connective words and punctuation.",
   "Label exact neutral framing from the supplied list as neutral. Otherwise choose candidate or target scope. Candidate experience may only use reviewed candidate facts. Target claims may only use the supplied opportunity. Cite each eligible source by ID and a verbatim excerpt.",
   "A claim is supported only if the sources entail its full meaning. A missing fact is unsupported. Explicit conflict is contradicted. Preserve actor, contribution, project attribution, dates, quantities, units, negation, maturity, availability and preferred versus required qualifications. Resolve shared subjects and project references across connected spans. Read the entire opportunity for closures or conditions. Use the draft and question only to interpret what is asserted.",
-  "Assess relevance to the original application question independently of factual support. If no question is supplied, use not_applicable. Return only the structured verdict.",
+  "Return only the structured verdict.",
 ].join("\n");
+const SINGLE_JUDGE_INSTRUCTIONS = `${JUDGE_INSTRUCTIONS}\nAssess relevance to the original application question independently of factual support. If no question is supplied, use not_applicable.`;
 const OPPORTUNITY_ID = "opportunity";
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
 const wordCharacter = /[\p{L}\p{M}\p{N}]/u;
@@ -303,29 +305,33 @@ function conflictsWithEvidence(claim: string, sources: readonly string[]) {
   });
 }
 
-async function requestVerdict(deps: Dependencies, data: object) {
-  try {
-    return await deps.judge({
-      system: JUDGE_INSTRUCTIONS,
-      data: JSON.stringify(data)
-        .replaceAll("<", "\\u003c")
-        .replaceAll(">", "\\u003e"),
-      schema: judgeSchema,
-    });
-  } catch {
-    throw new AtomicClaimValidationError("CLAIM_SCHEMA");
-  }
+function judgeRequest(
+  system: string,
+  data: object,
+  schema: object,
+): JudgeRequest {
+  return {
+    system,
+    data: JSON.stringify(data)
+      .replaceAll("<", "\\u003c")
+      .replaceAll(">", "\\u003e"),
+    schema,
+  };
 }
 
-export async function verifyReviewedParaphrase(
-  input: VerificationInput,
-  deps: Dependencies,
+function prepareParaphrase(
+  input: Omit<VerificationInput, "caller" | "selectedEvidenceIds"> & {
+    question?: string;
+    connectionNoteLimit?: 200 | 300;
+    recipientContext?: string;
+  },
 ) {
   const { body } = input;
   const isLinkedin = input.category === "linkedin_connection";
-  const question = isLinkedin ? null : input.question;
+  const question = isLinkedin ? null : (input.question ?? "");
   if (
     input.opportunity.length > 20_000 ||
+    (input.recipientContext?.length ?? 0) > 10_000 ||
     (question !== null && (question.length > 1_000 || !question.trim()))
   )
     throw new AtomicClaimValidationError("CLAIM_SCHEMA");
@@ -345,8 +351,15 @@ export async function verifyReviewedParaphrase(
       maximum: APPLICATION_ANSWER_MAX_CHARACTERS,
     });
   assertGroundedBodyLimit(body, constraint);
-  inspectGroundedText(body, isLinkedin ? "linkedin" : "general");
-  if (!safeReviewedDraftInput([body, question, input.opportunity].join("\n")))
+  const { fingerprintPatterns } = inspectGroundedText(
+    body,
+    isLinkedin ? "linkedin" : "general",
+  );
+  if (
+    !safeReviewedDraftInput(
+      [body, question, input.opportunity, input.recipientContext].join("\n"),
+    )
+  )
     throw new AtomicClaimValidationError("CLAIM_SOURCE");
   if (isLinkedin) {
     const trimmed = body.trimEnd();
@@ -358,36 +371,56 @@ export async function verifyReviewedParaphrase(
       throw new AtomicClaimValidationError("CLAIM_COVERAGE");
   }
 
-  const opportunity = separateJobContext(input.opportunity).body;
-  const load = () => deps.loadCandidateData(input.caller);
-  const candidate = await load().catch(() => {
-    throw new AtomicClaimValidationError("CLAIM_SOURCE");
-  });
-  const evidence = collectReviewedEvidence(
-    candidate,
-    input.selectedEvidenceIds,
-  );
+  const opportunity = [
+    separateJobContext(input.opportunity).body,
+    input.recipientContext,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return {
+    body,
+    isLinkedin,
+    question,
+    opportunity,
+    fingerprintPatternCount: fingerprintPatterns.length,
+  };
+}
+
+function judgeSources(
+  evidence: ReturnType<typeof collectReviewedEvidence>,
+  opportunity: string,
+) {
+  return {
+    opportunity,
+    opportunityId: OPPORTUNITY_ID,
+    candidateFacts: evidence.facts.map(({ id, rootId, title, content }) => ({
+      id,
+      rootId,
+      title,
+      content,
+    })),
+    neutralFraming: NEUTRAL_FRAMING,
+  };
+}
+
+function readParaphraseVerdict(
+  draft: ReturnType<typeof prepareParaphrase>,
+  evidence: ReturnType<typeof collectReviewedEvidence>,
+  candidateFullName: string,
+  raw: unknown,
+  integratedWorkflow = false,
+) {
+  const { body, isLinkedin, opportunity } = draft;
   if (claimExclusionCheck(evidence.excludedClaims)(body))
     throw new AtomicClaimValidationError("CLAIM_EXCLUDED");
   const facts = new Map(evidence.facts.map((fact) => [fact.id, fact]));
   if (facts.size !== evidence.facts.length)
     throw new AtomicClaimValidationError("CLAIM_SOURCE");
-  const result = verdictSchema.safeParse(
-    await requestVerdict(deps, {
-      body,
-      question,
-      opportunity,
-      opportunityId: OPPORTUNITY_ID,
-      candidateFacts: evidence.facts.map(({ id, content }) => ({
-        id,
-        content,
-      })),
-      neutralFraming: NEUTRAL_FRAMING,
-    }),
-  );
+  const result = verdictSchema.safeParse(raw);
   if (
     !result.success ||
-    (result.data.relevance === "not_applicable") !== isLinkedin
+    (result.data.relevance === "not_applicable") !==
+      (isLinkedin && !integratedWorkflow)
   )
     throw new AtomicClaimValidationError("CLAIM_SCHEMA");
 
@@ -400,11 +433,11 @@ export async function verifyReviewedParaphrase(
     ...outreachJobSignals(opportunity).roles,
     ...Array.from(opportunity.matchAll(namedOpening), (match) => match[1]!),
   ];
-  const candidateName = normalizeClaimText(
-    candidate.identity.fullName,
-  ).toLowerCase();
+  const candidateName = normalizeClaimText(candidateFullName).toLowerCase();
   const used = new Set<string>();
   const claims = [];
+  const candidateSpans: { start: number; text: string; roots: Set<string> }[] =
+    [];
   let cursor = 0;
   let previousNeutral = false;
   let previousClaim:
@@ -521,6 +554,8 @@ export async function verifyReviewedParaphrase(
         ? [fact.content]
         : [];
     });
+    if (span.scope === "candidate" && roots.size)
+      candidateSpans.push({ start, text: clause, roots });
     const wrongProject =
       span.scope === "candidate" &&
       roots.size > 0 &&
@@ -568,23 +603,157 @@ export async function verifyReviewedParaphrase(
     throw new AtomicClaimValidationError("CLAIM_COVERAGE");
   const usedFacts = evidence.facts.filter(({ id }) => used.has(id));
   if (
+    integratedWorkflow &&
+    new Set(usedFacts.map(({ rootId }) => rootId)).size > 1
+  ) {
+    const paragraphStarts = [...body.matchAll(/\n[ \t]*\n/gu)].map(
+      ({ index, 0: separator }) => index + separator.length,
+    );
+    const rootsByParagraph = new Map<number, string>();
+    let paragraph = 0;
+    for (const span of candidateSpans) {
+      const [root] = span.roots;
+      while ((paragraphStarts[paragraph] ?? Infinity) <= span.start)
+        paragraph++;
+      const previousRoot = rootsByParagraph.get(paragraph);
+      if (
+        !root ||
+        span.roots.size !== 1 ||
+        (previousRoot
+          ? previousRoot !== root
+          : !mentions(span.text).some(
+              ({ rootId, independent }) => independent && rootId === root,
+            ))
+      )
+        throw new AtomicClaimValidationError("CLAIM_COVERAGE");
+      rootsByParagraph.set(paragraph, root);
+    }
+  }
+  if (
     !includesSelectedEvidence(
       evidence.requiredRoots,
       usedFacts.map(({ rootId }) => rootId),
     )
   )
     throw new AtomicClaimValidationError("CLAIM_SOURCE");
-  await recheckReviewedEvidence(async () => {
-    const latest = await load();
-    if (claimExclusionCheck(latest.profile.excludedClaims)(body))
-      throw new AtomicClaimValidationError("CLAIM_EXCLUDED");
-    return latest;
-  })(usedFacts);
   return {
     claims,
+    usedFacts,
+    fingerprintPatternCount: draft.fingerprintPatternCount,
     relevance: result.data.relevance,
     eligible:
       result.data.relevance !== "irrelevant" &&
       claims.every(({ verdict }) => verdict === "supported"),
   };
+}
+
+export async function verifyReviewedParaphrase(
+  input: VerificationInput,
+  deps: Dependencies,
+) {
+  const draft = prepareParaphrase(input);
+  const load = () => deps.loadCandidateData(input.caller);
+  const candidate = await load().catch(() => {
+    throw new AtomicClaimValidationError("CLAIM_SOURCE");
+  });
+  const evidence = collectReviewedEvidence(
+    candidate,
+    input.selectedEvidenceIds,
+  );
+  if (claimExclusionCheck(evidence.excludedClaims)(draft.body))
+    throw new AtomicClaimValidationError("CLAIM_EXCLUDED");
+  const raw = await deps
+    .judge(
+      judgeRequest(
+        SINGLE_JUDGE_INSTRUCTIONS,
+        {
+          ...judgeSources(evidence, draft.opportunity),
+          body: draft.body,
+          question: draft.question,
+        },
+        judgeSchema,
+      ),
+    )
+    .catch(() => {
+      throw new AtomicClaimValidationError("CLAIM_SCHEMA");
+    });
+  const {
+    usedFacts,
+    fingerprintPatternCount: _patterns,
+    ...result
+  } = readParaphraseVerdict(draft, evidence, candidate.identity.fullName, raw);
+  await recheckReviewedEvidence(load)(usedFacts, [draft.body]);
+  return result;
+}
+
+const batchVerdictSchema = z.strictObject({
+  items: z
+    .array(
+      z.strictObject({
+        id: z.string().regex(/^q[1-5]$/u),
+        ...verdictSchema.shape,
+      }),
+    )
+    .min(1)
+    .max(5),
+});
+const batchJudgeSchema = z.toJSONSchema(batchVerdictSchema, {
+  target: "draft-7",
+});
+
+export async function verifyReviewedParaphraseBatch(
+  input: {
+    category: "linkedin_connection" | "yc_application";
+    opportunity: string;
+    connectionNoteLimit?: 200 | 300;
+    recipientContext?: string;
+    intent?: string;
+    observeCheck?: ObserveReviewedCheck;
+    items: readonly { id: string; body: string; question: string }[];
+    evidence: ReturnType<typeof collectReviewedEvidence> & {
+      candidateName?: string;
+    };
+  },
+  judge: Dependencies["judge"],
+) {
+  input.observeCheck?.("output_safety");
+  const drafts = input.items.map(({ id, body, question }) => ({
+    id,
+    ...prepareParaphrase({ ...input, body, question }),
+  }));
+  const excluded = claimExclusionCheck(input.evidence.excludedClaims);
+  if (drafts.some(({ body }) => excluded(body)))
+    throw new AtomicClaimValidationError("CLAIM_EXCLUDED");
+  const opportunity = drafts[0]?.opportunity ?? "";
+  const raw = await judge(
+    judgeRequest(
+      `${JUDGE_INSTRUCTIONS}\nReturn one verdict per item and preserve its ID. Judge each original application question separately. For LinkedIn, assess whether the reviewed candidate contribution fits the supplied opportunity or recipient and intent. For sparse context, a concrete domain introduction can be relevant. Never use not_applicable in a batch.`,
+      {
+        ...judgeSources(input.evidence, opportunity),
+        intent: input.intent,
+        items: drafts.map(({ id, body, question }) => ({ id, body, question })),
+      },
+      batchJudgeSchema,
+    ),
+  );
+  const parsed = batchVerdictSchema.safeParse(raw);
+  if (!parsed.success || parsed.data.items.length !== drafts.length)
+    throw new AtomicClaimValidationError("CLAIM_SCHEMA");
+  input.observeCheck?.("item_ids");
+  const byId = new Map(
+    parsed.data.items.map(({ id, ...verdict }) => [id, verdict]),
+  );
+  if (drafts.some(({ id }) => !byId.has(id)))
+    throw new AtomicClaimValidationError("CLAIM_SCHEMA");
+  input.observeCheck?.("content_proof");
+  return drafts.map(({ id, ...draft }) => ({
+    id,
+    ...readParaphraseVerdict(
+      draft,
+      input.evidence,
+      input.evidence.candidateName ?? "",
+      byId.get(id),
+      true,
+    ),
+  }));
 }

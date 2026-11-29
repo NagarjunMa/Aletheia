@@ -2,6 +2,9 @@
 
 ## Active Work
 
+ALE-83 integrates the writer and verifier for reviewed LinkedIn notes and
+application answers. See the [workflow contract and acceptance gate](../operations/ale-83-writer-verifier.md).
+
 ALE-82 adds the inactive reviewed paraphrase verifier and synthetic reference
 cases. See the [verifier contract](../operations/ale-82-paraphrase-verifier.md).
 

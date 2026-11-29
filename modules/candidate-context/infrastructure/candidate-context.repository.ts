@@ -31,6 +31,7 @@ export type CandidateContextRepositoryDependencies = {
   createCallerClient?: (_accessToken: string) => SupabaseClient<Database>;
   logger?: SafeLogger;
   includeResumeReviews?: boolean;
+  signal?: AbortSignal;
 };
 
 /**
@@ -59,6 +60,12 @@ export async function loadCandidateGroundingData(
   }
 
   const { userId } = caller;
+  const signal = dependencies.signal;
+  function withSignal<T extends { abortSignal: (_signal: AbortSignal) => T }>(
+    query: T,
+  ): T {
+    return signal ? query.abortSignal(signal) : query;
+  }
   const primaryResumeQuery = dependencies.includeResumeReviews
     ? supabase
         .from("user_resume_review_sources")
@@ -70,39 +77,39 @@ export async function loadCandidateGroundingData(
     await Promise.all([
       observeQuery(
         "context",
-        supabase
-          .from("candidate_profiles")
-          .select(PROFILE_FIELDS)
-          .eq("user_id", userId)
-          .maybeSingle(),
+        withSignal(
+          supabase
+            .from("candidate_profiles")
+            .select(PROFILE_FIELDS)
+            .eq("user_id", userId),
+        ).maybeSingle(),
         dependencies.logger ?? log,
       ),
       observeQuery(
         "evidence",
-        supabase
-          .from("candidate_evidence")
-          .select(EVIDENCE_FIELDS)
-          .eq("user_id", userId)
-          .not("confirmed_at", "is", null)
-          .order("sort_order", { ascending: true })
-          .order("created_at", { ascending: true }),
+        withSignal(
+          supabase
+            .from("candidate_evidence")
+            .select(EVIDENCE_FIELDS)
+            .eq("user_id", userId)
+            .not("confirmed_at", "is", null)
+            .order("sort_order", { ascending: true })
+            .order("created_at", { ascending: true }),
+        ),
         dependencies.logger ?? log,
       ),
       observeQuery(
         "primary",
-        primaryResumeQuery
-          .eq("user_id", userId)
-          .eq("is_primary", true)
-          .maybeSingle(),
+        withSignal(
+          primaryResumeQuery.eq("user_id", userId).eq("is_primary", true),
+        ).maybeSingle(),
         dependencies.logger ?? log,
       ),
       observeQuery(
         "legacy",
-        supabase
-          .from("profiles")
-          .select("full_name")
-          .eq("id", userId)
-          .maybeSingle(),
+        withSignal(
+          supabase.from("profiles").select("full_name").eq("id", userId),
+        ).maybeSingle(),
         dependencies.logger ?? log,
       ),
     ]);

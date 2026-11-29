@@ -3868,6 +3868,319 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
     }
   }
 
+  it.each([
+    { size: 1 },
+    { size: 3 },
+    { size: 5 },
+    { size: 5, repair: true },
+    { size: 3, unrepaired: true },
+    { size: 3, malformed: true },
+    { size: 3, unavailable: true },
+    { size: 3, throttled: true },
+    { size: 3, revoked: true },
+    { size: 3, gap: true },
+    { size: 3, timeout: true },
+    { size: 3, repeatedWithDifferentExcerpts: true },
+    { size: 2, repeatedWithDifferentFacts: true },
+  ])(
+    "runs bounded Overjet acceptance with $size ordered answers (%j)",
+    async (run) => {
+      vi.stubEnv("REVIEWED_DRAFTS_ENABLED", "true");
+      vi.stubEnv("REVIEWED_WRITER_VERIFIER_ENABLED", "true");
+      const questions = [
+        impact,
+        ...accompanyingFacts.map(({ question }) => question),
+      ].slice(0, run.size);
+      const requested = [
+        action,
+        ...accompanyingFacts.map(({ reviewedAction }) => reviewedAction),
+      ].slice(0, run.size);
+      const repeated =
+        run.repeatedWithDifferentExcerpts || run.repeatedWithDifferentFacts;
+      const expandedFact = action + " I showed the pilot results to reviewers.";
+      const expandedStory = { ...story, context: expandedFact };
+      const approvedCandidate = run.repeatedWithDifferentFacts
+        ? {
+            ...candidate,
+            confirmedEvidence: [
+              {
+                ...expandedStory,
+                factReview: prepareFactReview(expandedStory, [
+                  {
+                    id: "ae800000-1111-4111-8111-111111111111",
+                    kind: "action",
+                    excerpt: action,
+                    confirmed: true,
+                  },
+                  {
+                    id: "ae800000-1111-4111-8111-111111111112",
+                    kind: "action",
+                    excerpt: expandedFact,
+                    confirmed: true,
+                  },
+                ]),
+              },
+              ...candidate.confirmedEvidence.slice(1),
+            ],
+          }
+        : candidate;
+      const selected = requested.map((plannedFact, index) => {
+        const fact =
+          run.repeatedWithDifferentFacts && index === 1
+            ? expandedFact
+            : repeated
+              ? action
+              : plannedFact;
+        return {
+          id: `q${index + 1}`,
+          fact,
+          body: (repeated ? action : fact)
+            .replace(
+              "I added",
+              run.repeatedWithDifferentExcerpts
+                ? ["I added", "I included", "I put in"][index]!
+                : "I added",
+            )
+            .replace("I built", "I created")
+            .replace("I wrote", "I developed"),
+        };
+      });
+      const badId = selected.at(-1)!.id;
+      const validVerdict = (
+        input: {
+          items: typeof selected;
+          candidateFacts: { id: string; content: string }[];
+        },
+        reject: boolean,
+      ) => ({
+        items: input.items
+          .map(({ id, body }) => ({
+            id,
+            relevance: reject && id === badId ? "irrelevant" : "relevant",
+            spans: body
+              .match(/[^.]+\./gu)!
+              .flatMap((sentence) =>
+                sentence.split(/(?<=,)\s+(?=and I tested)/u),
+              )
+              .map((text) => ({
+                scope: "candidate",
+                text: text.trim(),
+                verdict: "supported",
+                refs: [
+                  (() => {
+                    const approved = input.candidateFacts.find(
+                      ({ content }) =>
+                        content === selected.find((x) => x.id === id)!.fact,
+                    )!;
+                    return {
+                      id: approved.id,
+                      excerpt: run.repeatedWithDifferentExcerpts
+                        ? approved.content.split(". ")[Number(id.slice(1)) - 1]!
+                        : approved.content,
+                    };
+                  })(),
+                ],
+              })),
+          }))
+          .reverse(),
+      });
+      type ReviewedMessage = Awaited<
+        ReturnType<
+          NonNullable<
+            GenerateYcApplicationDependencies["createReviewedMessage"]
+          >
+        >
+      >;
+      const mockReply = (name: string, input: unknown) =>
+        ({
+          stop_reason: "tool_use",
+          usage: { input_tokens: 100, output_tokens: 100 },
+          content: [{ type: "tool_use", name, input }],
+        }) as ReviewedMessage;
+      const loadCandidateData = vi
+        .fn()
+        .mockResolvedValueOnce(approvedCandidate)
+        .mockResolvedValue(
+          run.revoked
+            ? { ...approvedCandidate, confirmedEvidence: [] }
+            : approvedCandidate,
+        );
+      const createReviewedMessage = vi
+        .fn<
+          NonNullable<
+            GenerateYcApplicationDependencies["createReviewedMessage"]
+          >
+        >()
+        .mockImplementationOnce(async ({ tool, userPrompt }) => {
+          expect(tool.name).toBe("return_reviewed_wording");
+          expect(
+            JSON.parse(userPrompt).questions.map(
+              ({ question }: { question: string }) => question,
+            ),
+          ).toEqual(questions);
+          return mockReply(tool.name, {
+            items: selected
+              .map(({ id, body }) =>
+                run.gap && id === badId
+                  ? { id, gap: "missing_reviewed_facts" }
+                  : { id, body },
+              )
+              .reverse(),
+          });
+        })
+        .mockImplementationOnce(async ({ tool, userPrompt }) => {
+          expect(tool.name).toBe("verify_reviewed_wording");
+          const prompt = JSON.parse(userPrompt);
+          expect(
+            prompt.items.map(({ body }: { body: string }) => body),
+          ).toEqual(selected.map(({ body }) => body));
+          if (run.timeout) throw new Anthropic.APIConnectionTimeoutError();
+          return mockReply(
+            tool.name,
+            run.malformed
+              ? { items: [] }
+              : validVerdict(prompt, Boolean(run.repair || run.unrepaired)),
+          );
+        })
+        .mockImplementationOnce(async ({ tool, userPrompt }) => {
+          expect(tool.name).toBe("return_reviewed_wording");
+          const prompt = JSON.parse(userPrompt);
+          expect(prompt.requestedIds).toEqual([badId]);
+          expect(prompt.revision.map(({ id }: { id: string }) => id)).toEqual([
+            badId,
+          ]);
+          return mockReply(tool.name, {
+            items: [{ id: badId, body: selected.at(-1)!.fact }],
+          });
+        })
+        .mockImplementationOnce(async ({ tool, userPrompt }) => {
+          expect(tool.name).toBe("verify_reviewed_wording");
+          const prompt = JSON.parse(userPrompt);
+          expect(
+            prompt.items.map(({ body }: { body: string }) => body),
+          ).toEqual([
+            ...selected.slice(0, -1).map(({ body }) => body),
+            selected.at(-1)!.fact,
+          ]);
+          return mockReply(
+            tool.name,
+            validVerdict(prompt, Boolean(run.unrepaired)),
+          );
+        });
+      const logger = createLogger("ale83-test");
+      const warn = vi.spyOn(logger, "warn");
+      const retryTime = Date.now() + 30_000;
+      const continueAttempt = vi.fn().mockResolvedValue(
+        run.throttled
+          ? {
+              allowed: false,
+              unavailable: false,
+              code: "WORK_BUDGET_REACHED",
+              retryTime,
+            }
+          : run.unavailable
+            ? { allowed: false, unavailable: true }
+            : {
+                allowed: true,
+                attemptId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+              },
+      );
+      const deps = dependencies({
+        prepareGrounding: (input) =>
+          prepareYcGroundingContext(input, {
+            loadCandidateData,
+            recordGrounding: () => {},
+          }),
+        createReviewedMessage,
+        continueAttempt,
+      });
+      try {
+        const result = await generateYcApplication(
+          {
+            caller,
+            request: { category: "yc_application", questions, jd: overjet },
+            corsHeaders: {},
+            applicationBaseUrl: "https://aletheia.live",
+            logger,
+          },
+          deps,
+        );
+        const body = await result.json();
+        const status = run.throttled
+          ? 429
+          : run.unavailable
+            ? 503
+            : run.gap
+              ? 422
+              : run.timeout
+                ? 504
+                : run.unrepaired || run.malformed || run.revoked || repeated
+                  ? 502
+                  : 200;
+        expect(
+          result.status,
+          JSON.stringify({
+            body,
+            warnings: warn.mock.calls.map(([fields]) => fields),
+          }),
+        ).toBe(status);
+        const providerCalls =
+          run.gap || run.throttled || run.unavailable
+            ? 1
+            : run.repair || run.unrepaired
+              ? 4
+              : 2;
+        expect(createReviewedMessage).toHaveBeenCalledTimes(providerCalls);
+        const admittedSteps =
+          run.throttled || run.unavailable
+            ? [2]
+            : Array.from({ length: providerCalls - 1 }, (_, i) => i + 2);
+        expect(continueAttempt.mock.calls.map((call) => call[2])).toEqual(
+          admittedSteps,
+        );
+        expect(deps.createMessage).not.toHaveBeenCalled();
+        expect(deps.reserveCredits).toHaveBeenCalledTimes(1);
+        expect(deps.finishAttempt).toHaveBeenCalledTimes(1);
+        if (status === 200) {
+          expect(
+            body.answers.map(({ question }: { question: string }) => question),
+          ).toEqual(questions);
+          expect(
+            body.answers.map(({ body: answer }: { body: string }) => answer),
+          ).toEqual(
+            selected.map((item) =>
+              run.repair && item.id === badId ? item.fact : item.body,
+            ),
+          );
+          for (const answer of body.answers) {
+            expect(answer.word_count).toBeGreaterThanOrEqual(50);
+            expect(answer.word_count).toBeLessThanOrEqual(150);
+            expect(answer.character_count).toBe(answer.body.length);
+            expect(answer.character_count).toBeLessThanOrEqual(3000);
+          }
+          expect(body.evalMetadata.inputTokens).toBe(providerCalls * 100);
+          expect(deps.refundCredits).not.toHaveBeenCalled();
+          expect(JSON.stringify(body)).not.toContain("evidence:");
+        } else {
+          expect(body).not.toHaveProperty("answers");
+          expect(body.billing).toBe("refunded");
+          expect(deps.refundCredits).toHaveBeenCalledTimes(1);
+          expect(deps.releaseRateLimit).toHaveBeenCalledTimes(1);
+          if (run.gap)
+            expect(body.evidenceGap.questionNumbers).toEqual([run.size]);
+          if (run.throttled) {
+            expect(body.resetTime).toBe(retryTime);
+            expect(Number(result.headers.get("Retry-After"))).toBeGreaterThan(
+              0,
+            );
+          }
+        }
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it("reproduces the keyword false negative on the prior grounding path", () => {
     const context = buildYcGroundingContext({
       question: impact,

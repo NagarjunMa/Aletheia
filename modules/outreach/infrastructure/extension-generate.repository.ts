@@ -85,6 +85,7 @@ export async function authenticateExtensionRequest(
 export async function checkGenerationRateLimit(
   userId: string,
   logger: SafeLogger = log,
+  operationId?: string,
 ): Promise<RateLimitResult> {
   const complete = startTimedStage(logger, "repository.rate_limit_rpc", {
     userId,
@@ -92,10 +93,14 @@ export async function checkGenerationRateLimit(
   let data;
   let error;
   try {
-    ({ data, error } = await getSupabaseService().rpc(
-      "reserve_generation_daily_slot",
-      { p_user_id: userId, p_daily_limit: DAILY_LIMIT },
-    ));
+    const service = getSupabaseService();
+    const policy = { p_user_id: userId, p_daily_limit: DAILY_LIMIT };
+    ({ data, error } = await (operationId
+      ? service.rpc("reserve_reviewed_generation_daily_slot", {
+          ...policy,
+          p_operation_id: operationId,
+        })
+      : service.rpc("reserve_generation_daily_slot", policy)));
   } catch {
     complete("failure", { errorCode: "RATE_LIMIT_RPC_FAILED" });
     return {
@@ -122,6 +127,17 @@ export async function checkGenerationRateLimit(
   }
 
   const row = data[0];
+  const duplicate =
+    "duplicate_request" in row && row.duplicate_request === true;
+  if (duplicate) {
+    complete("failure", { errorCode: "DUPLICATE_GENERATION_REQUEST" });
+    return {
+      allowed: false,
+      remainingRequests: 0,
+      resetTime: 0,
+      duplicate: true,
+    };
+  }
   complete(row.allowed ? "success" : "failure", {
     ...(row.allowed ? {} : { errorCode: "DAILY_LIMIT_REACHED" }),
     remainingRequests: row.remaining,
@@ -167,11 +183,43 @@ export async function startGenerationAttempt(
   workUnits: number,
   logger: SafeLogger = log,
 ): Promise<AttemptAdmissionResult> {
+  return admitGenerationAttempt(userId, { reservationId }, workUnits, logger);
+}
+
+export async function admitGenerationContinuation(
+  userId: string,
+  attemptId: string,
+  step: number,
+  workUnits: number,
+  logger: SafeLogger = log,
+  deadlineSignal?: AbortSignal,
+) {
+  return admitGenerationAttempt(
+    userId,
+    { attemptId, step },
+    workUnits,
+    logger,
+    deadlineSignal,
+  );
+}
+
+async function admitGenerationAttempt(
+  userId: string,
+  action: { reservationId: string } | { attemptId: string; step: number },
+  workUnits: number,
+  logger: SafeLogger,
+  deadlineSignal?: AbortSignal,
+): Promise<AttemptAdmissionResult> {
   const requestedAt = performance.now();
-  const signal = AbortSignal.timeout(ADMISSION_RPC_TIMEOUT_MS);
+  const timeout = AbortSignal.timeout(ADMISSION_RPC_TIMEOUT_MS);
+  const signal = deadlineSignal
+    ? AbortSignal.any([deadlineSignal, timeout])
+    : timeout;
   const complete = startTimedStage(
     logger,
-    "repository.generation_attempt_start",
+    "reservationId" in action
+      ? "repository.generation_attempt_start"
+      : "repository.generation_attempt_continue",
     {
       userId,
       workUnits,
@@ -180,15 +228,25 @@ export async function startGenerationAttempt(
   let data;
   let error;
   try {
-    ({ data, error } = await getSupabaseService()
-      .rpc("start_generation_attempt", {
-        p_user_id: userId,
-        p_reservation_id: reservationId,
-        p_work_units: workUnits,
-        p_short_limit: SHORT_ATTEMPT_LIMIT,
-        p_work_limit: WORK_UNIT_LIMIT,
-      })
-      .abortSignal(signal));
+    const client = getSupabaseService();
+    const policy = {
+      p_user_id: userId,
+      p_work_units: workUnits,
+      p_short_limit: SHORT_ATTEMPT_LIMIT,
+      p_work_limit: WORK_UNIT_LIMIT,
+    };
+    const rpc =
+      "reservationId" in action
+        ? client.rpc("start_generation_attempt", {
+            ...policy,
+            p_reservation_id: action.reservationId,
+          })
+        : client.rpc("admit_generation_continuation", {
+            ...policy,
+            p_attempt_id: action.attemptId,
+            p_step: action.step,
+          });
+    ({ data, error } = await rpc.abortSignal(signal));
   } catch {
     complete("failure", { errorCode: "ADMISSION_RPC_FAILED" });
     return { allowed: false, unavailable: true };
@@ -207,22 +265,27 @@ export async function startGenerationAttempt(
     complete("failure", { errorCode: "ADMISSION_RPC_FAILED" });
     return { allowed: false, unavailable: true };
   }
-  if (row.allowed && row.attempt_id) {
+  if (
+    row.allowed &&
+    row.attempt_id &&
+    ("reservationId" in action || row.attempt_id === action.attemptId)
+  ) {
     complete("success");
     return { allowed: true, attemptId: row.attempt_id };
   }
+  const retryTime = row.retry_time ? new Date(row.retry_time).getTime() : NaN;
   if (
     (row.denial_code === "GENERATION_IN_PROGRESS" ||
       row.denial_code === "SHORT_WINDOW_LIMIT_REACHED" ||
       row.denial_code === "WORK_BUDGET_REACHED") &&
-    row.retry_time
+    Number.isFinite(retryTime)
   ) {
     complete("failure", { errorCode: row.denial_code });
     return {
       allowed: false,
       unavailable: false,
       code: row.denial_code,
-      retryTime: new Date(row.retry_time).getTime(),
+      retryTime,
     };
   }
   complete("failure", { errorCode: "ADMISSION_RPC_INVALID" });

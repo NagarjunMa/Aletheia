@@ -2380,6 +2380,162 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
         "Want to find out more? Visit our website to apply",
       ].join("\n\n");
 
+      it.each([true, false])(
+        "rejects a duplicate LinkedIn operation before charging (current reviewed proof: %s)",
+        async (hasReviewedFact) => {
+          vi.stubEnv("REVIEWED_DRAFTS_ENABLED", "true");
+          vi.stubEnv("REVIEWED_WRITER_VERIFIER_ENABLED", "true");
+          try {
+            const fact = "I was a technical co-founder at Example Labs.";
+            await useRealPreparation(
+              [],
+              hasReviewedFact ? [reviewed(fact, [fact], 0)] : [],
+            );
+            const originalRpc = mockRpc.getMockImplementation()!;
+            mockRpc.mockImplementation((name, params) =>
+              name === "reserve_reviewed_generation_daily_slot"
+                ? Promise.resolve({
+                    data: [{ allowed: false, duplicate_request: true }],
+                    error: null,
+                  })
+                : originalRpc(name, params),
+            );
+            const operationId = "de90b674-6cd4-4e1a-a53f-a18c71073377";
+            const response = await POST(
+              makeRequest({
+                method: "POST",
+                headers: {
+                  authorization: "Bearer test",
+                  "x-aletheia-operation-id": operationId,
+                },
+                body: {
+                  category: "linkedin_connection",
+                  intent: "job_inquiry",
+                  profileMarkdown: sparseProfile,
+                  jd: "I’m looking for a technical co-founder.",
+                },
+              }),
+            );
+            expect(response.status).toBe(409);
+            expect(await response.json()).toMatchObject({
+              billing: "none",
+              code: "DUPLICATE_GENERATION_REQUEST",
+            });
+            expect(mockRpc).toHaveBeenCalledWith(
+              "reserve_reviewed_generation_daily_slot",
+              expect.objectContaining({ p_operation_id: operationId }),
+            );
+            expect(mockRpc.mock.calls.map(([name]) => name)).not.toContain(
+              "reserve_generation_credits",
+            );
+            expect(mockRpc.mock.calls.map(([name]) => name)).not.toContain(
+              "start_generation_attempt",
+            );
+            expect(mockAnthropicCreate).not.toHaveBeenCalled();
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        },
+      );
+
+      it.each([200, 300])(
+        "runs an independently verified Cal note at %i characters",
+        async (limit) => {
+          vi.stubEnv("REVIEWED_DRAFTS_ENABLED", "true");
+          vi.stubEnv("REVIEWED_WRITER_VERIFIER_ENABLED", "true");
+          try {
+            const fact = "I built an audit trail for a prototype AI agent.";
+            const claim = "I created an audit trail for an AI agent prototype.";
+            const invitation = "Open to connecting?";
+            const body = claim + " " + invitation;
+            await useRealPreparation([], [reviewed(fact, [fact], 0)]);
+            const tool = (name: string, items: unknown[]) => ({
+              stop_reason: "tool_use",
+              usage: { input_tokens: 100, output_tokens: 50 },
+              content: [{ type: "tool_use", name, input: { items } }],
+            });
+            mockAnthropicCreate
+              .mockReset()
+              .mockImplementationOnce(async (call) => {
+                expect(call.tools[0].name).toBe("return_reviewed_wording");
+                const prompt = JSON.parse(call.messages[0].content);
+                expect(prompt.jobDescription).toBe(calPostBody);
+                expect(prompt.postHashtags).toEqual(
+                  limit === 300 ? ["#ai"] : [],
+                );
+                expect(prompt.limits.maximum).toBe(limit);
+                return tool("return_reviewed_wording", [{ id: "q1", body }]);
+              })
+              .mockImplementationOnce(async (call) => {
+                const prompt = JSON.parse(call.messages[0].content);
+                expect(prompt.items[0]).toMatchObject({ id: "q1", body });
+                expect(prompt.opportunity).toContain(calPostBody);
+                expect(prompt.opportunity).not.toContain("#ai");
+                expect(prompt.intent).toBe("job_inquiry");
+                expect(call.tools[0].name).toBe("verify_reviewed_wording");
+                return tool("verify_reviewed_wording", [
+                  {
+                    id: "q1",
+                    relevance: "relevant",
+                    spans: [
+                      {
+                        scope: "candidate",
+                        text: claim,
+                        verdict: "supported",
+                        refs: [
+                          { id: prompt.candidateFacts[0].id, excerpt: fact },
+                        ],
+                      },
+                      { scope: "neutral", text: invitation },
+                    ],
+                  },
+                ]);
+              });
+            const response = await POST(
+              makeRequest({
+                method: "POST",
+                headers: { authorization: "Bearer test" },
+                body: {
+                  category: "linkedin_connection",
+                  intent: "job_inquiry",
+                  profileMarkdown: sparseProfile,
+                  jd: limit === 300 ? calPostBody + "\n\n#ai" : calPostBody,
+                  connectionNoteLimit: limit,
+                },
+              }),
+            );
+            expect(response.status).toBe(200);
+            const result = await response.json();
+            expect(result).toMatchObject({
+              body,
+              character_count: body.length,
+            });
+            expect(JSON.stringify(result)).not.toContain("evidence:");
+            expect(mockAnthropicCreate).toHaveBeenCalledTimes(2);
+            expect(
+              mockRpc.mock.calls.filter(
+                ([name]) => name === "start_generation_attempt",
+              ),
+            ).toHaveLength(1);
+            expect(
+              mockRpc.mock.calls.filter(
+                ([name]) => name === "admit_generation_continuation",
+              ),
+            ).toEqual([
+              [
+                "admit_generation_continuation",
+                expect.objectContaining({
+                  p_step: 2,
+                  p_attempt_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                }),
+              ],
+            ]);
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        },
+      );
+
       it.each([false, true])(
         "sends the substantive Cal post in a single selection call (copied controls and hashtags: %s)",
         async (copied) => {
@@ -4764,7 +4920,10 @@ beforeEach(() => {
         ],
         error: null,
       };
-    if (name === "start_generation_attempt")
+    if (
+      name === "start_generation_attempt" ||
+      name === "admit_generation_continuation"
+    )
       return {
         data: [
           { allowed: true, attempt_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" },

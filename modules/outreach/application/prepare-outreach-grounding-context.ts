@@ -49,10 +49,13 @@ export async function prepareOutreachGroundingContext(
   try {
     input.timing?.enter("groundingLoad");
     const useReviewedDraft = reviewedDraftsEnabled() && !input.messageFocus;
-    const load = () =>
+    const load = (signal?: AbortSignal) =>
       dependencies.loadCandidateData
-        ? dependencies.loadCandidateData(caller)
+        ? signal
+          ? dependencies.loadCandidateData(caller, { signal })
+          : dependencies.loadCandidateData(caller)
         : loadCandidateGroundingData(caller, {
+            ...(signal ? { signal } : {}),
             ...(input.logger ? { logger: input.logger } : {}),
             ...(useReviewedDraft ? { includeResumeReviews: true } : {}),
           });
@@ -78,6 +81,7 @@ export async function prepareOutreachGroundingContext(
       ? {
           reviewedEvidence: {
             ...reviewedEvidence,
+            candidateName: candidate.identity.fullName,
             recheck: recheckReviewedEvidence(load),
           },
           identity: candidate.identity,

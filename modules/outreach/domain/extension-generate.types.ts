@@ -17,6 +17,7 @@ export type RateLimitResult = {
   remainingRequests: number;
   resetTime: number;
   unavailable?: boolean;
+  duplicate?: boolean;
   reservationId?: string;
 };
 

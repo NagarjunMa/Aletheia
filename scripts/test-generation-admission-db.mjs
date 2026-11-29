@@ -73,6 +73,7 @@ try {
     "20260217_create_extension_rate_limits.sql",
     "20260607212225_harden_security_definer_rpc_permissions.sql",
     "20261026025036_production_audit_admission.sql",
+    "20261129064105_reviewed_generation_continuations.sql",
   ])
     sql(readFileSync(resolve("supabase/migrations", file), "utf8"));
   sql(readFileSync(resolve("supabase/tests/generation-admission.sql"), "utf8"));
@@ -120,6 +121,85 @@ try {
     throw new Error(
       "Rejected parallel request consumed an attempt or work budget",
     );
+  const attemptId = attemptResults
+    .find((result) => result.startsWith("t|"))
+    .split("|")[1];
+  const continuation = (user, step, units, shortLimit = 6, workLimit = 60) =>
+    `SET ROLE service_role; SELECT allowed,denial_code,retry_time IS NOT NULL FROM public.admit_generation_continuation('${user}','${attemptId}',${step},${units},${shortLimit},${workLimit});`;
+  const simultaneous = await Promise.allSettled([
+    concurrent(continuation(two, 2, 4)),
+    concurrent(continuation(two, 2, 4)),
+  ]);
+  if (
+    simultaneous.filter(
+      (result) => result.status === "fulfilled" && result.value === "t||f",
+    ).length !== 1 ||
+    simultaneous.filter(
+      (result) =>
+        result.status === "rejected" &&
+        /Invalid generation continuation/u.test(result.reason.message),
+    ).length !== 1
+  )
+    throw new Error("A continuation was admitted twice or lost");
+  for (const [user, step] of [
+    [one, 3],
+    [two, 4],
+  ]) {
+    try {
+      await concurrent(continuation(user, step, 1));
+      throw new Error("Wrong-account or out-of-order continuation accepted");
+    } catch (error) {
+      if (!/Invalid generation continuation/u.test(error.message)) throw error;
+    }
+  }
+  if (
+    sql(continuation(two, 3, 1, 2)) !== "f|SHORT_WINDOW_LIMIT_REACHED|t" ||
+    sql(continuation(two, 3, 8, 6, 19)) !== "f|WORK_BUDGET_REACHED|t" ||
+    sql(continuation(two, 3, 8)) !== "t||f" ||
+    sql(continuation(two, 4, 4)) !== "t||f"
+  )
+    throw new Error("Continuation limits or retries failed");
+  const privilege = sql(
+    "SELECT has_function_privilege('anon', 'public.admit_generation_continuation(uuid,uuid,integer,integer,integer,integer)', 'EXECUTE'), has_function_privilege('authenticated', 'public.admit_generation_continuation(uuid,uuid,integer,integer,integer,integer)', 'EXECUTE');",
+  );
+  if (privilege !== "f|f")
+    throw new Error("Continuation RPC is exposed to a client role");
+  const admittedSlot = attemptResults[0].startsWith("t|") ? first : second;
+  sql(
+    `SELECT public.finish_generation_attempt('${two}','${attemptId}'); SELECT public.release_generation_daily_slot('${two}','${admittedSlot}');`,
+  );
+  if (
+    sql(
+      `SELECT short_attempts,work_units,active_attempt_id IS NULL FROM public.generation_admission_state WHERE user_id='${two}';`,
+    ) !== "4|24|t"
+  )
+    throw new Error("Compensation erased continuation usage or held the lease");
+  const op = "33333333-3333-4333-8333-333333333333";
+  const reserveReviewed = (user) =>
+    `SET ROLE service_role; SELECT allowed,duplicate_request,reservation_id FROM public.reserve_reviewed_generation_daily_slot('${user}',30,'${op}');`;
+  const duplicate = await Promise.all([
+    concurrent(reserveReviewed(two)),
+    concurrent(reserveReviewed(two)),
+  ]);
+  const created = duplicate.find((result) => result.startsWith("t|f|"));
+  if (!created || duplicate.filter((result) => result === "f|t|").length !== 1)
+    throw new Error("Duplicate operation reserved a second daily slot");
+  sql(
+    `SELECT public.release_generation_daily_slot('${two}','${created.split("|")[2]}');`,
+  );
+  if (
+    sql(reserveReviewed(two)) !== "f|t|" ||
+    !sql(reserveReviewed(one)).startsWith("t|f|")
+  )
+    throw new Error(
+      "Duplicate operation was lost on refund or blocked another account",
+    );
+  if (
+    sql(
+      "SELECT has_function_privilege('anon', 'public.reserve_reviewed_generation_daily_slot(uuid,integer,uuid)', 'EXECUTE'), has_function_privilege('authenticated', 'public.reserve_reviewed_generation_daily_slot(uuid,integer,uuid)', 'EXECUTE');",
+    ) !== "f|f"
+  )
+    throw new Error("Reviewed reserve RPC is exposed to a client role");
   // Additional production-audit migrations run only in this disposable cluster.
   sql(
     readFileSync(
