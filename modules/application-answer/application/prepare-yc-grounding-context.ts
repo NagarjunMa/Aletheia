@@ -65,10 +65,13 @@ export async function prepareYcGroundingContext(
   let context: YcGroundingContext;
   try {
     input.timing?.enter("groundingLoad");
-    const load = () =>
+    const load = (signal?: AbortSignal) =>
       dependencies.loadCandidateData
-        ? dependencies.loadCandidateData(input.caller)
+        ? signal
+          ? dependencies.loadCandidateData(input.caller, { signal })
+          : dependencies.loadCandidateData(input.caller)
         : loadCandidateGroundingData(input.caller, {
+            ...(signal ? { signal } : {}),
             logger: operationLog,
             includeResumeReviews: true,
           });
@@ -89,6 +92,7 @@ export async function prepareYcGroundingContext(
       context = {
         reviewedEvidence: {
           ...reviewedEvidence,
+          candidateName: candidate.identity.fullName,
           recheck: recheckReviewedEvidence(load),
         },
         question: input.question,

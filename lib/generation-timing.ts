@@ -39,7 +39,7 @@ const METRICS = [
 ] as const;
 const CONFIG_ENUMS = {
   messageFocus: ["enabled"],
-  claimSelection: ["reviewed_batch", "reviewed_draft"],
+  claimSelection: ["reviewed_batch", "reviewed_draft", "reviewed_workflow"],
   intent: ["networking", "referral", "mentorship", "job_inquiry"],
   mode: [
     "initial_outreach",
@@ -114,6 +114,10 @@ export const GENERATION_FAILURE_CODES = [
   "FETCH_ABORTED",
   "PROVIDER_FETCH_FAILED",
   "CREDIT_REFUND_FAILED",
+  "QUOTA_SERVICE_UNAVAILABLE",
+  "GENERATION_IN_PROGRESS",
+  "SHORT_WINDOW_LIMIT_REACHED",
+  "WORK_BUDGET_REACHED",
   "RATE_LIMIT_RELEASE_FAILED",
 ] as const;
 

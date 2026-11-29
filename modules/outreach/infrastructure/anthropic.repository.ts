@@ -1,3 +1,4 @@
+import type { ReviewedProviderCall } from "@/modules/grounding/application/reviewed-generation-workflow";
 import { reviewedDraftTool } from "@/modules/grounding/application/reviewed-draft";
 import {
   buildProseSelectionTool,
@@ -250,6 +251,23 @@ function getAnthropic(logger: SafeLogger) {
   const client = new Anthropic({ apiKey, maxRetries: 0 });
   observeAnthropicAttempts(client, logger);
   return client;
+}
+
+export async function createReviewedWorkflowMessage(
+  input: ReviewedProviderCall,
+) {
+  return getAnthropic(input.logger).messages.create(
+    {
+      model: CLAUDE_MODEL,
+      max_tokens: input.maxTokens,
+      temperature: input.temperature,
+      system: input.systemPrompt,
+      messages: [{ role: "user", content: input.userPrompt }],
+      tools: [input.tool],
+      tool_choice: { type: "tool", name: input.tool.name },
+    },
+    { timeout: input.timeout, signal: input.signal },
+  );
 }
 
 export async function createOutreachDraftMessage(input: {

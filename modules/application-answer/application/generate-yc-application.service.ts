@@ -1,3 +1,9 @@
+import {
+  REVIEWED_WORKFLOW_VERSION,
+  ReviewedContinuationDenied,
+  reviewedWorkflowEnabled,
+  runReviewedGeneration,
+} from "@/modules/grounding/application/reviewed-generation-workflow";
 import { normalizeClaimText } from "@/modules/grounding/domain/atomic-claim";
 import {
   parseReviewedDrafts,
@@ -12,7 +18,11 @@ import {
   resolveOutputConstraint,
 } from "@/lib/ai/output-constraints";
 import { SelectedEvidenceUnavailableError } from "@/modules/candidate-context/application/selected-evidence";
-import { evidenceSelectionUnavailableResponse } from "@/modules/outreach/api/extension-generate.mapper";
+import {
+  continuationDeniedResponse,
+  duplicateGenerationResponse,
+  evidenceSelectionUnavailableResponse,
+} from "@/modules/outreach/api/extension-generate.mapper";
 import {
   buildQualityMetadata,
   type GenerationQualityHooks,
@@ -62,6 +72,7 @@ import {
 } from "@/modules/outreach/domain/generation-admission";
 import {
   CLAUDE_MODEL,
+  createReviewedWorkflowMessage,
   getAnthropicApiErrorStatus,
   isAnthropicTimeoutError,
   isAnthropicAbortError,
@@ -74,6 +85,7 @@ import {
   recordApplicationRefundFailure,
   releaseRateLimitReservation,
   startGenerationAttempt,
+  admitGenerationContinuation,
   finishGenerationAttempt,
 } from "@/modules/outreach/infrastructure/extension-generate.repository";
 import type { YcGroundingContext } from "../domain/yc-grounding.types";
@@ -113,7 +125,11 @@ export type GenerateYcApplicationDependencies = {
     timing?: GenerationTiming;
     logger?: SafeLogger;
   }) => Promise<YcGroundingContext>;
-  checkRateLimit: (_userId: string) => Promise<RateLimitResult>;
+  checkRateLimit: (
+    _userId: string,
+    _logger?: SafeLogger,
+    _operationId?: string,
+  ) => Promise<RateLimitResult>;
   getDailyLimit: () => number;
   billingEnabled: boolean;
   isUnlimitedUser: (_email: string | null | undefined) => boolean;
@@ -127,6 +143,8 @@ export type GenerateYcApplicationDependencies = {
     _logger?: SafeLogger,
   ) => Promise<unknown>;
   startAttempt: typeof startGenerationAttempt;
+  continueAttempt?: typeof admitGenerationContinuation;
+  createReviewedMessage?: typeof createReviewedWorkflowMessage;
   finishAttempt: typeof finishGenerationAttempt;
   refundCredits: (
     _credit: { userId: string; reservationId: string; amount: number },
@@ -264,6 +282,8 @@ export async function generateYcApplication(
   input: {
     caller: AuthenticatedExtensionUser;
     request: YcApplicationRequest;
+    signal?: AbortSignal;
+    operationId?: string;
     corsHeaders: Record<string, string>;
     applicationBaseUrl: string;
     rhetoricalPlans?: boolean;
@@ -275,6 +295,7 @@ export async function generateYcApplication(
   },
   dependencies: GenerateYcApplicationDependencies = defaultDependencies,
 ) {
+  const workflowDeadline = performance.now() + 100_000;
   const rhetoricalPlans = input.rhetoricalPlans ?? rhetoricalPlansEnabled();
   const generationId =
     input.qualityHooks?.generationId ?? dependencies.randomUuid();
@@ -355,7 +376,14 @@ export async function generateYcApplication(
     completeGrounding("success", { ready: context.readiness.ready });
     const reviewedEvidence = context.reviewedEvidence;
     const observeCheck = reviewedEvidence ? timing?.reviewedCheck : undefined;
-    if (reviewedEvidence) timing?.config({ claimSelection: "reviewed_draft" });
+    const reviewedWorkflowRoute = reviewedWorkflowEnabled();
+    const naturalReviewed = reviewedEvidence && reviewedWorkflowRoute;
+    if (reviewedEvidence)
+      timing?.config({
+        claimSelection: naturalReviewed
+          ? "reviewed_workflow"
+          : "reviewed_draft",
+      });
     timing?.metrics({
       sourceChars: context.sources.reduce(
         (sum, source) => sum + source.content.length,
@@ -436,10 +464,24 @@ export async function generateYcApplication(
     );
     let rate: RateLimitResult;
     try {
-      rate = await dependencies.checkRateLimit(input.caller.userId);
+      rate =
+        reviewedWorkflowRoute && input.operationId
+          ? await dependencies.checkRateLimit(
+              input.caller.userId,
+              operationLog,
+              input.operationId,
+            )
+          : await dependencies.checkRateLimit(input.caller.userId);
     } catch (error) {
       completeRateLimit("failure", { errorCode: "RATE_LIMIT_RPC_FAILED" });
       throw error;
+    }
+    if (rate.duplicate) {
+      completeRateLimit("failure", {
+        errorCode: "DUPLICATE_GENERATION_REQUEST",
+        status: 409,
+      });
+      return duplicateGenerationResponse(input.corsHeaders);
     }
     if (rate.unavailable) {
       completeRateLimit("failure", {
@@ -635,16 +677,50 @@ export async function generateYcApplication(
     timing?.enter("model");
     const startedAt = dependencies.now();
     modelRequested = true;
-    const message = await dependencies.createMessage({
-      systemPrompt: prompt.systemPrompt,
-      userPrompt: prompt.userPrompt,
-      ...(isBatch ? { questionCount: questions.length } : {}),
-      ...(reviewedOptions ? { reviewedOptions } : {}),
-      ...(reviewedEvidence ? { reviewedDraft: true } : {}),
-      ...(plannedOptions ? { plannedOptions } : {}),
-      logger: operationLog,
-    });
-    const processingTime = dependencies.now() - startedAt;
+    const workflow = naturalReviewed
+      ? await runReviewedGeneration({
+          category: "yc_application",
+          questions: questions.map((question, index) => ({
+            id: `q${index + 1}`,
+            question,
+          })),
+          opportunity: input.request.jd,
+          evidence: reviewedEvidence,
+          userPrompt: prompt.userPrompt,
+          writerTokens: getApplicationOutputBudget(
+            isBatch ? questions.length : undefined,
+          ),
+          deadline: workflowDeadline,
+          ...(input.signal ? { requestSignal: input.signal } : {}),
+          logger: operationLog,
+          ...(observeCheck ? { observeCheck } : {}),
+          assertFraming: assertApplicationAnswerFraming,
+          admit: (step, units, signal) =>
+            (dependencies.continueAttempt ?? admitGenerationContinuation)(
+              input.caller.userId,
+              admission.attemptId,
+              step,
+              units,
+              operationLog,
+              signal,
+            ),
+          provider:
+            dependencies.createReviewedMessage ?? createReviewedWorkflowMessage,
+        })
+      : undefined;
+    const message =
+      workflow?.message ??
+      (await dependencies.createMessage({
+        systemPrompt: prompt.systemPrompt,
+        userPrompt: prompt.userPrompt,
+        ...(isBatch ? { questionCount: questions.length } : {}),
+        ...(reviewedOptions ? { reviewedOptions } : {}),
+        ...(reviewedEvidence ? { reviewedDraft: true } : {}),
+        ...(plannedOptions ? { plannedOptions } : {}),
+        logger: operationLog,
+      }));
+    const processingTime =
+      workflow?.processingTime ?? dependencies.now() - startedAt;
     timing?.enter("postProcessing");
     observeCheck?.("provider_response");
     timing?.metrics({
@@ -677,34 +753,45 @@ export async function generateYcApplication(
         throw new YcApplicationStructuredOutputError("YC_TOOL_SCHEMA");
       }
     }
-    const draftedAnswers = reviewedEvidence
-      ? parseReviewedDrafts(message, questions.length, observeCheck).map(
-          (item) => {
-            observeCheck?.("application_framing");
-            assertApplicationAnswerFraming(item.body.trim());
-            const draft = validateReviewedDraft({
-              item,
-              facts: reviewedEvidence.facts,
-              excludedClaims: reviewedEvidence.excludedClaims,
-              requiredRoots: reviewedEvidence.requiredRoots,
-              projectTitles: reviewedEvidence.projectTitles,
-              constraint: applicationConstraint,
-              ...(observeCheck ? { observeCheck } : {}),
-            });
-            return {
-              usedSources: draft.usedSources,
-              questionId: item.id,
-              body: draft.body,
-              claims: draft.claims.map((claim) => ({
-                ...claim,
-                sourceIds: [claim.source_id],
-              })),
-              fingerprintPatternCount: draft.fingerprintPatternCount,
-            };
-          },
-        )
-      : undefined;
-    if (draftedAnswers && reviewedEvidence) {
+    const draftedAnswers = workflow
+      ? workflow.drafts.map((draft) => ({
+          usedSources: draft.usedSources,
+          questionId: draft.id,
+          body: draft.body,
+          claims: draft.claims.map((claim) => ({
+            ...claim,
+            sourceIds: [claim.source_id],
+          })),
+          fingerprintPatternCount: draft.fingerprintPatternCount,
+        }))
+      : reviewedEvidence
+        ? parseReviewedDrafts(message, questions.length, observeCheck).map(
+            (item) => {
+              observeCheck?.("application_framing");
+              assertApplicationAnswerFraming(item.body.trim());
+              const draft = validateReviewedDraft({
+                item,
+                facts: reviewedEvidence.facts,
+                excludedClaims: reviewedEvidence.excludedClaims,
+                requiredRoots: reviewedEvidence.requiredRoots,
+                projectTitles: reviewedEvidence.projectTitles,
+                constraint: applicationConstraint,
+                ...(observeCheck ? { observeCheck } : {}),
+              });
+              return {
+                usedSources: draft.usedSources,
+                questionId: item.id,
+                body: draft.body,
+                claims: draft.claims.map((claim) => ({
+                  ...claim,
+                  sourceIds: [claim.source_id],
+                })),
+                fingerprintPatternCount: draft.fingerprintPatternCount,
+              };
+            },
+          )
+        : undefined;
+    if (!workflow && draftedAnswers && reviewedEvidence) {
       validationStage = "grounding";
       observeCheck?.("approval_refresh");
       const usedSources = new Map(
@@ -746,21 +833,28 @@ export async function generateYcApplication(
       ),
     });
     const validatedAnswers = [];
-    const questionByClaims = new Map<string, number>();
+    const questionByAnswer = new Map<string, number>();
     const normalizedQuestions = questions.map(normalizeClaimText);
     const checkDistinct = (
       claims: Parameters<typeof ycClaimSignature>[0],
       group: number | undefined,
+      body?: string,
     ) => {
       if (group === undefined) return;
-      const signature = ycClaimSignature(claims);
-      const previousQuestion = questionByClaims.get(signature);
-      if (previousQuestion !== undefined && previousQuestion !== group)
-        throw new YcApplicationOutputValidationError(
-          "Different questions reuse the same reviewed claims",
-          "YC_REPEATED_ANSWER",
+      const signatures = [ycClaimSignature(claims)];
+      if (body)
+        signatures.push(
+          `body:${normalizeClaimText(body).replace(/\s+/gu, " ")}`,
         );
-      questionByClaims.set(signature, group);
+      for (const signature of signatures) {
+        const previousQuestion = questionByAnswer.get(signature);
+        if (previousQuestion !== undefined && previousQuestion !== group)
+          throw new YcApplicationOutputValidationError(
+            "Different questions reuse the same reviewed claims",
+            "YC_REPEATED_ANSWER",
+          );
+        questionByAnswer.set(signature, group);
+      }
     };
     for (const [index, question] of questions.entries()) {
       const questionId = `q${index + 1}`;
@@ -771,8 +865,13 @@ export async function generateYcApplication(
         validationStage = "grounding";
         observeCheck?.("answer_distinctness");
         checkDistinct(
-          draft.claims,
+          workflow
+            ? draft.usedSources.map(({ content }) => ({
+                supporting_excerpt: content,
+              }))
+            : draft.claims,
           normalizedQuestions.indexOf(normalizedQuestions[index]!) + 1,
+          workflow ? draft.body : undefined,
         );
         validatedAnswers.push({
           questionId,
@@ -861,13 +960,15 @@ export async function generateYcApplication(
         evalMetadata: {
           generationId,
           quality,
-          promptVersion: reviewedEvidence
-            ? REVIEWED_DRAFT_PROMPT_VERSION
-            : rhetoricalPlans
-              ? RHETORICAL_YC_PROMPT_VERSION
-              : reviewedOptions
-                ? YC_REVIEWED_BATCH_PROMPT_VERSION
-                : YC_APPLICATION_PROMPT_VERSION,
+          promptVersion: workflow
+            ? REVIEWED_WORKFLOW_VERSION
+            : reviewedEvidence
+              ? REVIEWED_DRAFT_PROMPT_VERSION
+              : rhetoricalPlans
+                ? RHETORICAL_YC_PROMPT_VERSION
+                : reviewedOptions
+                  ? YC_REVIEWED_BATCH_PROMPT_VERSION
+                  : YC_APPLICATION_PROMPT_VERSION,
           model: dependencies.model,
           category: "yc_application",
           generationTimeMs: processingTime,
@@ -1020,15 +1121,19 @@ export async function generateYcApplication(
     }
     const timeout = isAnthropicTimeoutError(error);
     timing?.failure(
-      outputInvalid
-        ? "OUTPUT_VALIDATION_FAILED"
-        : timeout
-          ? "MODEL_TIMEOUT"
-          : isAnthropicAbortError(error)
-            ? "MODEL_ABORTED"
-            : modelRequested
-              ? "MODEL_REQUEST_FAILED"
-              : "GROUNDING_CONTEXT_UNAVAILABLE",
+      error instanceof ReviewedContinuationDenied
+        ? error.admission.unavailable
+          ? "QUOTA_SERVICE_UNAVAILABLE"
+          : error.admission.code
+        : outputInvalid
+          ? "OUTPUT_VALIDATION_FAILED"
+          : timeout
+            ? "MODEL_TIMEOUT"
+            : isAnthropicAbortError(error)
+              ? "MODEL_ABORTED"
+              : modelRequested
+                ? "MODEL_REQUEST_FAILED"
+                : "GROUNDING_CONTEXT_UNAVAILABLE",
     );
     const reason = outputInvalid
       ? "yc_output_invalid"
@@ -1045,6 +1150,12 @@ export async function generateYcApplication(
       logger: operationLog,
     });
 
+    if (error instanceof ReviewedContinuationDenied)
+      return continuationDeniedResponse(
+        error.admission,
+        input.corsHeaders,
+        compensation,
+      );
     if (outputInvalid) {
       return NextResponse.json(
         {

@@ -1,3 +1,20 @@
+## 2026-11-29 — ALE-83 bounded reviewed writer and verifier
+
+Implementation on feat/ale-83-writer-verifier from verified main 885cd9e.
+Critical risk for reviewed claims, admission, and compensation. The workflow
+is server-only and off by default. The acceptance and rollout contract is in
+docs/operations/ale-83-writer-verifier.md. No hosted calls or rollout were
+performed. ALE-83 remains In Progress for the controlled Cal and Overjet run.
+
+The initial independent review reproduced repeat detection by substring
+selection (R1), admission and refresh waits past the request deadline (R2),
+and unlabelled project switches (R3). Corrections use canonical approved
+facts and normalized answer bodies for YC distinctness, propagate the deadline into database and
+provider operations, and require explicit names at multi-project paragraph
+boundaries. Regressions cover each case and the valid attributed form.
+Replay protection follows stable route flags so losing an approved fact
+between requests cannot cause another debit through the fallback path.
+
 ## 2026-11-22 — ALE-79 actionable LinkedIn grounding warnings
 
 Implemented on fix/ale-79-grounding-warnings from main a44a22d in an isolated

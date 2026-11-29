@@ -8,6 +8,55 @@ import {
   type ExtensionContractResult,
 } from "@/lib/extension-contract";
 
+import type { AttemptAdmissionResult } from "../domain/extension-generate.types";
+import { retryAfterSeconds } from "../domain/generation-admission";
+
+export function duplicateGenerationResponse(headers: Record<string, string>) {
+  return NextResponse.json(
+    {
+      success: false,
+      error:
+        "This draft was already requested. Start a new draft to try again.",
+      code: "DUPLICATE_GENERATION_REQUEST",
+      billing: "none",
+    },
+    { status: 409, headers },
+  );
+}
+
+export function continuationDeniedResponse(
+  admission: Extract<AttemptAdmissionResult, { allowed: false }>,
+  corsHeaders: Record<string, string>,
+  compensation: object,
+) {
+  if (admission.unavailable)
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Generation is temporarily unavailable",
+        code: "QUOTA_SERVICE_UNAVAILABLE",
+        ...compensation,
+      },
+      { status: 503, headers: corsHeaders },
+    );
+  return NextResponse.json(
+    {
+      success: false,
+      error: "Generation limit reached",
+      code: admission.code,
+      resetTime: admission.retryTime,
+      ...compensation,
+    },
+    {
+      status: 429,
+      headers: {
+        ...corsHeaders,
+        "Retry-After": String(retryAfterSeconds(admission.retryTime)),
+      },
+    },
+  );
+}
+
 export function createGenerateCorsHeaders(request: NextRequest) {
   return {
     ...getCorsHeaders(request, {

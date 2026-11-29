@@ -1,3 +1,10 @@
+import { isValidCorrelationId } from "@/lib/logging-core";
+import {
+  REVIEWED_WORKFLOW_VERSION,
+  ReviewedContinuationDenied,
+  reviewedWorkflowEnabled,
+  runReviewedGeneration,
+} from "@/modules/grounding/application/reviewed-generation-workflow";
 import {
   parseReviewedDrafts,
   reviewedDraftPrompt,
@@ -111,6 +118,8 @@ import {
   messageFocusNoMatchResponse,
   contractFailureResponse,
   createGenerateCorsHeaders,
+  continuationDeniedResponse,
+  duplicateGenerationResponse,
   createRateLimitHeaders,
   toZodErrorDetails,
 } from "@/modules/outreach/api/extension-generate.mapper";
@@ -130,6 +139,7 @@ import {
   OUTREACH_GENERATION_SETTINGS,
   getOutreachOutputBudget,
   createOutreachDraftMessage,
+  createReviewedWorkflowMessage,
   getColdEmailDraftToolInput,
   getLinkedinConnectionDraftToolInput,
   getLinkedinConnectionDraftDiagnostics,
@@ -150,6 +160,7 @@ import {
   recordApplicationRefundFailure,
   releaseRateLimitReservation,
   startGenerationAttempt,
+  admitGenerationContinuation,
   finishGenerationAttempt,
 } from "@/modules/outreach/infrastructure/extension-generate.repository";
 import { generateYcApplication } from "@/modules/application-answer/application/generate-yc-application.service";
@@ -285,18 +296,20 @@ export async function POST(request: NextRequest) {
       await recordGenerationActivity(activity, generationId, status, log);
       await recordFailedGeneration(failureContext, status, summary.errorCode);
       const templateVersion =
-        summary.config.claimSelection === "reviewed_draft"
-          ? REVIEWED_DRAFT_PROMPT_VERSION
-          : summary.category === "yc_application"
-            ? rhetoricalPlans
-              ? RHETORICAL_YC_PROMPT_VERSION
-              : summary.config.claimSelection === "reviewed_batch"
-                ? YC_REVIEWED_BATCH_PROMPT_VERSION
-                : YC_APPLICATION_PROMPT_VERSION
-            : outreachPromptVersion(
-                rhetoricalPlans,
-                summary.config.messageFocus === "enabled",
-              );
+        summary.config.claimSelection === "reviewed_workflow"
+          ? REVIEWED_WORKFLOW_VERSION
+          : summary.config.claimSelection === "reviewed_draft"
+            ? REVIEWED_DRAFT_PROMPT_VERSION
+            : summary.category === "yc_application"
+              ? rhetoricalPlans
+                ? RHETORICAL_YC_PROMPT_VERSION
+                : summary.config.claimSelection === "reviewed_batch"
+                  ? YC_REVIEWED_BATCH_PROMPT_VERSION
+                  : YC_APPLICATION_PROMPT_VERSION
+              : outreachPromptVersion(
+                  rhetoricalPlans,
+                  summary.config.messageFocus === "enabled",
+                );
       recordMeasurement(log, {
         event: "generation.quality",
         generationId,
@@ -404,6 +417,11 @@ async function handlePost(
   qualityHooks: GenerationQualityHooks,
   activity: GenerationActivityContext,
 ) {
+  const workflowDeadline = performance.now() + 24_000;
+  const suppliedOperationId = request.headers.get("x-aletheia-operation-id");
+  const operationId = isValidCorrelationId(suppliedOperationId)
+    ? suppliedOperationId
+    : undefined;
   const corsHeaders = createGenerateCorsHeaders(request);
 
   // Tracks whether the rate-limit slot was reserved for this user; set
@@ -480,6 +498,8 @@ async function handlePost(
         },
         caller: authResult,
         request: parsed.data,
+        signal: request.signal,
+        ...(operationId ? { operationId } : {}),
         corsHeaders,
         rhetoricalPlans,
         qualityHooks,
@@ -570,7 +590,19 @@ async function handlePost(
     }
 
     const reviewedEvidence = preparedGrounding.reviewedEvidence;
-    if (reviewedEvidence) timing.config({ claimSelection: "reviewed_draft" });
+    const reviewedWorkflowRoute =
+      validatedData.category === "linkedin_connection" &&
+      !messageFocus &&
+      reviewedWorkflowEnabled();
+    const naturalReviewed = reviewedWorkflowRoute
+      ? reviewedEvidence
+      : undefined;
+    if (reviewedEvidence)
+      timing.config({
+        claimSelection: naturalReviewed
+          ? "reviewed_workflow"
+          : "reviewed_draft",
+      });
     if (messageFocus && preparedGrounding.focusSelection?.outcome !== "matched")
       return rejectFocus();
     const focusFactIds = preparedGrounding.focusFactIds;
@@ -734,7 +766,18 @@ async function handlePost(
         userId: authResult.userId,
       },
     );
-    const rateCheck = await checkGenerationRateLimit(authResult.userId, log);
+    const rateCheck = await checkGenerationRateLimit(
+      authResult.userId,
+      log,
+      reviewedWorkflowRoute ? operationId : undefined,
+    );
+    if (rateCheck.duplicate) {
+      completeRateLimit("failure", {
+        errorCode: "DUPLICATE_GENERATION_REQUEST",
+        status: 409,
+      });
+      return duplicateGenerationResponse(corsHeaders);
+    }
     if (rateCheck.unavailable) {
       completeRateLimit("failure", {
         errorCode: "QUOTA_SERVICE_UNAVAILABLE",
@@ -1080,9 +1123,11 @@ async function handlePost(
           maximum: constraint.maximum - signatureWords,
         })
       : { systemPrompt, userPrompt };
-    const promptVersion = reviewedEvidence
-      ? REVIEWED_DRAFT_PROMPT_VERSION
-      : outreachPromptVersion(rhetoricalPlans, Boolean(messageFocus));
+    const promptVersion = naturalReviewed
+      ? REVIEWED_WORKFLOW_VERSION
+      : reviewedEvidence
+        ? REVIEWED_DRAFT_PROMPT_VERSION
+        : outreachPromptVersion(rhetoricalPlans, Boolean(messageFocus));
     const focusMetadata = messageFocus
       ? { selectionStatus: "matched" as const }
       : {};
@@ -1140,20 +1185,54 @@ async function handlePost(
     activeAttempt = { userId: authResult.userId, id: admission.attemptId };
     timing.enter("model");
     const startTime = Date.now();
-    const response = await createOutreachDraftMessage({
-      ...activePrompt,
-      category,
-      emailMode,
-      ...(reviewedEvidence ? { reviewedDraft: true } : {}),
-      atomicSources: preparedGrounding.atomicSources ?? [],
-      ...(proseCompositions ? { proseCompositions } : {}),
-      ...(linkedinCompositions ? { linkedinCompositions } : {}),
-      rhetoricalPlans,
-      intent: validatedData.intent ?? "networking",
-      logger: log,
-    });
+    const workflow = naturalReviewed
+      ? await runReviewedGeneration({
+          category: "linkedin_connection",
+          questions: [
+            {
+              id: "q1",
+              question: "Write a draft for the intended recipient and purpose.",
+            },
+          ],
+          opportunity: jdForPrompt,
+          intent: validatedData.intent ?? "networking",
+          recipientContext: cleanMarkdown,
+          connectionNoteLimit,
+          evidence: naturalReviewed,
+          userPrompt: activePrompt.userPrompt,
+          writerTokens: getOutreachOutputBudget("linkedin_connection"),
+          deadline: workflowDeadline,
+          requestSignal: request.signal,
+          logger: log,
+          observeCheck: timing.reviewedCheck,
+          admit: (step, units, signal) =>
+            admitGenerationContinuation(
+              authResult.userId,
+              admission.attemptId,
+              step,
+              units,
+              log,
+              signal,
+            ),
+          provider: createReviewedWorkflowMessage,
+        })
+      : undefined;
+    const response =
+      workflow?.message ??
+      (await createOutreachDraftMessage({
+        ...activePrompt,
+        category,
+        emailMode,
+        ...(reviewedEvidence ? { reviewedDraft: true } : {}),
+        atomicSources: preparedGrounding.atomicSources ?? [],
+        ...(proseCompositions ? { proseCompositions } : {}),
+        ...(linkedinCompositions ? { linkedinCompositions } : {}),
+        rhetoricalPlans,
+        intent: validatedData.intent ?? "networking",
+        logger: log,
+      }));
 
-    const processingTime = Date.now() - startTime;
+    const processingTime = workflow?.processingTime ?? Date.now() - startTime;
     timing.enter("postProcessing");
     if (reviewedEvidence) timing.reviewedCheck("provider_response");
     const tokenUsage = response.usage;
@@ -1230,26 +1309,28 @@ async function handlePost(
     });
 
     if (reviewedEvidence) {
-      const [item] = parseReviewedDrafts(response, 1, timing.reviewedCheck);
-      if (!item) throw new AtomicClaimValidationError("CLAIM_SCHEMA");
-      const draft = validateReviewedDraft({
-        item,
-        facts: reviewedEvidence.facts,
-        excludedClaims: reviewedEvidence.excludedClaims,
-        requiredRoots: reviewedEvidence.requiredRoots,
-        projectTitles: reviewedEvidence.projectTitles,
-        constraint,
-        observeCheck: timing.reviewedCheck,
-        ...(category === "cold_email"
-          ? { trustedIdentity: preparedGrounding.identity }
-          : {}),
-      });
-      timing.reviewedCheck("approval_refresh");
-      await reviewedEvidence.recheck(
-        draft.originalWordingSource
-          ? [...draft.usedSources, draft.originalWordingSource]
-          : draft.usedSources,
-      );
+      const draft = workflow
+        ? workflow.drafts[0]!
+        : validateReviewedDraft({
+            item: parseReviewedDrafts(response, 1, timing.reviewedCheck)[0]!,
+            facts: reviewedEvidence.facts,
+            excludedClaims: reviewedEvidence.excludedClaims,
+            requiredRoots: reviewedEvidence.requiredRoots,
+            projectTitles: reviewedEvidence.projectTitles,
+            constraint,
+            observeCheck: timing.reviewedCheck,
+            ...(category === "cold_email"
+              ? { trustedIdentity: preparedGrounding.identity }
+              : {}),
+          });
+      if (!workflow) {
+        timing.reviewedCheck("approval_refresh");
+        await reviewedEvidence.recheck(
+          "originalWordingSource" in draft && draft.originalWordingSource
+            ? [...draft.usedSources, draft.originalWordingSource]
+            : draft.usedSources,
+        );
+      }
       timing.reviewedCheck("release");
       const quality = buildQualityMetadata({
         claims: draft.claims,
@@ -1650,6 +1731,12 @@ async function handlePost(
       error instanceof AtomicClaimValidationError ||
       error instanceof GroundedTextSanitizationError ||
       error instanceof GroundedOutputLimitError;
+    if (error instanceof ReviewedContinuationDenied)
+      timing.failure(
+        error.admission.unavailable
+          ? "QUOTA_SERVICE_UNAVAILABLE"
+          : error.admission.code,
+      );
     if (invalidReviewedDraft) {
       timing.failure("OUTPUT_VALIDATION_FAILED");
       qualityHooks.onRejected?.();
@@ -1691,6 +1778,12 @@ async function handlePost(
     reservedCredit = undefined;
     reservedSlot = undefined;
 
+    if (error instanceof ReviewedContinuationDenied)
+      return continuationDeniedResponse(
+        error.admission,
+        corsHeaders,
+        compensation,
+      );
     if (error instanceof ReviewedContextTooLargeError)
       return NextResponse.json(
         {

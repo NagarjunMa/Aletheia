@@ -259,6 +259,7 @@ export type Database = {
           created_at: string;
           used_at: string | null;
           released_at: string | null;
+          reviewed_operation_id: string | null;
         };
         Insert: {
           id?: string;
@@ -267,6 +268,7 @@ export type Database = {
           created_at?: string;
           used_at?: string | null;
           released_at?: string | null;
+          reviewed_operation_id?: string | null;
         };
         Update: {
           id?: string;
@@ -275,6 +277,7 @@ export type Database = {
           created_at?: string;
           used_at?: string | null;
           released_at?: string | null;
+          reviewed_operation_id?: string | null;
         };
         Relationships: [];
       };
@@ -287,6 +290,8 @@ export type Database = {
           work_units: number;
           active_attempt_id: string | null;
           active_until: string | null;
+          continuation_attempt_id: string | null;
+          continuation_step: number | null;
         };
         Insert: {
           user_id: string;
@@ -296,6 +301,8 @@ export type Database = {
           work_units?: number;
           active_attempt_id?: string | null;
           active_until?: string | null;
+          continuation_attempt_id?: string | null;
+          continuation_step?: number | null;
         };
         Update: {
           user_id?: string;
@@ -305,6 +312,8 @@ export type Database = {
           work_units?: number;
           active_attempt_id?: string | null;
           active_until?: string | null;
+          continuation_attempt_id?: string | null;
+          continuation_step?: number | null;
         };
         Relationships: [];
       };
@@ -896,6 +905,36 @@ export type Database = {
         Args: {
           p_user_id: string;
           p_reservation_id: string;
+          p_work_units: number;
+          p_short_limit: number;
+          p_work_limit: number;
+        };
+        Returns: {
+          allowed: boolean;
+          denial_code: string | null;
+          retry_time: string | null;
+          attempt_id: string | null;
+        }[];
+      };
+      reserve_reviewed_generation_daily_slot: {
+        Args: {
+          p_user_id: string;
+          p_daily_limit: number;
+          p_operation_id: string;
+        };
+        Returns: {
+          allowed: boolean;
+          remaining: number;
+          reset_time: string;
+          reservation_id: string | null;
+          duplicate_request: boolean;
+        }[];
+      };
+      admit_generation_continuation: {
+        Args: {
+          p_user_id: string;
+          p_attempt_id: string;
+          p_step: number;
           p_work_units: number;
           p_short_limit: number;
           p_work_limit: number;
