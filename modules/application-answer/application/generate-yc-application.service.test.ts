@@ -3879,6 +3879,7 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
     { size: 3, throttled: true },
     { size: 3, revoked: true },
     { size: 3, gap: true },
+    { size: 3, gap: true, inconclusiveGap: true },
     { size: 3, timeout: true },
     { size: 3, repeatedWithDifferentExcerpts: true },
     { size: 2, repeatedWithDifferentFacts: true },
@@ -3891,6 +3892,7 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
         impact,
         ...accompanyingFacts.map(({ question }) => question),
       ].slice(0, run.size);
+      if (run.gap) questions[run.size - 1] = unsupported;
       const requested = [
         action,
         ...accompanyingFacts.map(({ reviewedAction }) => reviewedAction),
@@ -3962,7 +3964,7 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
               .flatMap((sentence) =>
                 sentence.split(/(?<=,)\s+(?=and I tested)/u),
               )
-              .map((text) => ({
+              .map((text, spanIndex) => ({
                 scope: "candidate",
                 text: text.trim(),
                 verdict: "supported",
@@ -3975,7 +3977,9 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
                     return {
                       id: approved.id,
                       excerpt: run.repeatedWithDifferentExcerpts
-                        ? approved.content.split(". ")[Number(id.slice(1)) - 1]!
+                        ? approved.content
+                            .split(". ")
+                            [spanIndex]!.slice(0, -Number(id.slice(1)))
                         : approved.content,
                     };
                   })(),
@@ -4031,6 +4035,27 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
         .mockImplementationOnce(async ({ tool, userPrompt }) => {
           expect(tool.name).toBe("verify_reviewed_wording");
           const prompt = JSON.parse(userPrompt);
+          expect(
+            prompt.items.map(({ question }: { question: string }) => question),
+          ).toEqual(questions);
+          if (run.gap) {
+            expect(prompt.items.at(-1)).toEqual({
+              id: badId,
+              question: unsupported,
+              gap: "missing_reviewed_facts",
+            });
+            const draftItems = prompt.items.slice(0, -1);
+            return mockReply(tool.name, {
+              items: [
+                {
+                  id: badId,
+                  gap: run.inconclusiveGap ? "inconclusive" : "confirmed",
+                  factIds: [],
+                },
+                ...validVerdict({ ...prompt, items: draftItems }, false).items,
+              ],
+            });
+          }
           expect(
             prompt.items.map(({ body }: { body: string }) => body),
           ).toEqual(selected.map(({ body }) => body));
@@ -4111,7 +4136,9 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
           : run.unavailable
             ? 503
             : run.gap
-              ? 422
+              ? run.inconclusiveGap
+                ? 502
+                : 422
               : run.timeout
                 ? 504
                 : run.unrepaired || run.malformed || run.revoked || repeated
@@ -4125,7 +4152,7 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
           }),
         ).toBe(status);
         const providerCalls =
-          run.gap || run.throttled || run.unavailable
+          run.throttled || run.unavailable
             ? 1
             : run.repair || run.unrepaired
               ? 4
@@ -4166,8 +4193,57 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
           expect(body.billing).toBe("refunded");
           expect(deps.refundCredits).toHaveBeenCalledTimes(1);
           expect(deps.releaseRateLimit).toHaveBeenCalledTimes(1);
-          if (run.gap)
+          if (run.inconclusiveGap)
+            expect(body).not.toHaveProperty("evidenceGap");
+          if (run.gap && !run.inconclusiveGap) {
             expect(body.evidenceGap.questionNumbers).toEqual([run.size]);
+
+            const supported = selected.slice(0, -1);
+            const remainingQuestions = questions.slice(0, -1);
+            createReviewedMessage
+              .mockReset()
+              .mockImplementationOnce(async ({ tool, userPrompt }) => {
+                expect(
+                  JSON.parse(userPrompt).questions.map(
+                    ({ question }: { question: string }) => question,
+                  ),
+                ).toEqual(remainingQuestions);
+                return mockReply(tool.name, {
+                  items: supported.map(({ id, body }) => ({ id, body })),
+                });
+              })
+              .mockImplementationOnce(async ({ tool, userPrompt }) =>
+                mockReply(
+                  tool.name,
+                  validVerdict(JSON.parse(userPrompt), false),
+                ),
+              );
+            const retry = await generateYcApplication(
+              {
+                caller,
+                request: {
+                  category: "yc_application",
+                  questions: remainingQuestions,
+                  jd: overjet,
+                },
+                corsHeaders: {},
+                applicationBaseUrl: "https://aletheia.live",
+                logger,
+              },
+              deps,
+            );
+            const result = await retry.json();
+            expect(retry.status, JSON.stringify(result)).toBe(200);
+            expect(
+              result.answers.map(
+                ({ question }: { question: string }) => question,
+              ),
+            ).toEqual(remainingQuestions);
+            expect(createReviewedMessage).toHaveBeenCalledTimes(2);
+            expect(deps.reserveCredits).toHaveBeenCalledTimes(2);
+            expect(deps.refundCredits).toHaveBeenCalledTimes(1);
+            expect(deps.releaseRateLimit).toHaveBeenCalledTimes(1);
+          }
           if (run.throttled) {
             expect(body.resetTime).toBe(retryTime);
             expect(Number(result.headers.get("Retry-After"))).toBeGreaterThan(

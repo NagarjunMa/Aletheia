@@ -52,11 +52,11 @@ const candidate: CandidateGroundingData = {
   confirmedEvidence: [harbor.record, lantern.record],
 };
 const roleRef = {
-  id: "opportunity",
+  id: "target:opportunity",
   excerpt: "Acme is hiring a Platform Engineer.",
 };
 const preferenceRef = {
-  id: "opportunity",
+  id: "target:opportunity",
   excerpt: "Kubernetes experience is preferred for the role.",
 };
 const invitation = { scope: "neutral", text: "Open to connecting?" };
@@ -840,4 +840,431 @@ describe("reviewed paraphrase verifier", () => {
       claims: [{ verdict: "unsupported" }],
     });
   });
+});
+
+it.each([
+  [
+    "I built the alert, but did not build the billing export.",
+    "the billing export",
+    "I built the billing export.",
+    false,
+  ],
+  [
+    "I built the alert, but did not build the billing export.",
+    "the billing export",
+    "I did not build the billing export.",
+    true,
+  ],
+  [
+    "I processed 20 customer audits.",
+    "20 customer audits",
+    "I processed 20 financial audits.",
+    false,
+  ],
+  [
+    "I processed 20 customer audits.",
+    "20 customer audits",
+    "I processed 20 audits.",
+    true,
+  ],
+  [
+    "I did not lead the deployment in May. I led the deployment in June.",
+    "I led the deployment in June.",
+    "In June, I led the deployment.",
+    true,
+  ],
+  [
+    "In May, I led the deployment.",
+    "the deployment",
+    "I led the deployment in June.",
+    false,
+  ],
+  [
+    "I increased response time by 2 minutes.",
+    "2 minutes",
+    "I reduced response time by 2 minutes.",
+    false,
+  ],
+  [
+    "I reduced response time by 2 minutes.",
+    "2 minutes",
+    "I cut response time by 2 minutes.",
+    true,
+  ],
+  [
+    "I built the alert, and I did not build the billing export.",
+    "the billing export",
+    "I built the billing export.",
+    false,
+  ],
+  [
+    "Our team built the billing export.",
+    "the billing export",
+    "I built the billing export.",
+    false,
+  ],
+  [
+    "I helped build the billing export.",
+    "the billing export",
+    "I built the billing export.",
+    false,
+  ],
+  [
+    "I helped build the billing export.",
+    "the billing export",
+    "I contributed to building the billing export.",
+    true,
+  ],
+  [
+    "I processed 20 customer audits.",
+    "20 customer audits",
+    "I processed 20 invoices.",
+    false,
+  ],
+  [
+    "I processed 20 sales invoices.",
+    "20 sales invoices",
+    "I processed 20 sales orders.",
+    false,
+  ],
+  [
+    "I completed 5 audits weekly.",
+    "5 audits",
+    "I completed 5 audits monthly.",
+    false,
+  ],
+  [
+    "I completed 5 audits weekly.",
+    "5 audits",
+    "I completed 5 audits each week.",
+    true,
+  ],
+  [
+    "I cut review time by 12 minutes in a private pilot.",
+    "12 minutes",
+    "I cut review time by 12 minutes.",
+    false,
+  ],
+  [
+    "I cut review time by 5 minutes.",
+    "5 minutes",
+    "I saved 5 minutes of deployment time.",
+    false,
+  ],
+  [
+    "I cut review time by 5 minutes.",
+    "5 minutes",
+    "I saved 5 minutes of review time.",
+    true,
+  ],
+  [
+    "I cut review time by 12 minutes in a proof of concept.",
+    "12 minutes",
+    "I cut review time by 12 minutes in production.",
+    false,
+  ],
+  ["I processed 20 audits.", "20 audits", "I processed 20 invoices.", false],
+  [
+    "I reduced response latency by 10 ms.",
+    "10 ms",
+    "I reduced latency by 10 ms.",
+    true,
+  ],
+  [
+    "We built the billing export.",
+    "the billing export",
+    "I built the billing export.",
+    false,
+  ],
+  [
+    "We built the billing export.",
+    "the billing export",
+    "We created the billing export.",
+    true,
+  ],
+  [
+    "I did not build the billing export.",
+    "the billing export",
+    "I built the billing export.",
+    false,
+  ],
+  [
+    "I did not lead the deployment in May. I led the deployment in June.",
+    "I led the deployment in June.",
+    "I led the deployment in June.",
+    true,
+  ],
+  [
+    "I did not lead the deployment in May. I led the deployment in June.",
+    "I led the deployment in June.",
+    "I led the deployment in May.",
+    false,
+  ],
+  [
+    "I completed 5 audits each week.",
+    "5 audits",
+    "I completed 5 audits each month.",
+    false,
+  ],
+  [
+    "I completed 5 audits per week.",
+    "5 audits",
+    "I completed five audits each week.",
+    true,
+  ],
+  [
+    "I built a refund agent for a pilot.",
+    "I built a refund agent",
+    "I deployed the refund agent to production.",
+    false,
+  ],
+  [
+    "I helped with planning, and I led the deployment.",
+    "I led the deployment",
+    "I led the deployment.",
+    true,
+  ],
+  [
+    "I cut review time by nearly 60 minutes.",
+    "60 minutes",
+    "I cut review time by about one hour.",
+    false,
+  ],
+  [
+    "I saved 60 minutes per day.",
+    "60 minutes",
+    "I saved one hour per week.",
+    false,
+  ],
+  [
+    "I helped with planning. I led the deployment.",
+    "I led the deployment.",
+    "I led the deployment.",
+    true,
+  ],
+  [
+    "I helped with planning. I led the deployment.",
+    "I led the deployment.",
+    "I led the planning.",
+    false,
+  ],
+  [
+    "I tested the billing export.",
+    "I tested the billing export.",
+    "I designed the billing export.",
+    false,
+  ],
+  [
+    "I tested the billing export.",
+    "I tested the billing export.",
+    "I ran tests on the billing export.",
+    true,
+  ],
+  [
+    "I contributed to deployment planning.",
+    "I contributed to deployment planning.",
+    "I owned the deployment planning.",
+    false,
+  ],
+  [
+    "I contributed to deployment planning.",
+    "I contributed to deployment planning.",
+    "I helped with deployment planning.",
+    true,
+  ],
+  [
+    "I built a refund agent for a private pilot.",
+    "I built a refund agent",
+    "I deployed the refund agent to production.",
+    false,
+  ],
+  [
+    "I built a refund agent for a private pilot.",
+    "I built a refund agent",
+    "I built the refund agent for a private trial.",
+    true,
+  ],
+  [
+    "I led the deployment in a simulation. I did not lead the real deployment.",
+    "I led the deployment",
+    "I led the real deployment.",
+    false,
+  ],
+  [
+    "I cut review time by about 15 minutes.",
+    "15 minutes",
+    "I cut review time by about 15 minutes.",
+    true,
+  ],
+  [
+    "I cut review time by about 15 minutes.",
+    "15 minutes",
+    "I cut review time by exactly 15 minutes.",
+    false,
+  ],
+  [
+    "I cut review time by 60 minutes.",
+    "60 minutes",
+    "I cut review time by one hour.",
+    true,
+  ],
+  [
+    "I cut review time by around 60 minutes.",
+    "60 minutes",
+    "I cut review time by roughly one hour.",
+    true,
+  ],
+  [
+    "I cut review time by around 60 minutes.",
+    "60 minutes",
+    "I cut review time by one hour.",
+    false,
+  ],
+  [
+    "I cut review time by up to 60 minutes.",
+    "60 minutes",
+    "I cut review time by one hour.",
+    false,
+  ],
+  [
+    "I cut review time by 60 minutes.",
+    "60 minutes",
+    "I cut review time by 60 seconds.",
+    false,
+  ],
+  [
+    "I cut review time by 60 minutes.",
+    "60 minutes",
+    "I cut build time by one hour.",
+    false,
+  ],
+  [
+    "I recorded 1.5 seconds of latency.",
+    "1.5 seconds",
+    "I recorded 1500 ms of latency.",
+    true,
+  ],
+  [
+    "I recorded a 15% reduction.",
+    "15%",
+    "I recorded a 15 minute reduction.",
+    false,
+  ],
+])(
+  "keeps an anchored assertion faithful (%s, %s → %s)",
+  async (source, excerpt, text, eligible) => {
+    const project = reviewed(source, "Reviewed project", 3);
+    const data = { ...candidate, confirmedEvidence: [project.record] };
+    await expect(
+      verifyReviewedParaphrase(
+        linkedIn(`${text} ${invitation.text}`),
+        harness(
+          [claim(text, [{ ...project.ref, excerpt }]), invitation],
+          "not_applicable",
+          data,
+        ),
+      ),
+    ).resolves.toMatchObject({ eligible });
+  },
+);
+
+it.each([
+  { id: "target:opportunity", current: true, eligible: true },
+  { id: "target:recipient", current: true, eligible: true },
+  { id: "target:recipient", current: false, eligible: false },
+  { id: "target:opportunity", current: false, eligible: false },
+  { id: "target:recipient", current: true, mismatched: true },
+  { id: "unknown", current: true },
+])(
+  "resolves repeated openings against an identified target source (%j)",
+  async (scenario) => {
+    const post =
+      roleRef.excerpt +
+      (scenario.current
+        ? ""
+        : "\n\nUpdate: The Platform Engineer role is currently closed. The Data Engineer role is open.");
+    const text = "The Platform Engineer role is currently open.";
+    const input = {
+      ...linkedIn(`${text} ${invitation.text}`, post),
+      recipientContext: roleRef.excerpt,
+    };
+    const verdict = verifyReviewedParaphrase(
+      input,
+      harness([
+        claim(
+          text,
+          [
+            {
+              id: scenario.id,
+              excerpt: scenario.mismatched
+                ? "The Data Engineer role is open."
+                : roleRef.excerpt,
+            },
+          ],
+          "target",
+        ),
+        invitation,
+      ]),
+    );
+    if (scenario.eligible === undefined)
+      await expect(verdict).rejects.toMatchObject({ code: "CLAIM_SOURCE" });
+    else
+      await expect(verdict).resolves.toMatchObject({
+        eligible: scenario.eligible,
+      });
+  },
+);
+
+it("keeps an active opening attached to the role in the cited target passage", async () => {
+  const other = "Acme is hiring a Data Engineer.";
+  const text = "The Platform Engineer role is currently open.";
+  await expect(
+    verifyReviewedParaphrase(
+      { ...linkedIn(`${text} ${invitation.text}`), recipientContext: other },
+      harness([
+        claim(text, [{ id: "target:recipient", excerpt: other }], "target"),
+        invitation,
+      ]),
+    ),
+  ).resolves.toMatchObject({ eligible: false });
+});
+
+it("rejects an invented role in an explicit hiring claim", async () => {
+  const dataEngineer = "Acme is hiring a Data Engineer.";
+  const text = roleRef.excerpt;
+  await expect(
+    verifyReviewedParaphrase(
+      linkedIn(`${text} ${invitation.text}`, dataEngineer),
+      harness([
+        claim(text, [{ id: roleRef.id, excerpt: dataEngineer }], "target"),
+        invitation,
+      ]),
+    ),
+  ).resolves.toMatchObject({ eligible: false });
+});
+
+it.each([
+  "Acme has a Platform Engineer opening.",
+  "I'm interested in Acme's Platform Engineer opening.",
+])("binds a named opening to its cited role (%s)", async (text) => {
+  const post = "Acme has a Data Engineer opening.";
+  await expect(
+    verifyReviewedParaphrase(
+      linkedIn(`${text} ${invitation.text}`, post),
+      harness([
+        claim(text, [{ id: roleRef.id, excerpt: post }], "target"),
+        invitation,
+      ]),
+    ),
+  ).resolves.toMatchObject({ eligible: false });
+  const supported = post.replace("Data Engineer", "Platform Engineer");
+  await expect(
+    verifyReviewedParaphrase(
+      linkedIn(`${text} ${invitation.text}`, supported),
+      harness([
+        claim(text, [{ id: roleRef.id, excerpt: supported }], "target"),
+        invitation,
+      ]),
+    ),
+  ).resolves.toMatchObject({ eligible: true });
 });

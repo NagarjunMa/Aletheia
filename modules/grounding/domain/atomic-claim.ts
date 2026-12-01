@@ -1018,7 +1018,7 @@ const LISTED_ROLE = new RegExp(
   "iu",
 );
 
-function linkedinHiringRoleList(content: string) {
+export function linkedinHiringRoleList(content: string) {
   if (
     content.length > MAX_SUPPORTING_EXCERPT ||
     !/\b(?:roles|positions)\b/iu.test(content)

@@ -62,3 +62,93 @@ compare naturalness and grounding blind to flag state. Exercise explicit
 skip, original input retention, stale result suppression, and the previous
 policy after turning the flag off. Keep the flag off and ALE-83 and the parent
 open until hosted evidence passes.
+
+## November 29 verifier acceptance follow-up
+
+The Cal trace reached the verifier tool input. Both provider calls returned HTTP 200. The deployed parser grouped malformed verdicts and an unexpected item count under that checkpoint. Overjet passed item ID validation and failed content proof with CLAIM_COVERAGE. Neither trace includes the verdict or the draft. The old logs cannot identify the offending field or phrase.
+
+On the fix branch the batch verifier uses strict tool input, and the prompt supplies the sentence and clause boundaries that the server enforces. Server validation still checks the verdict shape, exact item IDs, verbatim coverage, source support and approval freshness. A malformed verdict records up to four schema issue codes and field paths. A coverage rejection names the failed rule. Correlate these events with the request and operation IDs.
+
+To inspect the actual tool arguments locally, start the fixture under the debugger from this worktree:
+
+```sh
+npx vitest run --inspect-brk --no-file-parallelism modules/grounding/application/reviewed-generation-workflow.test.ts
+```
+
+Attach a Node debugger and set a breakpoint in the inner call function in reviewed-generation-workflow.ts immediately after the provider returns. Inspect phase, message.stop_reason and the input of the tool_use block in message.content. In verify-reviewed-paraphrase.ts inspect raw and the result of batchVerdictSchema.safeParse. For coverage, compare the writer body with the ordered verdict spans in readParaphraseVerdict. The fixtures use a mocked provider. They reproduce failure classes and cannot reconstruct historical Claude output.
+
+Production acceptance still requires fresh Cal and Overjet drafts on a deployed fix. Leave the production workflow off until that test is authorized.
+
+## December 1 verifier contract corrections
+
+The risk remains Critical because the verifier determines which claims are
+released and which requests can incur a continuation call. Work continues
+on `fix/ale-83-verifier-contract` from merged main `8503cc3`.
+
+| Finding              | Candidate-facing contract                                                                                                                                                                                                                                            | Local regression                                                                                                                                                          |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ownership and action | Resolve each citation to its supporting assertion. Keep relevant negation, team ownership and maturity qualifications from the reviewed fact. Reject tested versus designed, contributed versus owned, and pilot versus production when the distinction is explicit. | Labeled faithful and contradictory pairs under permissive mocked verdicts.                                                                                                |
+| Quantity fidelity    | Match the same metric, approximation, bound and rate period. Convert only fixed durations from milliseconds through hours with integer arithmetic.                                                                                                                   | Exact, approximate, converted and contradictory controls.                                                                                                                 |
+| Writer gaps          | Verify the original question against eligible reviewed facts. A confirmed gap uses existing guidance. A supported gap can request one targeted repair and full re-verification. An inconclusive result uses the validation failure path.                             | Overjet impact recovery, a confirmed unrelated question, an inconclusive verdict, stable answer order and a fresh request after explicitly skipping the unsupported item. |
+| Target passages      | Give the job description and recipient profile separate citation IDs. Check the full context for retractions about the cited role.                                                                                                                                   | Repeat a hiring sentence across the two sources, then add a closure, another role or a mismatched reference.                                                              |
+| Recoverable coverage | Permit one verifier-only retry when every separated assertion can be anchored to current evidence or approved neutral framing. Refresh approvals before the retry. The unchanged draft still needs a complete verdict and fresh approvals before release.            | Successful retry, repeated formatting failure, unsupported or foreign citations, stale approvals, denied admission, deadline and exhausted repair.                        |
+
+The two-call common path is unchanged. Formatting recovery can use a third
+call. A targeted content repair can use calls three and four. Both paths keep
+the existing shared deadline, admission budget and compensation behavior.
+The deterministic tests exercise the server's checks with controlled
+judgments. Live judge accuracy, naturalness, token cost and latency still
+require the Cal and Overjet Preview comparison. The production flag stays off.
+
+The first independent review reproduced scope and attribution gaps beyond the
+initial fixtures. New regressions bind actor and negation to the action and
+month, retain the counted entity and rate period, and distinguish pilot or
+proof-of-concept results from production. Confirmed gaps preserve their
+original positions even when another item has a formatting error. Conflicting
+gap verdicts fail closed. Reserved target citation markers are blocked before
+any draft reaches the verifier or the client.
+
+Return-review regressions cover an explicitly negated second clause, team
+attribution, assistance versus individual work, the position of a date,
+compound counted entities, reporting frequency, measurement direction and
+unqualified pilot measurements. A schema-valid confirmed gap keeps its
+original item number even when the verdict omits a span for another draft.
+The server still releases the batch only when every draft is fully verified.
+
+The third independent review reproduced three remaining variants on the
+previous snapshot. The subsequent regression run covers both forms of a
+named opening, a change to the qualifier of a counted noun, and a denial
+with a shared subject. Those corrections have local red/green evidence.
+An independent recheck of that final delta remains pending after the
+engineering loop's three review rounds. Hosted acceptance remains open.
+
+The December 1 follow-up reproduced five failures in the complete workflow
+using a mock judge that labeled every claim supported. The server now ties
+the advertised role to the hiring statement, retains the counted noun in a
+coordinated sentence, and applies a denial to the actor who made it. A
+different actor's denial can coexist with an explicitly supported action.
+Four unsupported drafts fail after the bounded repair path. The faithful
+draft passes on the first verification with a fresh approval check.
+
+The next independent review found ordinary variants of the same failures.
+The added workflow fixtures cover “looking for” and named open positions, the
+named employer, remote annotations and job-title headings, counted work with
+trailing qualifications, denials in both directions, and the same month in
+different years. In a batch with a fully anchored formatting issue and a
+supported writer gap, the workflow repairs only the gap and obtains a fresh
+verdict for every item within four calls. Both approvals are checked before
+release.
+
+The closing corrections use the verifier's citation ID to distinguish a
+job posting from a recipient's current title. They preserve ordinary
+employer headings and location annotations and compare a counted noun
+independently of a trailing phrase. Regressions also cover negation with
+adverbs and auxiliary verbs.
+
+The final review found that a job heading could shadow a later explicit
+company field. The explicit field now takes precedence regardless of line
+order. Both the faithful employer and misleading header cases have local
+regressions. Independent review of this last correction remains open.
+
+The inherited cross-spawn advisory is tracked separately. Hosted Cal and
+Overjet acceptance remains open. Keep the workflow disabled in production.
