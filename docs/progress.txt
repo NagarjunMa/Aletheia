@@ -1,3 +1,15 @@
+## 2026-12-01 — ALE-83 verifier contract corrections
+
+Continued on fix/ale-83-verifier-contract at 8503cc3 with the existing
+strict-tool and redacted-diagnostics patch intact. The handoff regressions
+first reproduced 20 failures across citation anchors, quantities, target
+passages, writer gap handling and merged-span recovery. The correction
+keeps original questions and complete reviewed qualifiers, distinguishes
+unverifiable results from confirmed gaps, and reuses the existing four-call
+ceiling, deadlines and refund paths. See
+docs/operations/ale-83-writer-verifier.md. The first review's concrete cases
+are covered by local regressions. Hosted acceptance remains open.
+
 ## 2026-11-29 — ALE-83 bounded reviewed writer and verifier
 
 Implementation on feat/ale-83-writer-verifier from verified main 885cd9e.
@@ -2902,3 +2914,14 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 
 - Added red regressions for the remaining role-status, inherited actor/project, numeral representation, and qualified-quantity findings. The verifier now carries attribution between connected spans and compares explicit quantities in their own propositions. Positive controls retain valid scope changes, project changes, and equivalent amounts.
 - The verifier remains inactive pending the separate review and live calibration. See docs/operations/ale-82-paraphrase-verifier.md.
+
+## 2026-11-29 — ALE-83 Cal and Overjet verifier follow-up
+
+- Reproduced a malformed Cal verifier payload and an Overjet verdict that joined independent clauses. Constrained the batch verifier tool and shared the server’s required text boundaries with the verifier. Coverage and reviewed-source release checks remain enforced.
+- Local run passed 3,572 tests and 15 separately run guardrail checks. Type checking passed. Lint reported three existing warnings. Historical payloads were not retained. Production acceptance remains open. See docs/operations/ale-83-writer-verifier.md.
+
+## 2026-12-01 — ALE-83 verifier contract follow-up
+
+- Reproduced five end-to-end test failures on the existing branch. Ground the named opening in the cited hiring clause, retain the unit of counted work before a second action, and apply negation to the correct actor. Added passing controls for legitimate roles, counts and attribution.
+- Independent review found additional variants involving normal hiring language, employer identity, counted work with qualifiers, and denials across years. Added workflow regressions. A recoverable formatting verdict and a supported sibling gap now share one bounded repair and re-verification.
+- Hosted Cal and Overjet acceptance remains open. The production writer-verifier flag stays off. The inherited cross-spawn advisory is separate. See docs/operations/ale-83-writer-verifier.md.

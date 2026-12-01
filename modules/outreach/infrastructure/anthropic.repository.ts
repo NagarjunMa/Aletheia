@@ -256,6 +256,11 @@ function getAnthropic(logger: SafeLogger) {
 export async function createReviewedWorkflowMessage(
   input: ReviewedProviderCall,
 ) {
+  const toolChoice = {
+    type: "tool" as const,
+    name: input.tool.name,
+    disable_parallel_tool_use: true,
+  };
   return getAnthropic(input.logger).messages.create(
     {
       model: CLAUDE_MODEL,
@@ -264,7 +269,7 @@ export async function createReviewedWorkflowMessage(
       system: input.systemPrompt,
       messages: [{ role: "user", content: input.userPrompt }],
       tools: [input.tool],
-      tool_choice: { type: "tool", name: input.tool.name },
+      tool_choice: toolChoice,
     },
     { timeout: input.timeout, signal: input.signal },
   );

@@ -2472,6 +2472,9 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                 expect(prompt.opportunity).toContain(calPostBody);
                 expect(prompt.opportunity).not.toContain("#ai");
                 expect(prompt.intent).toBe("job_inquiry");
+                expect(call.tool_choice).toMatchObject({
+                  disable_parallel_tool_use: true,
+                });
                 expect(call.tools[0].name).toBe("verify_reviewed_wording");
                 return tool("verify_reviewed_wording", [
                   {
