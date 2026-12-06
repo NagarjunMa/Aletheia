@@ -22,6 +22,7 @@ export const outreachJobDescriptionSchema = z.string().max(20_000, {
 });
 
 const legacyGenerateRequestFields = {
+  recipientFirstName: z.string().max(40).optional(),
   profileMarkdown: z.string().trim().min(10).max(10000),
   resume: z.string().max(50000).nullish().default(""),
   jd: outreachJobDescriptionSchema.nullish().default(""),

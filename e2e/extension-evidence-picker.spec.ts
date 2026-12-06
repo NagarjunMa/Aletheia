@@ -291,6 +291,7 @@ test.describe("Message Focus worker boundary", () => {
       await expect(panel.locator("#connectionNoteLimit")).toHaveValue("200");
       await expect(panel.locator("#output")).toBeHidden();
       if (reason === "no_matching_evidence") {
+        await expect(warning).toContainText("Interest-only example");
         await panel.keyboard.press("Tab");
         await expect(panel.locator("#errorAction")).toBeFocused();
       }

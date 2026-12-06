@@ -98,6 +98,8 @@ export type FinalOutreachGroundingMetadata = OutreachGroundingMetadata & {
 
 export type OutreachGroundingContext = {
   reviewedEvidence?: ReviewedEvidence;
+  /** A clean request reached reviewed selection and had no current facts. */
+  missingReviewedEvidence?: true;
   /** Internal outcome for an explicit focus request, with no text or identifiers. */
   focusSelection?: { outcome: "matched" | "no_match" | "selection_conflict" };
   /** Reviewed facts eligible to satisfy the explicit focus in a complete draft. */

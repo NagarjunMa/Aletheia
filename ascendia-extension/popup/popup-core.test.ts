@@ -994,6 +994,26 @@ it.each([
   },
 );
 
+it("sends only the selected profile’s first name for a LinkedIn invitation", () => {
+  const payload = (category: string, name: string) =>
+    buildGeneratePayload(
+      { name, profileMarkdown: "Selected profile" },
+      null,
+      "",
+      category,
+      "networking",
+      [],
+    );
+  expect(
+    payload("linkedin_connection", "Cal Carlisle").recipientFirstName,
+  ).toBe("Cal");
+  expect(payload("linkedin_connection", "")).not.toHaveProperty(
+    "recipientFirstName",
+  );
+  expect(payload("cold_email", "Cal Carlisle")).not.toHaveProperty(
+    "recipientFirstName",
+  );
+});
 describe("ALE-79 LinkedIn warning presentation", () => {
   const response = {
     status: 422,
@@ -1001,6 +1021,23 @@ describe("ALE-79 LinkedIn warning presentation", () => {
     message: "HTTP 422: unavailable",
     linkedinGuidance: { reason: "note_limit", connectionNoteLimit: 200 },
   };
+  it("offers an interest-only example on an evidence gap without releasing a draft", () => {
+    const presentation = getGenerationErrorPresentation(
+      {
+        ...response,
+        linkedinGuidance: {
+          reason: "no_matching_evidence",
+          connectionNoteLimit: 200,
+        },
+      },
+      undefined,
+      undefined,
+      "linkedin_connection",
+    );
+    expect(presentation.warningTitle).toBe("Matching reviewed evidence needed");
+    expect(presentation.message).toContain("Interest-only example");
+    expect(presentation.message).not.toContain("HTTP");
+  });
   it("explains the selected limit without raw HTTP diagnostics", () => {
     const result = getGenerationErrorPresentation(
       response,

@@ -33,6 +33,9 @@ import {
   collectReviewedEvidence,
   recheckReviewedEvidence,
   reviewedInvitationStart,
+  reviewedLinkedinFraming,
+  reviewedLinkedinOpportunity,
+  reviewedLinkedinRecipient,
   reviewedProjectMentions,
   safeReviewedDraftInput,
 } from "./reviewed-draft";
@@ -98,6 +101,18 @@ const wordCharacter = /[\p{L}\p{M}\p{N}]/u;
 const firstPerson = /\b(?:I|we|me|us|my|mine|our|ours)\b/iu;
 const interestPrefix =
   /^I(?: am|['’]m) interested in\s+|^I (?:noticed|saw)\s+/iu;
+const greetingPrefix =
+  /^(?:Hi|Hello|Hey|Dear)(?:[!,:]| [\p{L}\p{M}’'.-]+(?: [\p{L}\p{M}’'.-]+){0,3}[!,:]| [\p{L}][\p{L}\p{M}’'-]*(?:\.(?=\s|$)|(?=\r?\n)))/iu;
+const foundingAssertion =
+  /^(?<actor>[\p{L}][\p{L}\p{M}’'-]*(?: [\p{L}][\p{L}\p{M}’'-]*){0,3}?)(?: (?:co[- ]?)?founded|(?: (?:is|am|are)|['’](?:s|m|re)) (?:(?<article>an?|the) )?(?:co[- ]?)?founders?)\b(?: (?:of |at )?(?<company>[^,.;!?\n]+))?/iu;
+const ownershipAssertion =
+  /^(?<actor>[\p{L}][\p{L}\p{M}’'-]*(?: [\p{L}][\p{L}\p{M}’'-]*){0,3}?)(?: (?<verb>(?:co[- ]?)?owns?)|(?: (?:is|am|are)|['’](?:s|m|re)) (?:an? |the )?(?<title>(?:co[- ]?)?owners?) of) (?<company>[^,.;!?\n]+)/iu;
+const embeddedAttribution =
+  /\b(?:co[- ]?)?founded\b|, (?:an? |the )?(?:co[- ]?)?(?:founder|owner) (?:of|at)\b|\b(?:co[- ]?)?owned by\b|\bthe (?:person|team) behind\b/iu;
+const foundingProfileTitle =
+  /^(?:co[- ]?)?founder (?:of|at) (?<company>[^,.;!?\n]+)/iu;
+const employerPossessive =
+  /\byour (?<company>(?:[\p{L}\p{M}\p{N}&’'-]+ ){0,5}?(?:start[- ]?up|company|business|firm))\b(?! (?:post|ad|listing)\b)/iu;
 const candidateActor =
   /\b(?:the|this) (?:candidate|applicant) (?:[\p{L}]+ly ){0,2}(?:built|led|created|deployed|worked|has|had|developed)\b/iu;
 const newAssertion =
@@ -157,6 +172,75 @@ function containsPhrase(text: string, phrase: string) {
 
 function samePhrase(left: string, right: string) {
   return containsPhrase(left, right) && containsPhrase(right, left);
+}
+
+function unsupportedLinkedinAttribution(
+  claim: string,
+  sources: readonly string[],
+  recipientSources: ReadonlySet<string>,
+  recipient: ReturnType<typeof reviewedLinkedinRecipient>,
+  hasOpportunity: boolean,
+) {
+  const assertion = claim.replace(interestPrefix, "");
+  const founding = foundingAssertion.exec(assertion)?.groups;
+  const ownership = ownershipAssertion.exec(assertion)?.groups;
+  const possessive = employerPossessive.exec(claim)?.groups;
+  // Verify founding and ownership as explicit relationships to a company.
+  if (!founding && !ownership && !possessive)
+    return embeddedAttribution.test(claim);
+  const actor = founding?.actor ?? ownership?.actor ?? "you";
+  const company =
+    founding?.company ?? ownership?.company ?? possessive?.company;
+  if (hasOpportunity && /^the$/iu.test(founding?.article ?? "") && !company)
+    return true;
+  const refersToSelectedRecipient = (name: string) =>
+    recipient &&
+    (samePhrase(name, recipient.firstName) ||
+      samePhrase(name, recipient.fullName));
+  const isSecondPerson = /^you$/iu.test(actor);
+  const refersToRecipient = isSecondPerson || refersToSelectedRecipient(actor);
+  return !sources.some((source) => {
+    const text = source.trim();
+    const citedOwnership = founding
+      ? undefined
+      : ownershipAssertion.exec(text)?.groups;
+    const cited =
+      citedOwnership ??
+      (ownership ? undefined : foundingAssertion.exec(text)?.groups);
+    const fromRecipient = recipientSources.has(source);
+    const title =
+      fromRecipient && !ownership
+        ? foundingProfileTitle.exec(text)?.groups
+        : undefined;
+    if (
+      ownership &&
+      (!citedOwnership ||
+        /^co[- ]?own/iu.test(ownership.verb ?? ownership.title ?? "") !==
+          /^co[- ]?own/iu.test(
+            citedOwnership.verb ?? citedOwnership.title ?? "",
+          ))
+    )
+      return false;
+    const sameActor =
+      !isSecondPerson && cited && samePhrase(actor, cited.actor!);
+    const identifiedRecipient =
+      refersToRecipient &&
+      ((fromRecipient &&
+        (title || (cited && /^(?:i|we)$/iu.test(cited.actor!)))) ||
+        (cited && refersToSelectedRecipient(cited.actor!)));
+    if (!sameActor && !identifiedRecipient) return false;
+    const citedCompany = cited?.company ?? title?.company;
+    return (
+      !company ||
+      Boolean(
+        citedCompany &&
+        samePhrase(
+          company.replace(/^(?:a|an|the) /iu, ""),
+          citedCompany.replace(/^(?:a|an|the) /iu, ""),
+        ),
+      )
+    );
+  });
 }
 
 function hiringEmployer(text: string) {
@@ -671,7 +755,9 @@ function prepareParaphrase(
     question?: string;
     connectionNoteLimit?: 200 | 300;
     recipientContext?: string;
+    recipientFirstName?: string;
   },
+  integratedLinkedin = false,
 ) {
   const { body } = input;
   const isLinkedin = input.category === "linkedin_connection";
@@ -708,7 +794,7 @@ function prepareParaphrase(
     )
   )
     throw new AtomicClaimValidationError("CLAIM_SOURCE");
-  if (isLinkedin) {
+  if (isLinkedin && !integratedLinkedin) {
     const trimmed = body.trimEnd();
     const invitation = reviewedInvitationStart(trimmed);
     if (
@@ -718,6 +804,19 @@ function prepareParaphrase(
       throw new AtomicClaimValidationError("CLAIM_COVERAGE");
   }
 
+  const greeting =
+    isLinkedin && integratedLinkedin
+      ? greetingPrefix.exec(body)?.[0]
+      : undefined;
+  if (
+    greeting &&
+    (!reviewedLinkedinFraming(
+      input.recipientFirstName,
+      input.recipientContext,
+    ).includes(greeting) ||
+      !/^(?:\s|$)/u.test(body.slice(greeting.length)))
+  )
+    throw new AtomicClaimValidationError("CLAIM_COVERAGE");
   const targetSources = {
     opportunity: separateJobContext(input.opportunity).body,
     recipient: input.recipientContext ?? "",
@@ -726,9 +825,19 @@ function prepareParaphrase(
   return {
     body,
     isLinkedin,
+    greeting,
+    recipient: integratedLinkedin
+      ? reviewedLinkedinRecipient(
+          input.recipientFirstName,
+          input.recipientContext,
+        )
+      : undefined,
     question,
     opportunity,
     targetSources,
+    substantiveOpportunity: integratedLinkedin
+      ? reviewedLinkedinOpportunity(input.opportunity)
+      : [],
     fingerprintPatternCount: fingerprintPatterns.length,
   };
 }
@@ -763,6 +872,7 @@ function readParaphraseVerdict(
   raw: unknown,
   integratedWorkflow = false,
   observeBatchCheck?: ObserveReviewedCheck,
+  neutralFraming: readonly string[] = NEUTRAL_FRAMING,
 ) {
   const { body, isLinkedin, opportunity, targetSources } = draft;
   function rejectCoverage(check: Parameters<ObserveReviewedCheck>[0]): never {
@@ -822,6 +932,12 @@ function readParaphraseVerdict(
     const end = start + span.text.length;
     if (!body.startsWith(span.text, start) || span.text !== span.text.trim())
       rejectCoverage("span_text");
+    if (
+      start === 0 &&
+      draft.greeting &&
+      (span.scope !== "neutral" || span.text !== draft.greeting)
+    )
+      rejectCoverage("span_neutral");
     const merged = boundaries.some(
       (boundary) => start < boundary && boundary < end,
     );
@@ -834,8 +950,7 @@ function readParaphraseVerdict(
     formattingFailure ||= merged;
     cursor = end;
     if (span.scope === "neutral") {
-      if (!NEUTRAL_FRAMING.some((phrase) => phrase === span.text))
-        rejectCoverage("span_neutral");
+      if (!neutralFraming.includes(span.text)) rejectCoverage("span_neutral");
       previousNeutral = true;
       continue;
     }
@@ -896,6 +1011,7 @@ function readParaphraseVerdict(
       prior?.projectRoots.forEach((rootId) => attributedRoots.add(rootId));
     const completeCandidates: string[] = [];
     const citedJobAssertions = new Set<string>();
+    const citedRecipientAssertions = new Set<string>();
     const sourceTexts = span.refs.flatMap(({ id, excerpt }) => {
       referenceChars += id.length + excerpt.length;
       if (referenceChars > MAX_LEDGER_CHARS)
@@ -913,6 +1029,10 @@ function readParaphraseVerdict(
           throw new AtomicClaimValidationError("CLAIM_SOURCE");
         if (id === OPPORTUNITY_ID)
           assertions.forEach((assertion) => citedJobAssertions.add(assertion));
+        else
+          assertions.forEach((assertion) =>
+            citedRecipientAssertions.add(assertion),
+          );
         return assertions;
       }
       const fact = facts.get(id);
@@ -1002,8 +1122,20 @@ function readParaphraseVerdict(
         });
       });
     }
+    const unsupportedAttribution =
+      integratedWorkflow &&
+      isLinkedin &&
+      span.scope === "target" &&
+      unsupportedLinkedinAttribution(
+        collapsed,
+        sourceTexts,
+        citedRecipientAssertions,
+        draft.recipient,
+        draft.substantiveOpportunity.length > 0,
+      );
     const verdict =
       wrongOpening ||
+      unsupportedAttribution ||
       wrongProject ||
       assertions.some(
         (assertion) =>
@@ -1085,14 +1217,36 @@ function readParaphraseVerdict(
     )
   )
     throw new AtomicClaimValidationError("CLAIM_SOURCE");
+  // A profile citation or a true but unrelated candidate fact cannot explain why this post prompted the note.
+  const substantiveText = draft.substantiveOpportunity
+    .join(" ")
+    .replace(/\s+/gu, " ");
+  const missingOpportunity =
+    integratedWorkflow &&
+    isLinkedin &&
+    draft.substantiveOpportunity.length > 0 &&
+    !claims.some(
+      (claim) =>
+        claim.scope === "target" &&
+        claim.verdict === "supported" &&
+        claim.refs.every(
+          ({ id, excerpt }) =>
+            id === OPPORTUNITY_ID &&
+            substantiveText.includes(excerpt.replace(/\s+/gu, " ")),
+        ) &&
+        claim.refs.some(
+          ({ excerpt }) => (excerpt.match(/[\p{L}\p{N}]+/gu)?.length ?? 0) >= 2,
+        ),
+    );
+  const relevance = missingOpportunity ? "irrelevant" : result.data.relevance;
   return {
     claims,
     usedFacts,
     fingerprintPatternCount: draft.fingerprintPatternCount,
     formattingFailure,
-    relevance: result.data.relevance,
+    relevance,
     eligible:
-      result.data.relevance !== "irrelevant" &&
+      relevance !== "irrelevant" &&
       formattingAnchored &&
       claims.every(({ verdict }) => verdict === "supported"),
   };
@@ -1238,6 +1392,7 @@ export async function verifyReviewedParaphraseBatch(
     connectionNoteLimit?: 200 | 300;
     recipientContext?: string;
     intent?: string;
+    recipientFirstName?: string;
     observeCheck?: ObserveReviewedCheck;
     logger: SafeLogger;
     items: readonly ReviewedVerifierItem[];
@@ -1253,11 +1408,14 @@ export async function verifyReviewedParaphraseBatch(
       ? item
       : {
           id: item.id,
-          ...prepareParaphrase({
-            ...input,
-            body: item.body,
-            question: item.question,
-          }),
+          ...prepareParaphrase(
+            {
+              ...input,
+              body: item.body,
+              question: item.question,
+            },
+            input.category === "linkedin_connection",
+          ),
         },
   );
   const excluded = claimExclusionCheck(input.evidence.excludedClaims);
@@ -1267,12 +1425,24 @@ export async function verifyReviewedParaphraseBatch(
     opportunity: separateJobContext(input.opportunity).body,
     recipient: input.recipientContext ?? "",
   };
+  const neutralFraming =
+    input.category === "linkedin_connection"
+      ? reviewedLinkedinFraming(
+          input.recipientFirstName,
+          input.recipientContext,
+        )
+      : NEUTRAL_FRAMING;
+  const linkedinRelevance =
+    input.category === "linkedin_connection"
+      ? " With a substantive post, require a supported, specific detail about the opportunity as well as a relevant reviewed contribution. A hashtag, author name, or generic shared AI usage alone is insufficient. A recruiter posting a job does not establish that the recruiter founded the company. Social framing is optional."
+      : "";
   const hasGaps = drafts.some((draft) => "gap" in draft);
   const raw = await judge(
     judgeRequest(
-      `${JUDGE_INSTRUCTIONS}\nReturn one verdict per item and preserve its ID. Judge each original application question separately. For LinkedIn, assess whether the reviewed candidate contribution fits the supplied opportunity or recipient and intent. For sparse context, a concrete domain introduction can be relevant. Use relevant or irrelevant. Every requiredTextSegments entry starts at a required boundary in the original body. Never join across those boundaries. Split a segment further only when it contains distinct assertions, keeping every word and punctuation mark. For an item with missing_reviewed_facts, independently assess the original question or intent using only eligible candidate facts. Return gap confirmed with an empty factIds list if none can answer it, supported with the reviewed IDs if they can answer it, or inconclusive with an empty list if you cannot decide. Do not return spans for gaps.`,
+      `${JUDGE_INSTRUCTIONS}\nReturn one verdict per item and preserve its ID. Judge each original application question separately. For LinkedIn, assess whether the reviewed candidate contribution fits the supplied opportunity or recipient and intent.${linkedinRelevance} For sparse context, a concrete domain introduction can be relevant. Use relevant or irrelevant. Every requiredTextSegments entry starts at a required boundary in the original body. Never join across those boundaries. Split a segment further only when it contains distinct assertions, keeping every word and punctuation mark. For an item with missing_reviewed_facts, independently assess the original question or intent using only eligible candidate facts. Return gap confirmed with an empty factIds list if none can answer it, supported with the reviewed IDs if they can answer it, or inconclusive with an empty list if you cannot decide. Do not return spans for gaps.`,
       {
         ...judgeSources(input.evidence, targetSources),
+        neutralFraming,
         intent: input.intent,
         items: drafts.map((draft) =>
           "gap" in draft
@@ -1281,7 +1451,14 @@ export async function verifyReviewedParaphraseBatch(
                 id: draft.id,
                 body: draft.body,
                 question: draft.question,
-                requiredTextSegments: requiredTextSegments(draft.body),
+                requiredTextSegments: draft.greeting
+                  ? [
+                      draft.greeting,
+                      ...requiredTextSegments(
+                        draft.body.slice(draft.greeting.length).trimStart(),
+                      ),
+                    ]
+                  : requiredTextSegments(draft.body),
               },
         ),
       },
@@ -1354,6 +1531,7 @@ export async function verifyReviewedParaphraseBatch(
       verdict,
       true,
       input.observeCheck,
+      neutralFraming,
     );
     if (proof.formattingFailure)
       input.observeCheck?.("span_boundary", "rejected");
