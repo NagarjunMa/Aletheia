@@ -1,5 +1,6 @@
 import { isValidCorrelationId } from "@/lib/logging-core";
 import {
+  REVIEWED_LINKEDIN_WORKFLOW_VERSION,
   REVIEWED_WORKFLOW_VERSION,
   ReviewedContinuationDenied,
   reviewedWorkflowEnabled,
@@ -8,6 +9,8 @@ import {
 import {
   parseReviewedDrafts,
   reviewedDraftPrompt,
+  reviewedLinkedinFraming,
+  reviewedLinkedinOpportunity,
   ReviewedContextTooLargeError,
   ReviewedDraftGap,
   REVIEWED_DRAFT_PROMPT_VERSION,
@@ -297,7 +300,9 @@ export async function POST(request: NextRequest) {
       await recordFailedGeneration(failureContext, status, summary.errorCode);
       const templateVersion =
         summary.config.claimSelection === "reviewed_workflow"
-          ? REVIEWED_WORKFLOW_VERSION
+          ? summary.category === "linkedin_connection"
+            ? REVIEWED_LINKEDIN_WORKFLOW_VERSION
+            : REVIEWED_WORKFLOW_VERSION
           : summary.config.claimSelection === "reviewed_draft"
             ? REVIEWED_DRAFT_PROMPT_VERSION
             : summary.category === "yc_application"
@@ -597,6 +602,10 @@ async function handlePost(
     const naturalReviewed = reviewedWorkflowRoute
       ? reviewedEvidence
       : undefined;
+    const missingReviewedHiringEvidence =
+      reviewedWorkflowRoute &&
+      preparedGrounding.missingReviewedEvidence &&
+      reviewedLinkedinOpportunity(validatedData.jd ?? "").length > 0;
     if (reviewedEvidence)
       timing.config({
         claimSelection: naturalReviewed
@@ -610,7 +619,11 @@ async function handlePost(
     qualityHooks.onPrepared?.(preparedGrounding.atomicSources ?? []);
     let proseCompositions: ProseCompositions | undefined;
     let linkedinCompositions: LinkedinCompositions | undefined;
-    if (!reviewedEvidence && validatedData.category === "linkedin_connection") {
+    if (
+      !reviewedEvidence &&
+      !missingReviewedHiringEvidence &&
+      validatedData.category === "linkedin_connection"
+    ) {
       const atoms = preparedGrounding.atomicSources ?? [];
       const eligibleTargets = atoms.filter((source) =>
         linkedinTargetFits(source, connectionNoteLimit),
@@ -731,6 +744,7 @@ async function handlePost(
     );
     const candidateOnlyOutreach =
       Boolean(reviewedEvidence) ||
+      missingReviewedHiringEvidence ||
       candidateOnlyConnection ||
       preparedGrounding.domainAwareEmail;
     let styleProfile: StylePatterns | undefined;
@@ -820,6 +834,7 @@ async function handlePost(
     });
     // Mark the slot reserved so a downstream failure can refund it.
     reservedSlot = { userId: authResult.userId, id: rateCheck.reservationId! };
+    if (missingReviewedHiringEvidence) throw new ReviewedDraftGap([1]);
 
     const {
       profileMarkdown,
@@ -1107,6 +1122,14 @@ async function handlePost(
       ? reviewedDraftPrompt({
           category,
           jobDescription: jdForPrompt,
+          ...(naturalReviewed
+            ? {
+                linkedinFraming: reviewedLinkedinFraming(
+                  validatedData.recipientFirstName,
+                  cleanMarkdown,
+                ),
+              }
+            : {}),
           questions: [
             {
               id: "q1",
@@ -1124,7 +1147,7 @@ async function handlePost(
         })
       : { systemPrompt, userPrompt };
     const promptVersion = naturalReviewed
-      ? REVIEWED_WORKFLOW_VERSION
+      ? REVIEWED_LINKEDIN_WORKFLOW_VERSION
       : reviewedEvidence
         ? REVIEWED_DRAFT_PROMPT_VERSION
         : outreachPromptVersion(rhetoricalPlans, Boolean(messageFocus));
@@ -1195,6 +1218,9 @@ async function handlePost(
             },
           ],
           opportunity: jdForPrompt,
+          ...(validatedData.recipientFirstName
+            ? { recipientFirstName: validatedData.recipientFirstName }
+            : {}),
           intent: validatedData.intent ?? "networking",
           recipientContext: cleanMarkdown,
           connectionNoteLimit,

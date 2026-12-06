@@ -343,6 +343,80 @@ const OPTIONAL_THANK_YOU = /\s+Thank you\.$/u;
 const OPTIONAL_GREETING = /^(?:Hi there,|Hello,)\s+/u;
 const PURPOSE_PREFIX = "In order to ";
 
+const linkedinPostSentences = new Intl.Segmenter("en", {
+  granularity: "sentence",
+});
+const linkedinPostMetadata =
+  /^(?:#[\p{L}\p{M}\p{N}_]+(?:\s+#[\p{L}\p{M}\p{N}_]+)*|https?:\/\/\S+)$/iu;
+const linkedinPostActionLeadIn =
+  /^(?:if (?:interested|you(?: are|['’]re) interested),\s*)?(?:(?:please|feel free to)\s+)?/iu;
+const linkedinPostContactAction =
+  /^(?:reach out|(?:dm|email|message|contact) (?:me|us)|(?:drop|send) (?:me|us) a (?:message|note|dm)|send (?:(?:me|us) )?your (?:r[eé]sum[eé]|cv))(?: (?:if (?:interested|you(?: are|['’]re) interested)|for (?:(?:more )?(?:details|information)|(?:the )?job description)))?[.!?:]*$/iu;
+const linkedinPostApplicationAction =
+  /^apply(?: (?:now|here|below|above|for this (?:role|position)|(?:at|via|using|through) (?:the )?link(?: above| below)?))?[.!?:]*$/iu;
+const linkedinPostControl =
+  /^(?:general networking|(?:(?:let['’]s |i(?: would|['’]d)? (?:like|love|want) to ))?connect|follow(?: me)?|interested|want to find out more|visit (?:our|my|the) website(?: to apply)?|the (?:role|team)|(?:job )?description|responsibilities|requirements|what you(?: will|['’]ll) do)[.!?:]*$/iu;
+
+export function reviewedLinkedinOpportunity(post: string): string[] {
+  const { body } = separateJobContext(post, "post_body");
+  return body.split("\n").flatMap((line) =>
+    [...linkedinPostSentences.segment(line)]
+      .map(({ segment }) => segment.trim())
+      .filter((passage) => {
+        const text = passage.replace(/^(?:#{1,6}|\*|[-•])\s+/u, "");
+        const action = text.replace(linkedinPostActionLeadIn, "");
+        return (
+          /\p{L}/u.test(text) &&
+          !linkedinPostMetadata.test(text) &&
+          !linkedinPostContactAction.test(action) &&
+          !linkedinPostApplicationAction.test(action) &&
+          !linkedinPostControl.test(text)
+        );
+      }),
+  );
+}
+
+export function reviewedLinkedinRecipient(
+  firstName?: string,
+  recipientContext = "",
+) {
+  const profileHeading = recipientContext
+    .trimStart()
+    .split(/\r?\n/u, 1)[0]
+    ?.trim()
+    .replace(/^#{1,6}\s+/u, "");
+  return firstName &&
+    /^[\p{L}][\p{L}\p{M}'’-]{0,39}$/u.test(firstName) &&
+    profileHeading?.split(/\s+/u, 1)[0] === firstName
+    ? { firstName, fullName: profileHeading }
+    : undefined;
+}
+
+/** Use the selected profile to corroborate the extension's name hint. */
+export function reviewedLinkedinFraming(
+  firstName?: string,
+  recipientContext = "",
+): readonly string[] {
+  const name = reviewedLinkedinRecipient(
+    firstName,
+    recipientContext,
+  )?.firstName;
+  return [
+    ...NEUTRAL_FRAMING,
+    ...(name
+      ? ["Hi", "Hello", "Hey", "Dear"].flatMap((word) => [
+          `${word} ${name},`,
+          `${word} ${name}!`,
+          `${word} ${name}`,
+        ])
+      : []),
+    "I’d like to hear more about the role.",
+    "I'd like to hear more about the role.",
+    "Thanks.",
+    "Thanks!",
+  ];
+}
+
 export function reviewedInvitationStart(body: string): number | undefined {
   const ending = body.replace(OPTIONAL_THANK_YOU, "");
   const invitation = INVITATIONS.find((phrase) => ending.endsWith(phrase));
@@ -401,6 +475,7 @@ export function reviewedDraftPrompt(input: {
   facts: readonly ReviewedFact[];
   requiredRoots?: readonly string[];
   recipientContext?: string;
+  linkedinFraming?: readonly string[];
   conversation?: string;
   intent?: string;
   mode?: string;
@@ -445,8 +520,10 @@ export function reviewedDraftPrompt(input: {
       },
       requiredRoots: input.requiredRoots,
       neutralPhrases:
-        input.category === "yc_application" ? [] : NEUTRAL_FRAMING,
-      ...(input.category !== "yc_application"
+        input.category === "yc_application"
+          ? []
+          : (input.linkedinFraming ?? NEUTRAL_FRAMING),
+      ...(input.category !== "yc_application" && !input.linkedinFraming
         ? { invitations: INVITATIONS }
         : {}),
       ...(input.category === "cold_email" ||

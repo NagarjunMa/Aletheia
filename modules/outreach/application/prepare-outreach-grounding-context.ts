@@ -108,6 +108,8 @@ export async function prepareOutreachGroundingContext(
             ? { selectedEvidenceIds: input.selectedEvidenceIds }
             : {}),
         });
+    if (reviewedEvidence && !reviewedEvidence.facts.length)
+      context.missingReviewedEvidence = true;
     if (dependencies.recordGrounding)
       dependencies.recordGrounding(context.metadata);
     else

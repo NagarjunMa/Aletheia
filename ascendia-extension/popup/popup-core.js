@@ -182,7 +182,14 @@ export function buildGeneratePayload(
   }
 
   const isFollowUp = emailMode === "follow_up";
+  const firstName =
+    category === "linkedin_connection" && typeof profile.name === "string"
+      ? profile.name.trim().split(/\s+/u)[0]
+      : "";
   return {
+    ...(firstName && firstName.length <= 40
+      ? { recipientFirstName: firstName }
+      : {}),
     profileMarkdown: profile.profileMarkdown,
     jd: isFollowUp ? "" : contextValue || "",
     conversationContext: isFollowUp ? contextValue || "" : "",
@@ -412,7 +419,7 @@ export function getGenerationErrorPresentation(
       reason === "missing_context"
         ? "In Job Description, add a short role or work detail. You can also add relevant experience and confirm its facts."
         : reason === "no_matching_evidence"
-          ? "No matching reviewed evidence could support this note. Add relevant work and confirm its facts, or use context supported by your reviewed experience."
+          ? "No matching reviewed evidence could support this note. Add relevant work and confirm its facts. You can also write a note about your interest. Interest-only example: “I’d like to connect and hear more about your work.”"
           : reason === "note_limit"
             ? `No complete matching fact fits this ${limit}-character note. ${limit === 200 ? "Choose 300 characters if available, or " : ""}review a shorter complete fact without removing qualifications.`
             : `${publicMessage ? publicMessage + " " : ""}Review facts relevant to this note, or adjust the role or work detail in Job Description. Your inputs are kept for another attempt.`;

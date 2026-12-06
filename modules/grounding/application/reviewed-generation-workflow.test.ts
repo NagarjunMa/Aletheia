@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createLogger } from "@/lib/logger";
 import { runReviewedGeneration } from "./reviewed-generation-workflow";
 import { AtomicClaimValidationError } from "./validate-atomic-claims";
@@ -72,7 +72,7 @@ function workflow(
   const input = {
     category: "linkedin_connection",
     questions: [{ id: "q1", question: "Write a draft." }],
-    opportunity: "Acme is hiring a Platform Engineer.",
+    opportunity: "", // Sparse networking control. Hiring scenarios supply their post explicitly.
     intent: "job_inquiry",
     connectionNoteLimit: 200,
     evidence: {
@@ -966,3 +966,449 @@ it.each(["target:opportunity", "target:recipient", "[recipient]"])(
     expect(admit).not.toHaveBeenCalled();
   },
 );
+
+describe("ALE-84 reviewed LinkedIn invitations", () => {
+  const projects = [
+    {
+      ...facts[0],
+      title: "Refund agent",
+      content:
+        "I built a refund agent that checks refund policy. " +
+        "The support team documented how operators review the decision before taking the next step. ".repeat(
+          3,
+        ),
+    },
+    {
+      ...facts[1],
+      title: "Device provisioning",
+      content: "I automated BIOS setup on enterprise devices.",
+    },
+  ];
+  const hiring =
+    "Cal is recruiting a Founding AI Engineer for an AI security startup.";
+  const hp = "The opening involves enterprise device provisioning.";
+  const profile = "# Cal Carlisle\nAI Search Partner";
+  const note = (body: string) =>
+    response("return_reviewed_wording", { items: [{ id: "q1", body }] });
+  const target = (text: string, source: string, id = "target:opportunity") => ({
+    scope: "target",
+    text,
+    verdict: "supported",
+    refs: [{ id, excerpt: source }],
+  });
+  const contribution = (index: number) => {
+    const project = projects[index]!;
+    const text = project.content.split(". ")[0]!.replace(/\.?$/u, ".");
+    return {
+      scope: "candidate",
+      text,
+      verdict: "supported",
+      refs: [{ id: project.id, excerpt: text }],
+    };
+  };
+  function fixture(opportunity: string, limit: 200 | 300 = 200) {
+    const result = workflow({
+      opportunity,
+      recipientContext: profile,
+      recipientFirstName: "Cal",
+      connectionNoteLimit: limit,
+      deadline: performance.now() + 2_000,
+    });
+    result.input.evidence = {
+      ...result.input.evidence,
+      facts: projects,
+      projectTitles: new Map(
+        projects.map(({ rootId, title }) => [rootId, title]),
+      ),
+    };
+    result.provider.mockReset();
+    return result;
+  }
+  it.each([0, 1])(
+    "grounds the specific post with the same pool and no fixed ending (%i)",
+    async (index) => {
+      const opening = index ? hp : hiring;
+      const { input, provider, recheck } = fixture(opening, index ? 300 : 200);
+      const intro = target(opening, opening);
+      const proof = contribution(index);
+      const spans = index
+        ? [proof, intro]
+        : [{ scope: "neutral", text: "Hi Cal," }, intro, proof];
+      const body = spans.map((s) => s.text).join(" ");
+      expect(projects[0]!.content.length).toBeGreaterThan(200);
+      provider
+        .mockResolvedValueOnce(note(body))
+        .mockResolvedValueOnce(batchVerdict(spans));
+      await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+        drafts: [{ body, usedSources: [{ id: projects[index]!.id }] }],
+      });
+      expect(provider).toHaveBeenCalledTimes(2);
+      expect(recheck).toHaveBeenCalledOnce();
+    },
+  );
+  const header = "Cal Carlisle\n• 2nd\nAI Search Partner\n4d •\nFollow";
+  const callsToAction = new Map([
+    ["post CTA", "Please reach out."],
+    ["DM invitation", "DM me if you're interested."],
+    ["message invitation", "Drop me a message if you’re interested."],
+    ["DM courtesy", "Feel free to DM me."],
+    ["reach-out condition", "Reach out if interested."],
+    ["link-only application", "Apply using the link below."],
+    ["short application", "Apply below."],
+    ["link with preposition", "Please apply at the link below."],
+    ["résumé request", "Send me your resume."],
+    ["opening condition", "If interested, please reach out."],
+    ["request for details", "DM me for the job description."],
+  ]);
+  it.each([
+    header + "\n\n#AI",
+    "General networking.\nPlease reach out.",
+    "I’d love to connect.",
+    "Let’s connect!",
+    ...callsToAction.values(),
+  ])(
+    "accepts a sparse networking introduction without a claim about the opportunity (%s)",
+    async (opportunity) => {
+      const { input, provider } = fixture(opportunity);
+      const proof = contribution(0);
+      provider
+        .mockResolvedValueOnce(note(proof.text))
+        .mockResolvedValueOnce(batchVerdict([proof]));
+      await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+        drafts: [{ body: proof.text }],
+      });
+      expect(provider).toHaveBeenCalledTimes(2);
+    },
+  );
+  it.each([
+    "candidate only",
+    "profile only",
+    "copied byline",
+    "inline byline",
+    "middle-dot byline",
+    "padded byline",
+    ...callsToAction.keys(),
+    "middle hashtag",
+    "mixed refs",
+    "one-letter ref",
+    "company description",
+  ])("repairs a %s hiring note even when marked relevant", async (kind) => {
+    const substantive =
+      kind === "company description"
+        ? "We build fraud detection software."
+        : hiring;
+    const callToAction = callsToAction.get(kind);
+    const copiedHeader =
+      kind === "middle-dot byline"
+        ? header.replace("\n•", " ·").replace("4d •", "4d ·")
+        : kind === "inline byline"
+          ? header.replace("\n•", " •")
+          : header;
+    const { input, provider } = fixture(
+      kind === "company description"
+        ? substantive
+        : copiedHeader +
+            "\n\n" +
+            substantive +
+            "\n\n#AI" +
+            "\n\nPlease reach out." +
+            (callToAction && callToAction !== "Please reach out."
+              ? "\n\n" + callToAction
+              : ""),
+    );
+    const proof = contribution(0);
+    const weakTarget = callToAction
+      ? target("I saw your invitation to reach out.", callToAction)
+      : kind === "middle hashtag"
+        ? target("I noticed the #AI hashtag.", "#AI")
+        : target(
+            "You work in AI search.",
+            "AI Search Partner",
+            kind === "profile only" ? "target:recipient" : "target:opportunity",
+          );
+    if (kind === "mixed refs")
+      weakTarget.refs = [
+        { id: "target:recipient", excerpt: "AI Search Partner" },
+        { id: "target:opportunity", excerpt: "Founding AI Engineer" },
+      ];
+    if (kind === "padded byline")
+      weakTarget.refs.push({
+        id: "target:opportunity",
+        excerpt: "Founding AI Engineer",
+      });
+    if (kind === "one-letter ref")
+      weakTarget.refs = [{ id: "target:opportunity", excerpt: "e" }];
+    const weak = [
+      ...(["candidate only", "company description"].includes(kind)
+        ? []
+        : [weakTarget]),
+      proof,
+      { scope: "neutral", text: invite },
+    ];
+    const strong = [
+      target(
+        kind === "company description"
+          ? "You build fraud detection software."
+          : hiring,
+        substantive,
+      ),
+      proof,
+    ];
+    const repaired = strong.map((s) => s.text).join(" ");
+    provider
+      .mockResolvedValueOnce(note(weak.map((s) => s.text).join(" ")))
+      .mockResolvedValueOnce(batchVerdict(weak))
+      .mockResolvedValueOnce(note(repaired))
+      .mockResolvedValueOnce(batchVerdict(strong));
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body: repaired }],
+    });
+    expect(provider).toHaveBeenCalledTimes(4);
+    expect(provider.mock.calls[2]![0].userPrompt).toContain("opportunity");
+  });
+  it("accepts the role detail in an application invitation", async () => {
+    const post = "Apply below for the device provisioning role.";
+    const { input, provider } = fixture(post);
+    const spans = [target(post, post), contribution(1)];
+    const body = spans.map((span) => span.text).join(" ");
+    provider
+      .mockResolvedValueOnce(note(body))
+      .mockResolvedValueOnce(batchVerdict(spans));
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body }],
+    });
+  });
+  it.each(["invented security experience", "invented founder attribution"])(
+    "withholds the draft after one unsuccessful repair for %s",
+    async (kind) => {
+      const { input, provider, recheck } = fixture(hiring);
+      const bad =
+        kind === "invented security experience"
+          ? {
+              ...contribution(0),
+              text: "I red-teamed autonomous agents.",
+              verdict: "unsupported",
+              refs: [],
+            }
+          : {
+              ...target("You founded the AI security startup.", hiring),
+              verdict: "unsupported",
+              refs: [],
+            };
+      const spans = [target(hiring, hiring), contribution(0), bad];
+      const body = spans.map((s) => s.text).join(" ");
+      provider.mockImplementation(async ({ tool }) =>
+        tool.name === "return_reviewed_wording"
+          ? note(body)
+          : batchVerdict(spans),
+      );
+      await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+        code: "CLAIM_SUPPORT",
+      });
+      expect(provider).toHaveBeenCalledTimes(4);
+      expect(recheck).not.toHaveBeenCalled();
+    },
+  );
+  it("rejects a wrong recipient embedded in a supposedly supported target span", async () => {
+    const { input, provider, recheck } = fixture(hiring);
+    const spans = [target("Hi Alex, " + hiring, hiring), contribution(0)];
+    provider
+      .mockResolvedValueOnce(note(spans.map((s) => s.text).join(" ")))
+      .mockResolvedValueOnce(batchVerdict(spans));
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_COVERAGE",
+    });
+    expect(recheck).not.toHaveBeenCalled();
+  });
+  it.each(["Hi Alex!", "Hi Alex.", "Hi Alex"])(
+    "does not let a verifier mark an invented greeting as factual (%s)",
+    async (greeting) => {
+      const { input, provider, recheck } = fixture(hiring);
+      const spans = [
+        target(greeting, hiring),
+        target(hiring, hiring),
+        contribution(0),
+      ];
+      provider
+        .mockResolvedValueOnce(
+          note(spans.map((span) => span.text).join("\n\n")),
+        )
+        .mockResolvedValueOnce(batchVerdict(spans));
+      await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+        code: "CLAIM_COVERAGE",
+      });
+      expect(recheck).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["", "\nAlex Rivera · mutual connection"])(
+    "does not authorize a name other than the selected profile name (%s)",
+    async (laterProfileText) => {
+      const { input, provider, recheck } = fixture(hiring);
+      input.recipientFirstName = "Alex";
+      input.recipientContext = profile + laterProfileText;
+      const spans = [
+        { scope: "neutral", text: "Hi Alex," },
+        target(hiring, hiring),
+        contribution(0),
+      ];
+      provider
+        .mockResolvedValueOnce(note(spans.map((span) => span.text).join(" ")))
+        .mockResolvedValueOnce(batchVerdict(spans));
+      await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+        code: "CLAIM_COVERAGE",
+      });
+      expect(recheck).not.toHaveBeenCalled();
+    },
+  );
+  it.each([
+    ["You founded the hiring company.", hiring],
+    [
+      "You founded the hiring company.",
+      "Cal is recruiting for a device company founded by a former colleague.",
+    ],
+    ["Cal founded the AI security startup.", hiring],
+    ["I saw your AI security startup.", hiring],
+    ["I noticed the AI security startup you founded.", hiring],
+    ["The AI security startup was founded by Cal.", hiring],
+    ["Cal, founder of the AI security startup, is recruiting.", hiring],
+    ["Cal is a co-owner of the AI security startup.", hiring],
+    ["Cal is the person behind the AI security startup.", hiring],
+  ])(
+    "withholds unsupported attribution even with a supported verdict (%s)",
+    async (claim, post) => {
+      const { input, provider, recheck } = fixture(post);
+      const spans = [target(claim, post), target(post, post), contribution(0)];
+      const body = spans.map((span) => span.text).join(" ");
+      provider.mockImplementation(async ({ tool }) =>
+        tool.name === "return_reviewed_wording"
+          ? note(body)
+          : batchVerdict(spans),
+      );
+      await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+        code: "CLAIM_SUPPORT",
+      });
+      expect(provider).toHaveBeenCalledTimes(4);
+      expect(recheck).not.toHaveBeenCalled();
+    },
+  );
+  it.each([
+    ["You are a founder.", "I'm a founder."],
+    [
+      "You founded the AI security startup.",
+      "I founded the AI security startup.",
+    ],
+    ["I saw your AI security startup.", "I founded the AI security startup."],
+    [
+      "You co-own the AI security startup.",
+      "I am a co-owner of the AI security startup.",
+    ],
+  ])(
+    "permits a founder claim backed by the recipient (%s)",
+    async (claim, founder) => {
+      const { input, provider } = fixture(hiring);
+      input.recipientContext = profile + "\n\n" + founder;
+      const spans = [
+        target(claim, founder, "target:recipient"),
+        target(hiring, hiring),
+        contribution(0),
+      ];
+      const body = spans.map((span) => span.text).join(" ");
+      provider
+        .mockResolvedValueOnce(note(body))
+        .mockResolvedValueOnce(batchVerdict(spans));
+      await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+        drafts: [{ body }],
+      });
+    },
+  );
+  it("ties a named founder in the post to the selected profile", async () => {
+    const post = "Cal Carlisle founded the AI security startup. " + hiring;
+    const { input, provider } = fixture(post);
+    const spans = [
+      target(
+        "You founded the AI security startup.",
+        "Cal Carlisle founded the AI security startup.",
+      ),
+      contribution(0),
+    ];
+    const body = spans.map((span) => span.text).join(" ");
+    provider
+      .mockResolvedValueOnce(note(body))
+      .mockResolvedValueOnce(batchVerdict(spans));
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body }],
+    });
+  });
+  it("does not identify the recipient with someone addressed in a copied post", async () => {
+    const quoted = "You founded the AI security startup.";
+    const { input, provider, recheck } = fixture(quoted + " " + hiring);
+    const spans = [target(quoted, quoted), contribution(0)];
+    const body = spans.map((span) => span.text).join(" ");
+    provider.mockImplementation(async ({ tool }) =>
+      tool.name === "return_reviewed_wording"
+        ? note(body)
+        : batchVerdict(spans),
+    );
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_SUPPORT",
+    });
+    expect(recheck).not.toHaveBeenCalled();
+  });
+  it.each(["You founded the AI security startup.", "You are the founder."])(
+    "does not transfer a founder title to the hiring company (%s)",
+    async (claim) => {
+      const founder = "I founded a logistics startup.";
+      const { input, provider, recheck } = fixture(hiring);
+      input.recipientContext = profile + "\n\n" + founder;
+      const spans = [
+        target(claim, founder, "target:recipient"),
+        target(hiring, hiring),
+        contribution(0),
+      ];
+      const body = spans.map((span) => span.text).join(" ");
+      provider.mockImplementation(async ({ tool }) =>
+        tool.name === "return_reviewed_wording"
+          ? note(body)
+          : batchVerdict(spans),
+      );
+      await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+        code: "CLAIM_SUPPORT",
+      });
+      expect(recheck).not.toHaveBeenCalled();
+    },
+  );
+  it("accepts a bounded greeting to the selected recipient with an exclamation mark", async () => {
+    const { input, provider } = fixture(hiring);
+    const spans = [
+      { scope: "neutral", text: "Hi Cal!" },
+      target(hiring, hiring),
+      contribution(0),
+      { scope: "neutral", text: "Thanks!" },
+    ];
+    const body = spans.map((span) => span.text).join(" ");
+    provider
+      .mockResolvedValueOnce(note(body))
+      .mockResolvedValueOnce(batchVerdict(spans));
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body }],
+    });
+  });
+  it.each(["Hi Alex,", "Hi Cal, we worked together."])(
+    "does not exempt unfounded framing: %s",
+    async (text) => {
+      const { input, provider, recheck } = fixture(hiring);
+      const spans = [
+        { scope: "neutral", text },
+        target(hiring, hiring),
+        contribution(0),
+      ];
+      provider
+        .mockResolvedValueOnce(note(spans.map((s) => s.text).join(" ")))
+        .mockResolvedValueOnce(batchVerdict(spans));
+      await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+        code: "CLAIM_COVERAGE",
+      });
+      expect(recheck).not.toHaveBeenCalled();
+    },
+  );
+});

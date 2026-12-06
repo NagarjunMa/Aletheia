@@ -2438,6 +2438,41 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
         },
       );
 
+      it.each([200, 300] as const)(
+        "ALE-84 returns interest guidance without a model call when hiring evidence is empty (%i)",
+        async (limit) => {
+          vi.stubEnv("REVIEWED_DRAFTS_ENABLED", "true");
+          vi.stubEnv("REVIEWED_WRITER_VERIFIER_ENABLED", "true");
+          try {
+            await useRealPreparation();
+            const response = await generateSparse(
+              "I’m looking for a technical co-founder.",
+              sparseProfile,
+              limit,
+            );
+            expect(response.status).toBe(422);
+            const payload = await response.json();
+            expect(payload).toMatchObject({
+              success: false,
+              code: "INSUFFICIENT_GROUNDING",
+              billing: "none",
+              quotaRestoration: "released",
+              linkedinGuidance: {
+                reason: "no_matching_evidence",
+                connectionNoteLimit: limit,
+              },
+            });
+            expect(payload).not.toHaveProperty("body");
+            expect(mockAnthropicCreate).not.toHaveBeenCalled();
+            expect(mockRpc.mock.calls.map(([name]) => name)).not.toContain(
+              "reserve_generation_credits",
+            );
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        },
+      );
+
       it.each([200, 300])(
         "runs an independently verified Cal note at %i characters",
         async (limit) => {
@@ -2446,8 +2481,11 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
           try {
             const fact = "I built an audit trail for a prototype AI agent.";
             const claim = "I created an audit trail for an AI agent prototype.";
-            const invitation = "Open to connecting?";
-            const body = claim + " " + invitation;
+            const reference = "I saw your Founding AI Engineer post.";
+            const body =
+              limit === 200
+                ? `Hi Cal, ${reference} ${claim}`
+                : `${claim} ${reference}`;
             await useRealPreparation([], [reviewed(fact, [fact], 0)]);
             const tool = (name: string, items: unknown[]) => ({
               stop_reason: "tool_use",
@@ -2464,6 +2502,8 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                   limit === 300 ? ["#ai"] : [],
                 );
                 expect(prompt.limits.maximum).toBe(limit);
+                expect(prompt.neutralPhrases).toContain("Hi Cal,");
+                expect(prompt).not.toHaveProperty("invitations");
                 return tool("return_reviewed_wording", [{ id: "q1", body }]);
               })
               .mockImplementationOnce(async (call) => {
@@ -2476,11 +2516,25 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                   disable_parallel_tool_use: true,
                 });
                 expect(call.tools[0].name).toBe("verify_reviewed_wording");
+                const target = {
+                  scope: "target",
+                  text: reference,
+                  verdict: "supported",
+                  refs: [
+                    {
+                      id: "target:opportunity",
+                      excerpt: "Hiring! Founding AI Engineer.",
+                    },
+                  ],
+                };
                 return tool("verify_reviewed_wording", [
                   {
                     id: "q1",
                     relevance: "relevant",
                     spans: [
+                      ...(limit === 200
+                        ? [{ scope: "neutral", text: "Hi Cal," }, target]
+                        : []),
                       {
                         scope: "candidate",
                         text: claim,
@@ -2489,7 +2543,7 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                           { id: prompt.candidateFacts[0].id, excerpt: fact },
                         ],
                       },
-                      { scope: "neutral", text: invitation },
+                      ...(limit === 300 ? [target] : []),
                     ],
                   },
                 ]);
@@ -2501,7 +2555,8 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                 body: {
                   category: "linkedin_connection",
                   intent: "job_inquiry",
-                  profileMarkdown: sparseProfile,
+                  recipientFirstName: "Cal",
+                  profileMarkdown: "Cal Carlisle\n\n" + sparseProfile,
                   jd: limit === 300 ? calPostBody + "\n\n#ai" : calPostBody,
                   connectionNoteLimit: limit,
                 },
