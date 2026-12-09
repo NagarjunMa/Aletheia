@@ -2,6 +2,9 @@
 
 ## Active Work
 
+ALE-85 extends the [shared reviewed verification workflow](../operations/ale-85-shared-verification.md)
+to email and InMail behind a separate server flag. Its acceptance gate remains open.
+
 ALE-83 integrates the writer and verifier for reviewed LinkedIn notes and
 application answers. See the [workflow contract and acceptance gate](../operations/ale-83-writer-verifier.md).
 

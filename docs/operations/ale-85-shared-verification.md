@@ -1,0 +1,77 @@
+# ALE-85 shared verification
+
+Risk: Critical — a mistaken approval can misstate candidate experience, and retries consume paid provider capacity.
+
+## Contract and design
+
+Start from b8e9553. Extend the backend-owned reviewed generation workflow. The writer may connect transferable work to an opportunity. A job requirement cannot prove candidate experience. Require separate verified assertions for each side of a comparison. If a proof conflates them, request separate statements within the existing budget and check the complete replacement. A malformed or incomplete proof cannot authorize release. Never drop a qualification to fit a limit.
+
+Keep source selection, safety screening, exclusion checks, actor and project checks, final approval refresh and metering in their existing owners. Preserve legacy clients, flag-off paths and Message Focus. No new service, database or deployment. Do not log prompts, drafts, citations or identities.
+
+## Evaluations
+
+- Reproduce the four ALE-84 rejection patterns and the 204/200 boundary first. Check the exact normalized text, not just the HTTP status. Reject invented credentials, unknown references, false attribution and uncorrected output.
+- For applications verify order, 50–150 words, 3,000 characters and targeted repair followed by full-batch verification. Never release a partial batch.
+- Exercise cold email and InMail with both initial and follow-up modes. Check subject, trusted signature, final word limits, source separation, flag-off behavior and private metadata.
+- Require one logical charge, at most four admitted calls, one correction, approval refresh and compensation on failure. A retry that accepts a prior rejected proof or silently switches to a legacy path fails.
+- Keep live, hosted and fixture evidence separate. See ALE-85 for the acceptance and rollout matrix. No enabling flags before reviewed acceptance.
+
+## Implementation and rollback
+
+- The generation route selects the shared path in `extension-generate.service.ts` when reviewed evidence is present and Message Focus is off. LinkedIn and applications retain the two reviewed flags. Email and InMail additionally require `REVIEWED_EMAIL_VERIFIER_ENABLED=true`. Disable that third flag to restore their reviewed exact-wording path. Disable `REVIEWED_WRITER_VERIFIER_ENABLED` to restore the previous reviewed policy across channels.
+- `reviewed-generation-workflow.ts` controls writer, verifier, targeted correction and re-verification. The current prompt version is reviewed-writer-verifier-5. Subjects are limited to the server's neutral introduction and follow-up labels. The server appends the trusted cold-email signature only. The original channel word limit includes that signature. Conversation informs tone and relevance and cannot prove experience.
+- `verify-reviewed-paraphrase.ts` validates each normalized body. A channel limit failure skips the first judge call, then the writer gets one chance to revise only affected IDs. A conflict between source scopes requests clearer wording. No ambiguous proof is accepted. The complete ordered batch must pass again after any change. Approval refresh checks the final presented content. Continue to reject unknown sources, ineligible evidence, unverified greetings and unsupported claims.
+- Test with the workflow and HTTP route suites plus the existing ordered Overjet service cases. Record live Cal and device-provisioning results for both limits separately. Include negative and abstention cases in their own cohorts. For the wider gate, pre-register the labeled answerable set before running it. Require at least 95% usable drafts, zero unsupported releases in the negative suite, no double charges, and per-channel latency, cost and rejection breakdowns against a matched flag-off run. Keep real user text out of test receipts.
+
+## Local evidence on 2026-12-07
+
+- Round one of independent review reproduced three issues. ALE85-R1 used unrelated real citations for invented experience and an interview promise. The shared verifier now checks candidate assertions for phrases borrowed solely from target context and requires recipient support for direct commitments. This check supplements the semantic judge. It cannot prove every paraphrase or infer individual technologies from related work.
+- ALE85-R2 exposed unequal treatment of mixed evidence. Both scopes now validate all references and span coverage before requesting clarification. Unknown sources and fabricated excerpts stop the workflow. ALE85-R3 exposed contact text in model prose. Check the writer body under general safety rules before inspecting the signed email.
+- The workflow and route tests reproduced the failures before corrections. The repository suite passed 3,793 tests and the guardrail suite passed 15. Policy, TypeScript and lint passed with three unrelated lint warnings. The high-severity audit passed with ten moderate advisories. A normal Next.js build is still required. Local free space prevented an independent install, and Turbopack cannot resolve dependencies linked outside the worktree.
+- Keep the change disabled for release pending hosted evidence, human review and CI. Use existing admission and refund telemetry to compare charges and attempts. No live or production results are implied by scripted tests.
+
+## Live model sample on 2026-12-07
+
+After round two, a shared noun no longer exempts an unsupported modifier and the recipient commitment check runs regardless of the judge's scope label. The second reviewer confirmed the original mixed-proof and contact-data fixes. Four synthetic requests used Claude Sonnet 4.6 with the local HTTP route, the same three reviewed facts, no SDK retries and mocked account, admission and billing dependencies. This sample predates the post-sentence and optional greeting changes below.
+
+| Scenario | HTTP | Released characters | Calls | Input / output tokens | Elapsed ms |
+| --- | --- | --- | --- | --- | --- |
+| Cal 200 | 200 | 195 | 2 | 4101 / 315 | 7499 |
+| Cal 300 | 502 | None | 2 | 4145 / 488 | 6828 |
+| Device 200 | 502 | None | 3 | 5853 / 446 | 7358 |
+| Device 300 | 200 | 230 | 2 | 3973 / 362 | 5180 |
+
+First-pass and final release were both 2 of 4. Both released notes used the expected project and returned the actual final character count. Both failures released the mocked daily slot once. Across four requests the median was 7,093 ms and nearest-rank p95 was 7,499 ms. These four observations do not establish a production rate, billing behavior or the 95% quality target.
+
+- Cal 300 cited a known target with a non-verbatim excerpt. The proof also contained an unsupported candidate span. The backend rejected it. The verifier can now select a numbered sentence from up to four exact post passages. The server resolves the number and applies all normal proof checks. Other sources still require exact quotations. Invalid references remain terminal.
+- Device 200 used the rewrite to move from 205 to 196 characters. The proof then mixed candidate and job references. When removing an approved optional greeting alone brings a note within its limit, the server now does so before verification, keeping the rewrite available. The rejected text was not retained, so this is a tested mitigation for that failure pattern. No claim is made that the exact note would pass.
+- Retest all four cases on the final build before rollout. Compare to the measured baseline, including paid failures. A new model run, hosted checks, billing evidence and human assessment remain pending.
+
+## Correction record and release decision
+
+The third fresh-context review reproduced the fixes for ALE85-R2 and ALE85-R3, the indexed citation and the 205-character framing case. It also found remaining ALE85-R1 variants. A single technology name or reordered acronym could transfer from the employer to the applicant. Contractions and extra spaces could bypass the recipient check. The final local changes compare named terms against cited candidate statements and normalize recipient wording before the commitment check. New tests cover both email channels and a faithful paraphrase with a capitalized opening word. The lexical checks remain conservative and incomplete. They supplement the semantic evidence check.
+
+The final local suite passed 3,817 tests in 159 files, 15 guardrails, policy, type checking, formatting and lint. The latest R1 correction still needs independent confirmation. Keep the feature gated. A passing build, final live replay, the full cross-channel baseline, hosted billing, rollback and human quality checks remain required.
+
+The sample used 18,072 input and 1,611 output tokens across nine calls. Using [Anthropic's standard Sonnet 4.6 pricing](https://platform.claude.com/docs/en/about-claude/pricing), the estimate is $0.0784 total and $0.0392 per released draft including both failures. Actual invoices and customer credits were not measured.
+
+## December 9 · Conversational wording for user review
+
+The shared path can release a verified standalone thank-you or outreach invitation in its original wording. Familiar conversational forms pass on the normal writer and judge calls. Unrecognized standalone framing can consume the existing correction. A replacement must pass the complete verification and approval refresh before release. The legacy exact-wording path remains available through the existing flags.
+
+For initial user testing, use the existing Accept/Reject controls and reported reasons to understand whether users find released drafts useful. Evaluate requests that failed before display separately. The absence of feedback from those requests provides no evidence of user preference.
+
+Fresh independent review found a premature email closing rejection. The corrected email and InMail cases reached the existing repair, and re-review passed on the final code with 309 focused tests. Node 24 passed 3,828 web tests and 15 guardrails. This verification used local fixtures and mocked providers.
+
+## December 9 · Four-case live Claude replay on prompt version 5
+
+Used the same three synthetic reviewed facts and the local generation HTTP route with live Claude Sonnet 4.6. Authentication, admission, and billing used test doubles. Each row represents one user request with no manual retry.
+
+| Case | HTTP | Result | Provider calls | Input / output tokens |
+| --- | --- | --- | --- | --- |
+| Cal 200 | 200 | 192 characters after correction from 236. Correct project. The note retained policy checks and human approval but omitted the source’s prototype and simulated-test context. Human quality review remains open. | 3 | 6,319 / 369 |
+| Cal 300 | 502 | Initial draft was 281 characters. Its replacement was 321 and failed the 300-character limit. | 3 | 6,396 / 551 |
+| Device 200 | 502 | Corrected draft fit at 157 characters. Its attribution proof failed. | 4 | 8,342 / 489 |
+| Device 300 | 200 | 229 characters on the first attempt. The note used the reviewed BIOS setup work and the device-provisioning opening. | 2 | 4,144 / 278 |
+
+Two of four requests returned drafts and one passed on the first attempt. Both successful responses returned the actual character count and refreshed the expected reviewed evidence. Each failed request released the simulated daily slot once. Neither terminal failure was a neutral-phrase rejection. The four-of-four LinkedIn acceptance criterion remains unmet. Production billing and user preference were outside this exercise.
