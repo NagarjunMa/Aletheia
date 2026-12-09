@@ -17,6 +17,7 @@ import {
 import { AtomicClaimValidationError } from "./validate-atomic-claims";
 import {
   verifyReviewedParaphraseBatch,
+  type AttributionRule,
   type ReviewedVerifierItem,
   type ReviewedChannel,
   displayedReviewedBody,
@@ -42,6 +43,20 @@ export type ReviewedProviderCall = {
   logger: SafeLogger;
 };
 
+type ProviderPhase = "writer" | "verifier" | "repair" | "reverify";
+type DecisionReason =
+  | AttributionRule
+  | "channel_limit"
+  | "gap_supported"
+  | "gap_inconclusive"
+  | "gap_confirmed"
+  | "unverified_framing"
+  | "missing_opportunity_proof"
+  | "irrelevant"
+  | "missing_reviewed_fact"
+  | "claim_contradicted"
+  | "claim_unsupported"
+  | "proof_format";
 type DraftRevision = {
   id: string;
   body?: string;
@@ -141,6 +156,7 @@ export async function runReviewedGeneration(
   const started = performance.now();
   const usage = { input_tokens: 0, output_tokens: 0 };
   let step = 0;
+  let phase: ProviderPhase;
   let firstMessage: Anthropic.Messages.Message | undefined;
   function remaining() {
     if (input.requestSignal?.aborted) throw new Anthropic.APIUserAbortError();
@@ -175,7 +191,7 @@ export async function runReviewedGeneration(
   }
 
   async function call(
-    phase: "writer" | "verifier" | "repair" | "reverify",
+    nextPhase: ProviderPhase,
     request: Omit<ReviewedProviderCall, "timeout" | "signal" | "logger">,
   ) {
     remaining();
@@ -194,6 +210,7 @@ export async function runReviewedGeneration(
       AbortSignal.timeout(timeout),
     ]);
     input.observeCheck?.("provider_response");
+    phase = nextPhase;
     const callStarted = performance.now();
     const message = await withinBudget(signal, () =>
       input.provider({
@@ -312,7 +329,10 @@ export async function runReviewedGeneration(
       return { id, body, question };
     });
   }
-  function verify(items: readonly ReviewedVerifierItem[], repair: boolean) {
+  async function verify(
+    items: readonly ReviewedVerifierItem[],
+    repair: boolean,
+  ) {
     return verifyReviewedParaphraseBatch(
       { ...input, items },
       async ({ system, data, schema }) => {
@@ -373,6 +393,60 @@ export async function runReviewedGeneration(
     "formattingFailure" in verdict && verdict.formattingFailure;
   const passes = (verdict: Verdict) =>
     "usedFacts" in verdict && verdict.eligible && verdict.usedFacts.length > 0;
+  // Only server-owned categories reach diagnostics. Repair instructions contain private text.
+  function reasonCodes(verdict: Verdict): DecisionReason[] {
+    if ("repair" in verdict)
+      return verdict.repair === "limit" ? ["channel_limit"] : verdict.rules;
+    if ("gap" in verdict)
+      return [
+        verdict.gap === "confirmed"
+          ? "gap_confirmed"
+          : verdict.gap === "supported"
+            ? "gap_supported"
+            : "gap_inconclusive",
+      ];
+    const codes: DecisionReason[] = [];
+    if (verdict.formattingFailure) codes.push("proof_format");
+    if (verdict.needsFramingRepair) codes.push("unverified_framing");
+    if (verdict.relevance === "irrelevant")
+      codes.push(
+        verdict.missingOpportunity ? "missing_opportunity_proof" : "irrelevant",
+      );
+    if (!verdict.usedFacts.length) codes.push("missing_reviewed_fact");
+    for (const claim of verdict.claims) {
+      if (claim.verdict === "contradicted") codes.push("claim_contradicted");
+      if (claim.verdict === "unsupported") codes.push("claim_unsupported");
+    }
+    return codes;
+  }
+  function decision(
+    result: "rewrite" | "reverify" | "reject" | "release",
+    affected: readonly Verdict[],
+  ) {
+    const limits = affected.flatMap((verdict) => {
+      if (!("repair" in verdict) || verdict.repair !== "limit") return [];
+      const { minimum, maximum, unit } = verdict.constraint;
+      return [
+        {
+          position:
+            input.questions.findIndex(({ id }) => id === verdict.id) + 1,
+          actual: verdict.actual,
+          minimum,
+          maximum,
+          unit,
+        },
+      ];
+    });
+    recordMeasurement(input.logger, {
+      event: "reviewed.workflow.decision",
+      decisionVersion: 1,
+      ordinal: step,
+      phase,
+      result,
+      reasonCodes: [...new Set(affected.flatMap(reasonCodes))],
+      ...(limits.length ? { limits } : {}),
+    });
+  }
   function rejectConfirmedGaps(
     results: readonly Verdict[],
     previouslySupported: readonly string[] = [],
@@ -381,6 +455,10 @@ export async function runReviewedGeneration(
       "gap" in verdict && verdict.gap === "confirmed" ? [verdict.id] : [],
     );
     if (!gaps.length) return;
+    decision(
+      "reject",
+      results.filter((v) => gaps.includes(v.id)),
+    );
     if (gaps.some((id) => previouslySupported.includes(id)))
       throw new AtomicClaimValidationError("CLAIM_SUPPORT");
     input.observeCheck?.("evidence_gap");
@@ -393,11 +471,17 @@ export async function runReviewedGeneration(
   rejectConfirmedGaps(verdicts);
   const hasFormattingFailure = verdicts.some(needsFormatting);
   if (hasFormattingFailure) {
-    if (!verdicts.every((verdict) => passes(verdict) || "gap" in verdict))
+    if (!verdicts.every((verdict) => passes(verdict) || "gap" in verdict)) {
+      decision(
+        "reject",
+        verdicts.filter((v) => needsFormatting(v) || !passes(v)),
+      );
       throw new AtomicClaimValidationError("CLAIM_COVERAGE");
+    }
     await refresh(verdicts, items);
   }
   if (hasFormattingFailure && !verdicts.some((verdict) => "gap" in verdict)) {
+    decision("reverify", verdicts.filter(needsFormatting));
     verdicts = await verify(items, true);
   } else {
     const revision = verdicts.flatMap<DraftRevision>((verdict, index) => {
@@ -456,6 +540,10 @@ export async function runReviewedGeneration(
       ];
     });
     if (revision.length) {
+      decision(
+        "rewrite",
+        verdicts.filter((v) => revision.some(({ id }) => id === v.id)),
+      );
       const repairs = await write(
         revision.map(({ id }) => id),
         revision,
@@ -472,19 +560,26 @@ export async function runReviewedGeneration(
       );
     }
   }
-  if (verdicts.some(needsFormatting))
+  if (verdicts.some(needsFormatting)) {
+    decision("reject", verdicts.filter(needsFormatting));
     throw new AtomicClaimValidationError("CLAIM_COVERAGE");
+  }
   const proofs = verdicts.map((verdict) => {
-    if ("repair" in verdict)
+    if ("repair" in verdict) {
+      decision("reject", [verdict]);
       throw new AtomicClaimValidationError(
         verdict.repair === "limit" ? "CLAIM_COVERAGE" : "CLAIM_SOURCE",
       );
+    }
     if ("needsFramingRepair" in verdict && verdict.needsFramingRepair) {
+      decision("reject", [verdict]);
       input.observeCheck?.("span_neutral", "rejected");
       throw new AtomicClaimValidationError("CLAIM_COVERAGE");
     }
-    if (!("usedFacts" in verdict) || !passes(verdict))
+    if (!("usedFacts" in verdict) || !passes(verdict)) {
+      decision("reject", [verdict]);
       throw new AtomicClaimValidationError("CLAIM_SUPPORT");
+    }
     return verdict;
   });
   if (
@@ -515,6 +610,7 @@ export async function runReviewedGeneration(
       ),
     };
   });
+  decision("release", []);
   return {
     drafts,
     message: { ...firstMessage!, usage },

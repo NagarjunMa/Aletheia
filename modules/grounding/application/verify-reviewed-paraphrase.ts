@@ -955,9 +955,15 @@ function judgeSources(
 }
 
 // Only these source conflicts can request clearer wording. They are never proof.
+export type AttributionRule =
+  | "inherited_actor_scope_conflict"
+  | "candidate_actor_in_target"
+  | "mixed_candidate_target_refs";
 class AmbiguousAttribution extends AtomicClaimValidationError {
-  constructor() {
+  readonly rules: AttributionRule[];
+  constructor(rules: AttributionRule[]) {
     super("CLAIM_SOURCE");
+    this.rules = rules;
   }
 }
 
@@ -1025,7 +1031,7 @@ function readParaphraseVerdict(
         projectRoots: ReadonlySet<string>;
       }
     | undefined;
-  let ambiguous = false;
+  const attributionRules = new Set<AttributionRule>();
   let referenceChars = 0;
   for (const span of result.data.spans) {
     const whitespace = /^\s*/u.exec(body.slice(cursor))![0].length;
@@ -1099,7 +1105,8 @@ function readParaphraseVerdict(
       : sharesActor
         ? prior.actorScope
         : undefined;
-    if (inheritedScope && inheritedScope !== span.scope) ambiguous = true;
+    if (inheritedScope && inheritedScope !== span.scope)
+      attributionRules.add("inherited_actor_scope_conflict");
     if (
       span.scope === "target" &&
       (firstPerson.test(span.text.replace(interestPrefix, "")) ||
@@ -1107,7 +1114,7 @@ function readParaphraseVerdict(
         (candidateName &&
           normalizeClaimText(span.text).toLowerCase().includes(candidateName)))
     )
-      ambiguous = true;
+      attributionRules.add("candidate_actor_in_target");
     if (span.verdict !== "unsupported" && !span.refs.length)
       throw new AtomicClaimValidationError("CLAIM_SOURCE");
     const roots = new Set<string>();
@@ -1159,7 +1166,8 @@ function readParaphraseVerdict(
     });
     const citesTarget =
       citedJobAssertions.size > 0 || citedRecipientAssertions.size > 0;
-    if (roots.size && citesTarget) ambiguous = true;
+    if (roots.size && citesTarget)
+      attributionRules.add("mixed_candidate_target_refs");
     else if (span.scope === "target" ? roots.size : citesTarget)
       throw new AtomicClaimValidationError("CLAIM_SOURCE");
     if (span.scope === "candidate" && roots.size)
@@ -1320,7 +1328,8 @@ function readParaphraseVerdict(
   )
     rejectCoverage("span_completeness");
   // Validate every citation and the complete span coverage before paying for repair.
-  if (ambiguous) throw new AmbiguousAttribution();
+  if (attributionRules.size)
+    throw new AmbiguousAttribution([...attributionRules]);
   const usedFacts = evidence.facts.filter(({ id }) => used.has(id));
   if (
     integratedWorkflow &&
@@ -1384,6 +1393,7 @@ function readParaphraseVerdict(
     fingerprintPatternCount: draft.fingerprintPatternCount,
     formattingFailure,
     needsFramingRepair,
+    missingOpportunity,
     relevance,
     eligible:
       !needsFramingRepair &&
@@ -1428,6 +1438,7 @@ export async function verifyReviewedParaphrase(
     fingerprintPatternCount: _patterns,
     formattingFailure: _formatting,
     needsFramingRepair: _framing,
+    missingOpportunity: _opportunity,
     ...result
   } = readParaphraseVerdict(draft, evidence, candidate.identity.fullName, raw);
   await recheckReviewedEvidence(load)(usedFacts, [draft.body]);
@@ -1476,7 +1487,12 @@ export type ReviewedVerifierItem = { id: string; question: string } & (
 type ReviewedVerdict = { id: string } & (
   | ReturnType<typeof readParaphraseVerdict>
   | z.infer<typeof gapVerdictSchema>
-  | { repair: "attribution" | "limit" }
+  | { repair: "attribution"; rules: AttributionRule[] }
+  | {
+      repair: "limit";
+      actual: number;
+      constraint: GroundedOutputLimitError["constraint"];
+    }
 );
 
 function strictProviderSchema(schema: z.ZodType) {
@@ -1582,7 +1598,12 @@ export async function verifyReviewedParaphraseBatch(
       });
     } catch (error) {
       if (!(error instanceof GroundedOutputLimitError)) throw error;
-      limits.push({ id: item.id, repair: "limit" });
+      limits.push({
+        id: item.id,
+        repair: "limit",
+        actual: error.actualCount,
+        constraint: error.constraint,
+      });
     }
   }
   // No judge call or partial approval until the entire batch fits.
@@ -1749,7 +1770,7 @@ export async function verifyReviewedParaphraseBatch(
     } catch (error) {
       if (!(error instanceof AmbiguousAttribution)) throw error;
       input.observeCheck?.("claim_attribution", "rejected");
-      return { id, repair: "attribution" };
+      return { id, repair: "attribution", rules: error.rules };
     }
   });
 }
