@@ -363,6 +363,7 @@ describe("reviewed conversational wording", () => {
     const { input, provider, recheck } = workflow({
       deadline: performance.now() + 2000,
     });
+    const log = vi.spyOn(input.logger, "info");
     const original = "Would it suit you to exchange a few ideas?";
     provider.mockReset();
     for (const closing of [original, invite]) {
@@ -382,6 +383,14 @@ describe("reviewed conversational wording", () => {
       drafts: [{ body: fact + " " + invite }],
     });
     expect(provider).toHaveBeenCalledTimes(4);
+    expect(log).toHaveBeenCalledWith({
+      event: "reviewed.workflow.decision",
+      decisionVersion: 1,
+      result: "rewrite",
+      phase: "verifier",
+      ordinal: 2,
+      reasonCodes: ["unverified_framing"],
+    });
     expect(recheck).toHaveBeenCalledTimes(1);
   });
   it.each([
@@ -792,6 +801,7 @@ it.each([
     const { input, provider, admit, recheck } = workflow({
       deadline: performance.now() + 1_000,
     });
+    const log = vi.spyOn(input.logger, "info");
     const statement = "I created an audit log for the Harbor Audit prototype.";
     const body = [
       statement,
@@ -845,6 +855,14 @@ it.each([
     if (scenario === "success") {
       await expect(runReviewedGeneration(input)).resolves.toMatchObject({
         drafts: [{ body }],
+      });
+      expect(log).toHaveBeenCalledWith({
+        event: "reviewed.workflow.decision",
+        decisionVersion: 1,
+        phase: "verifier",
+        ordinal: 2,
+        result: "reverify",
+        reasonCodes: ["proof_format"],
       });
       const first = JSON.parse(provider.mock.calls[1]![0].userPrompt);
       const second = JSON.parse(provider.mock.calls[2]![0].userPrompt);
@@ -1308,8 +1326,118 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       expect(provider).toHaveBeenCalledTimes(2);
     },
   );
+  it("distinguishes both attribution passes without recording any source data", async () => {
+    const { input, provider } = fixture(hp, 200);
+    const log = vi.spyOn(input.logger, "info");
+    const work = contribution(1);
+    const opening = target(hp, hp);
+    const first = [{ ...work, refs: [...work.refs, ...opening.refs] }];
+    const next = [
+      { ...work, text: work.text.slice(0, -1) + "," },
+      target("which relates to enterprise device provisioning.", hp),
+    ];
+    for (const spans of [first, next]) {
+      provider
+        .mockResolvedValueOnce(note(spans.map((s) => s.text).join(" ")))
+        .mockResolvedValueOnce(batchVerdict(spans));
+    }
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_SOURCE",
+    });
+    expect(log).toHaveBeenCalledWith({
+      event: "reviewed.workflow.decision",
+      decisionVersion: 1,
+      result: "rewrite",
+      phase: "verifier",
+      ordinal: 2,
+      reasonCodes: ["mixed_candidate_target_refs"],
+    });
+    expect(log).toHaveBeenCalledWith({
+      event: "reviewed.workflow.decision",
+      decisionVersion: 1,
+      result: "reject",
+      phase: "reverify",
+      ordinal: 4,
+      reasonCodes: ["inherited_actor_scope_conflict"],
+    });
+  });
+  it("records missing job proof when the judge rated a candidate-only draft relevant", async () => {
+    const { input, provider } = fixture(hp, 300);
+    const log = vi.spyOn(input.logger, "info");
+    const work = contribution(1);
+    provider
+      .mockResolvedValueOnce(note(work.text))
+      .mockResolvedValueOnce(batchVerdict([work]))
+      .mockResolvedValueOnce(note(work.text + " " + hp))
+      .mockResolvedValueOnce(batchVerdict([work, target(hp, hp)]));
+    await expect(runReviewedGeneration(input)).resolves.toHaveProperty(
+      "drafts",
+    );
+    expect(log).toHaveBeenCalledWith({
+      event: "reviewed.workflow.decision",
+      decisionVersion: 1,
+      result: "rewrite",
+      phase: "verifier",
+      ordinal: 2,
+      reasonCodes: ["missing_opportunity_proof"],
+    });
+  });
+  it("distinguishes the rewrite trigger from a replacement rejected before re-verification", async () => {
+    const { input, provider } = fixture(hp, 300);
+    const log = vi.spyOn(input.logger, "info");
+    const work = contribution(1);
+    provider
+      .mockResolvedValueOnce(note(work.text))
+      .mockResolvedValueOnce(batchVerdict([work]))
+      .mockResolvedValueOnce(
+        note(
+          "This reviewed project covers device provisioning. "
+            .repeat(7)
+            .slice(0, 320) + ".",
+        ),
+      );
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_COVERAGE",
+    });
+    expect(provider).toHaveBeenCalledTimes(3);
+    const decisions = log.mock.calls
+      .map(([fields]) => fields)
+      .filter(
+        (fields) =>
+          typeof fields !== "string" &&
+          fields.event === "reviewed.workflow.decision",
+      );
+    expect(decisions).toEqual([
+      {
+        event: "reviewed.workflow.decision",
+        decisionVersion: 1,
+        phase: "verifier",
+        ordinal: 2,
+        result: "rewrite",
+        reasonCodes: ["missing_opportunity_proof"],
+      },
+      {
+        event: "reviewed.workflow.decision",
+        decisionVersion: 1,
+        phase: "repair",
+        ordinal: 3,
+        result: "reject",
+        reasonCodes: ["channel_limit"],
+        limits: [
+          {
+            position: 1,
+            actual: 321,
+            minimum: 1,
+            maximum: 300,
+            unit: "characters",
+          },
+        ],
+      },
+    ]);
+  });
   it("repairs 204/200 before judging, without cutting qualifications", async () => {
     const { input, provider, admit } = fixture(hiring);
+    const log = vi.spyOn(input.logger, "info");
     const body = hiring + " " + contribution(0).text;
     const long =
       body +
@@ -1329,6 +1457,31 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       "return_reviewed_wording",
       "verify_reviewed_wording",
     ]);
+    expect(log).toHaveBeenCalledWith({
+      event: "reviewed.workflow.decision",
+      decisionVersion: 1,
+      phase: "writer",
+      ordinal: 1,
+      result: "rewrite",
+      reasonCodes: ["channel_limit"],
+      limits: [
+        {
+          position: 1,
+          actual: 204,
+          minimum: 1,
+          maximum: 200,
+          unit: "characters",
+        },
+      ],
+    });
+    expect(log).toHaveBeenCalledWith({
+      event: "reviewed.workflow.decision",
+      decisionVersion: 1,
+      phase: "reverify",
+      ordinal: 3,
+      result: "release",
+      reasonCodes: [],
+    });
     expect(admit).toHaveBeenCalledTimes(2);
   });
 
@@ -1344,6 +1497,7 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       opening,
       kind === "actor change" ? 200 : 300,
     );
+    const log = vi.spyOn(input.logger, "info");
     const work = contribution(cal ? 0 : 1);
     const opportunity = target(opening, opening);
     const disputed = cal
@@ -1375,6 +1529,20 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       drafts: [{ body }],
     });
     expect(provider).toHaveBeenCalledTimes(4);
+    const expected =
+      kind === "first-person interest"
+        ? "candidate_actor_in_target"
+        : kind === "actor change"
+          ? "inherited_actor_scope_conflict"
+          : "mixed_candidate_target_refs";
+    expect(log).toHaveBeenCalledWith({
+      event: "reviewed.workflow.decision",
+      decisionVersion: 1,
+      result: "rewrite",
+      phase: "verifier",
+      ordinal: 2,
+      reasonCodes: expect.arrayContaining([expected]),
+    });
     expect(admit).toHaveBeenCalledTimes(3);
     expect(recheck).toHaveBeenCalledExactlyOnceWith(
       [projects[cal ? 0 : 1]],

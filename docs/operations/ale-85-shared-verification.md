@@ -75,3 +75,21 @@ Used the same three synthetic reviewed facts and the local generation HTTP route
 | Device 300 | 200 | 229 characters on the first attempt. The note used the reviewed BIOS setup work and the device-provisioning opening. | 2 | 4,144 / 278 |
 
 Two of four requests returned drafts and one passed on the first attempt. Both successful responses returned the actual character count and refreshed the expected reviewed evidence. Each failed request released the simulated daily slot once. Neither terminal failure was a neutral-phrase rejection. The four-of-four LinkedIn acceptance criterion remains unmet. Production billing and user preference were outside this exercise.
+
+### Diagnosing a rewrite
+
+Filter backend logs by the request ID. Use the operation ID to group HTTP retries while keeping their request IDs separate. Read the events in order.
+
+| Event | What it records |
+| --- | --- |
+| `reviewed.workflow.step` | A completed provider call, its ordinal, phase, duration and usage. |
+| `reviewed.workflow.decision` | The server’s action on the returned verdict. Version 1 records `ordinal` and `phase` of the last provider call, `result` (rewrite, reverify the same text, reject, or release), and `reasonCodes`. A release follows the final approval refresh. For a channel limit it also records the one-based item position, actual count, minimum, maximum and unit. |
+| `generation.timing` | The HTTP result, terminal stage and available reviewed-check details. Provider, schema or approval-refresh errors can end a request before a verdict decision. |
+
+A rewrite records a request for a correction. The subsequent provider step confirms whether that call completed. The decision record contains server-defined codes and numeric measurements. Keep draft text, prompts, reference IDs and excerpts private.
+
+- `mixed_candidate_target_refs` means one passage cited both reviewed candidate evidence and target context.
+- `candidate_actor_in_target` means a passage attributed to the target identified the candidate as its actor.
+- `inherited_actor_scope_conflict` means a passage continued an earlier subject but its assigned scope changed.
+
+In the December 9 Device 200 receipt, the first verdict contained one candidate passage and one neutral passage. Only mixed candidate and target references could have triggered the recorded attribution rejection. The receipt for the second verdict and the first Cal 300 rewrite omitted the detail needed to recover their exact reasons.
