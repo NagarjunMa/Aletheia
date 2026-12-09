@@ -1,6 +1,5 @@
 import { isValidCorrelationId } from "@/lib/logging-core";
 import {
-  REVIEWED_LINKEDIN_WORKFLOW_VERSION,
   REVIEWED_WORKFLOW_VERSION,
   ReviewedContinuationDenied,
   reviewedWorkflowEnabled,
@@ -300,9 +299,7 @@ export async function POST(request: NextRequest) {
       await recordFailedGeneration(failureContext, status, summary.errorCode);
       const templateVersion =
         summary.config.claimSelection === "reviewed_workflow"
-          ? summary.category === "linkedin_connection"
-            ? REVIEWED_LINKEDIN_WORKFLOW_VERSION
-            : REVIEWED_WORKFLOW_VERSION
+          ? REVIEWED_WORKFLOW_VERSION
           : summary.config.claimSelection === "reviewed_draft"
             ? REVIEWED_DRAFT_PROMPT_VERSION
             : summary.category === "yc_application"
@@ -596,13 +593,12 @@ async function handlePost(
 
     const reviewedEvidence = preparedGrounding.reviewedEvidence;
     const reviewedWorkflowRoute =
-      validatedData.category === "linkedin_connection" &&
-      !messageFocus &&
-      reviewedWorkflowEnabled();
+      !messageFocus && reviewedWorkflowEnabled(validatedData.category);
     const naturalReviewed = reviewedWorkflowRoute
       ? reviewedEvidence
       : undefined;
     const missingReviewedHiringEvidence =
+      validatedData.category === "linkedin_connection" &&
       reviewedWorkflowRoute &&
       preparedGrounding.missingReviewedEvidence &&
       reviewedLinkedinOpportunity(validatedData.jd ?? "").length > 0;
@@ -1122,7 +1118,7 @@ async function handlePost(
       ? reviewedDraftPrompt({
           category,
           jobDescription: jdForPrompt,
-          ...(naturalReviewed
+          ...(naturalReviewed && category === "linkedin_connection"
             ? {
                 linkedinFraming: reviewedLinkedinFraming(
                   validatedData.recipientFirstName,
@@ -1147,7 +1143,7 @@ async function handlePost(
         })
       : { systemPrompt, userPrompt };
     const promptVersion = naturalReviewed
-      ? REVIEWED_LINKEDIN_WORKFLOW_VERSION
+      ? REVIEWED_WORKFLOW_VERSION
       : reviewedEvidence
         ? REVIEWED_DRAFT_PROMPT_VERSION
         : outreachPromptVersion(rhetoricalPlans, Boolean(messageFocus));
@@ -1210,7 +1206,12 @@ async function handlePost(
     const startTime = Date.now();
     const workflow = naturalReviewed
       ? await runReviewedGeneration({
-          category: "linkedin_connection",
+          category,
+          emailMode,
+          conversation: sanitizedConversationContext,
+          ...(category === "cold_email"
+            ? { signature: groundedSignature(preparedGrounding.identity) }
+            : {}),
           questions: [
             {
               id: "q1",
@@ -1226,7 +1227,7 @@ async function handlePost(
           connectionNoteLimit,
           evidence: naturalReviewed,
           userPrompt: activePrompt.userPrompt,
-          writerTokens: getOutreachOutputBudget("linkedin_connection"),
+          writerTokens: getOutreachOutputBudget(category),
           deadline: workflowDeadline,
           requestSignal: request.signal,
           logger: log,

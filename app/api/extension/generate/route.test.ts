@@ -160,6 +160,8 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
     "drafts %s from current reviewed résumé facts without exposing raw résumé text",
     async (category) => {
       vi.stubEnv("REVIEWED_DRAFTS_ENABLED", "true");
+      vi.stubEnv("REVIEWED_WRITER_VERIFIER_ENABLED", "true");
+      vi.stubEnv("REVIEWED_EMAIL_VERIFIER_ENABLED", "false");
       try {
         const fact = [
           "Built a queue for support requests so staff could see which cases needed a reply.",
@@ -295,6 +297,126 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
       };
     }
 
+    describe.each(["cold_email", "linkedin_inmail"] as const)(
+      "ALE-85 %s",
+      (category) => {
+        it.each(["initial_outreach", "follow_up"] as const)(
+          "verifies paraphrased %s once with a server-owned subject and signature",
+          async (emailMode) => {
+            vi.stubEnv("REVIEWED_DRAFTS_ENABLED", "true");
+            vi.stubEnv("REVIEWED_WRITER_VERIFIER_ENABLED", "true");
+            vi.stubEnv("REVIEWED_EMAIL_VERIFIER_ENABLED", "true");
+            try {
+              const follow = emailMode === "follow_up";
+              const source =
+                "I built application monitoring infrastructure on AWS with CloudWatch alerts for failed service requests so our support staff could investigate failures during their shift.";
+              const action =
+                "I built AWS application monitoring with CloudWatch alerts for failed service requests so our support staff could investigate failures during their shift.";
+              const detail =
+                "I documented how to inspect each alert and correlate the request with a service log so that the next person on duty could follow the same steps during an incident.";
+              const extra =
+                "I also tested the alerts against simulated failures before sharing the runbook with support staff.";
+              const target =
+                "Your team is hiring an AI observability engineer.";
+              const invite = "Would you be open to a brief conversation?";
+              const sentences = follow ? [action] : [action, detail, extra];
+              const fact = [source, detail, extra].join(" ");
+              const conversation = follow
+                ? "Thank you for reaching out about application monitoring."
+                : "";
+              const body = [target, ...sentences, invite].join(" ");
+              await useRealPreparation(
+                [],
+                [reviewed(fact)],
+                { identity: { fullName: "Test Candidate", linkedinUrl: "" } },
+                "cold_email",
+              );
+              mockAnthropicCreate
+                .mockReset()
+                .mockImplementation(async (call) => {
+                  const payload = JSON.parse(call.messages[0].content);
+                  const name = call.tools[0].name;
+                  expect(payload.conversation ?? "").toBe(conversation);
+                  expect(payload.mode).toBe(emailMode);
+                  let item;
+                  if (name === "return_reviewed_wording")
+                    item = { id: "q1", body };
+                  else {
+                    expect(name).toBe("verify_reviewed_wording");
+                    expect(payload.items[0].body).toBe(body);
+                    item = {
+                      id: "q1",
+                      relevance: "relevant",
+                      spans: [
+                        {
+                          scope: "target",
+                          text: target,
+                          verdict: "supported",
+                          refs: [{ id: "target:opportunity", excerpt: target }],
+                        },
+                        ...sentences.map((text, i) => ({
+                          scope: "candidate",
+                          text,
+                          verdict: "supported",
+                          refs: [
+                            {
+                              id: payload.candidateFacts[0].id,
+                              excerpt: i === 0 ? source : text,
+                            },
+                          ],
+                        })),
+                        { scope: "neutral", text: invite },
+                      ],
+                    };
+                  }
+                  return {
+                    stop_reason: "tool_use",
+                    usage: { input_tokens: 100, output_tokens: 70 },
+                    content: [
+                      { type: "tool_use", name, input: { items: [item] } },
+                    ],
+                  };
+                });
+              const result = await POST(
+                makeRequest({
+                  method: "POST",
+                  headers: { authorization: "Bearer test" },
+                  body: {
+                    category,
+                    emailMode,
+                    profileMarkdown: short,
+                    jd: target,
+                    conversationContext: conversation,
+                  },
+                }),
+              );
+              expect(result.status).toBe(200);
+              const output = await result.json();
+              const finalBody =
+                body +
+                (category === "cold_email" ? "\n\nBest,\nTest Candidate" : "");
+              expect(output).toMatchObject({
+                body: finalBody,
+                character_count: finalBody.length,
+                word_count: finalBody.split(/\s+/u).length,
+                subject_line: follow ? "Following up" : "A brief introduction",
+                evalMetadata: { grounding: { provenanceValidated: true } },
+              });
+              expect(JSON.stringify(output)).not.toContain("evidence:");
+              expect(JSON.stringify(output)).not.toContain(source);
+              expect(mockAnthropicCreate).toHaveBeenCalledTimes(2);
+              expect(
+                mockRpc.mock.calls.filter(
+                  ([name]) => name === "admit_generation_continuation",
+                ),
+              ).toHaveLength(1);
+            } finally {
+              vi.unstubAllEnvs();
+            }
+          },
+        );
+      },
+    );
     function generate(profileMarkdown: string, jd?: string) {
       return POST(
         makeRequest({
