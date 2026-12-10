@@ -591,6 +591,7 @@ export async function runReviewedGeneration(
               verdict.repair === "limit"
                 ? "Rewrite to fit the supplied minimum and maximum. Count spaces for character limits. Omit optional greetings first. Keep candidate work and opportunity details in separate sentences without a third comparison claim. Preserve qualifications. Do not add unverified details or filler."
                 : "Separate the candidate contribution and opportunity into distinct sentences. Use only reviewed evidence for candidate experience. Describe the opportunity using only its own source. Do not attribute a qualification from the post to the candidate.",
+              ...keepOpportunity,
             ],
           },
         ];
@@ -619,6 +620,7 @@ export async function runReviewedGeneration(
             : {}),
           rejected: [
             ...editing,
+            ...(length ? keepOpportunity : []),
             ...(primary
               ? [
                   "Only shorten the note. Read the entire prior note and preserve the contribution and all qualifications that affect it, including ones in another sentence.",
