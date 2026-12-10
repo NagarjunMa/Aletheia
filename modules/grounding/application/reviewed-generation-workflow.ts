@@ -522,7 +522,9 @@ export async function runReviewedGeneration(
     v.repair === "attribution" &&
     v.rules.every(
       (rule) =>
-        rule === "mixed_candidate_target_refs" || rule === "mixed_project_refs",
+        rule === "mixed_candidate_target_refs" ||
+        rule === "mixed_project_refs" ||
+        rule === "excerpt_unlocated",
     );
   const retryMapping =
     verdicts.some(mixedProof) &&

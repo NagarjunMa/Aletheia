@@ -2161,7 +2161,7 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
     async (kind) => {
       const { input, provider, recheck } = fixture(hiring);
       const interest = target(
-        "I'm excited about the Founding AI Engineer opening.",
+        hiring,
         kind === "unknown fact" ? hiring : "not in the post",
         kind === "unknown fact" ? "evidence:foreign" : "target:opportunity",
       );
@@ -2169,10 +2169,15 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       provider
         .mockResolvedValueOnce(note(spans.map((s) => s.text).join(" ")))
         .mockResolvedValueOnce(linkedinVerdict(spans));
+      // A quotation missing from its source gets one corrected mapping; an unknown source none.
+      if (kind === "fabricated excerpt")
+        provider.mockResolvedValueOnce(linkedinVerdict(spans));
       await expect(runReviewedGeneration(input)).rejects.toMatchObject({
         code: "CLAIM_SOURCE",
       });
-      expect(provider).toHaveBeenCalledTimes(2);
+      expect(provider).toHaveBeenCalledTimes(
+        kind === "fabricated excerpt" ? 3 : 2,
+      );
       expect(recheck).not.toHaveBeenCalled();
     },
   );
@@ -3111,5 +3116,97 @@ describe("ALE-85 recovery diagnostics (content-free check codes)", () => {
       fact + " " + invite,
     );
     expect(observeCheck).toHaveBeenCalledWith(check, "rejected");
+  });
+});
+
+describe("ALE-85 recovery: excerpt transcription tolerance", () => {
+  const curly = "I built the team’s audit log for the Harbor Audit prototype.";
+  const wrapped =
+    "I built an audit log for the Harbor Audit prototype and filed\nweekly summaries for the review team.";
+  function run(content: string, body: string) {
+    const { input, provider, recheck } = workflow({
+      deadline: performance.now() + 2_000,
+    });
+    input.evidence.facts = [{ ...facts[0], content }];
+    provider.mockReset();
+    provider.mockResolvedValueOnce(
+      response("return_reviewed_wording", {
+        items: [{ id: "q1", body: body + " " + invite }],
+      }),
+    );
+    return { input, provider, recheck };
+  }
+  const withInvite = (span: unknown) =>
+    linkedinVerdict([
+      span,
+      { scope: "neutral", act: "invitation", addressee: null, text: invite },
+    ]);
+
+  it("accepts a straight apostrophe for a curly source quote without a retry", async () => {
+    const { input, provider, recheck } = run(curly, curly);
+    provider.mockResolvedValueOnce(
+      withInvite(candidateVerdict(curly, curly.replace("’", "'"))),
+    );
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body: curly + " " + invite }],
+    });
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(recheck).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepts a source line break collapsed to a space", async () => {
+    const body = wrapped.replace("\n", " ");
+    const { input, provider } = run(wrapped, body);
+    provider.mockResolvedValueOnce(withInvite(candidateVerdict(body, body)));
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body: body + " " + invite }],
+    });
+    expect(provider).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks once for a corrected mapping when an excerpt is not in the source, then releases", async () => {
+    const { input, provider, recheck } = run(fact, fact);
+    provider
+      .mockResolvedValueOnce(
+        withInvite(candidateVerdict(fact, "I built a rocket for Harbor.")),
+      )
+      .mockResolvedValueOnce(withInvite(candidateVerdict(fact)));
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body: fact + " " + invite }],
+    });
+    expect(provider).toHaveBeenCalledTimes(3);
+    expect(recheck).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["an invented excerpt", "I built a rocket for Harbor."],
+    ["a changed number", "I built an audit log for 9 Harbor Audit prototypes."],
+  ])("blocks release after one retry for %s", async (_label, excerpt) => {
+    const observeCheck = vi.fn();
+    const { input, provider, recheck } = run(fact, fact);
+    input.observeCheck = observeCheck;
+    const bad = withInvite(candidateVerdict(fact, excerpt));
+    provider.mockResolvedValueOnce(bad).mockResolvedValueOnce(bad);
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_SOURCE",
+    });
+    expect(provider).toHaveBeenCalledTimes(3);
+    expect(recheck).not.toHaveBeenCalled();
+    expect(observeCheck).toHaveBeenCalledWith("excerpt_mismatch", "rejected");
+  });
+
+  it("never retries an unknown source", async () => {
+    const { input, provider, recheck } = run(fact, fact);
+    provider.mockResolvedValueOnce(
+      withInvite({
+        ...candidateVerdict(fact),
+        refs: [{ id: "evidence:nope.1", excerpt: fact }],
+      }),
+    );
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_SOURCE",
+    });
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(recheck).not.toHaveBeenCalled();
   });
 });
