@@ -475,7 +475,7 @@ export function reviewedDraftPrompt(input: {
   facts: readonly ReviewedFact[];
   requiredRoots?: readonly string[];
   recipientContext?: string;
-  linkedinFraming?: readonly string[];
+  naturalWording?: boolean;
   conversation?: string;
   intent?: string;
   mode?: string;
@@ -519,12 +519,14 @@ export function reviewedDraftPrompt(input: {
         maximum: input.maximum,
       },
       requiredRoots: input.requiredRoots,
-      neutralPhrases:
-        input.category === "yc_application"
-          ? []
-          : (input.linkedinFraming ?? NEUTRAL_FRAMING),
-      ...(input.category !== "yc_application" && !input.linkedinFraming
-        ? { invitations: INVITATIONS }
+      ...(!input.naturalWording
+        ? {
+            neutralPhrases:
+              input.category === "yc_application" ? [] : NEUTRAL_FRAMING,
+            ...(input.category !== "yc_application"
+              ? { invitations: INVITATIONS }
+              : {}),
+          }
         : {}),
       ...(input.category === "cold_email" ||
       input.category === "linkedin_inmail"

@@ -64,7 +64,12 @@ function workflow(
                 verdict: "supported",
                 refs: [{ id: facts[0].id, excerpt: fact }],
               },
-              { scope: "neutral", text: invite },
+              {
+                scope: "neutral",
+                act: "invitation",
+                addressee: null,
+                text: invite,
+              },
             ],
           },
         ],
@@ -126,7 +131,7 @@ it.each(["admission", "refresh"])(
 );
 
 it.each([false, true])(
-  "requires explicit project attribution across paragraphs (%s)",
+  "accepts individually grounded projects in the same or separate paragraphs (%s)",
   async (attributed) => {
     const { input, provider } = workflow({
       deadline: performance.now() + 1_000,
@@ -162,23 +167,75 @@ it.each([false, true])(
                   verdict: "supported",
                   refs: [{ id: facts[1].id, excerpt: second }],
                 },
-                { scope: "neutral", text: invite },
+                {
+                  scope: "neutral",
+                  act: "invitation",
+                  addressee: null,
+                  text: invite,
+                },
               ],
             },
           ],
         }),
       );
-    if (attributed)
-      await expect(runReviewedGeneration(input)).resolves.toMatchObject({
-        drafts: [{ body }],
-      });
-    else
-      await expect(runReviewedGeneration(input)).rejects.toMatchObject({
-        code: "CLAIM_COVERAGE",
-      });
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body }],
+    });
     expect(provider).toHaveBeenCalledTimes(2);
   },
 );
+
+it("keeps an explicit reference to the same project bound to its original evidence", async () => {
+  const { input, provider, recheck } = workflow();
+  const linked = "For that same project, I added an alert for failed payments.";
+  const body = fact + " " + linked;
+  const proof = linkedinVerdict([
+    candidateVerdict(fact),
+    {
+      ...candidateVerdict(linked),
+      refs: [{ id: facts[1].id, excerpt: second }],
+    },
+  ]);
+  provider
+    .mockReset()
+    .mockImplementation(async ({ tool }) =>
+      tool.name === "return_reviewed_wording"
+        ? response(tool.name, { items: [{ id: "q1", body }] })
+        : proof,
+    );
+  await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+    code: "CLAIM_SUPPORT",
+  });
+  expect(recheck).not.toHaveBeenCalled();
+});
+
+it("remaps citations spanning two projects without rewriting either contribution", async () => {
+  const { input, provider, recheck } = workflow();
+  const body = fact + " " + second;
+  const one = candidateVerdict(fact),
+    two = {
+      ...candidateVerdict(second),
+      refs: [{ id: facts[1].id, excerpt: second }],
+    };
+  provider
+    .mockReset()
+    .mockResolvedValueOnce(
+      response("return_reviewed_wording", { items: [{ id: "q1", body }] }),
+    )
+    .mockResolvedValueOnce(
+      linkedinVerdict([{ ...one, refs: [...one.refs, ...two.refs] }, two]),
+    )
+    .mockResolvedValueOnce(linkedinVerdict([one, two]));
+  await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+    drafts: [{ body }],
+  });
+  expect(provider.mock.calls.map(([p]) => p.tool.name)).toEqual([
+    "return_reviewed_wording",
+    "verify_reviewed_wording",
+    "verify_reviewed_wording",
+  ]);
+  expect(recheck).toHaveBeenCalledTimes(1);
+});
 
 it("constrains the Cal verifier tool and diagnoses a malformed verdict", async () => {
   const observeCheck = vi.fn();
@@ -369,7 +426,15 @@ describe("reviewed conversational wording", () => {
         )
         .mockResolvedValueOnce(
           (category === "linkedin_connection" ? linkedinVerdict : batchVerdict)(
-            [candidateVerdict(text), { scope: "neutral", text: close }],
+            [
+              candidateVerdict(text),
+              {
+                scope: "neutral",
+                act: category === "yc_application" ? "courtesy" : "invitation",
+                addressee: null,
+                text: close,
+              },
+            ],
           ),
         );
       await expect(runReviewedGeneration(input)).resolves.toMatchObject({
@@ -379,43 +444,76 @@ describe("reviewed conversational wording", () => {
       expect(recheck).toHaveBeenCalledTimes(1);
     },
   );
-  it("recovers an unrecognized closing within the existing correction budget", async () => {
-    const { input, provider, recheck } = workflow({
-      deadline: performance.now() + 2000,
-    });
-    const log = vi.spyOn(input.logger, "info");
-    const original = "Would it suit you to exchange a few ideas?";
-    provider.mockReset();
-    for (const closing of [original, invite]) {
-      const body = fact + " " + closing;
+  it.each([
+    "Would it suit you to exchange a few ideas?",
+    "Could we build a connection?",
+  ])(
+    "releases an open-vocabulary greeting and invitation: %s",
+    async (closing) => {
+      const { input, provider } = workflow();
+      const opening = "Morning,";
+
+      const body = [opening, fact, closing].join(" ");
       provider
+        .mockReset()
         .mockResolvedValueOnce(
           response("return_reviewed_wording", { items: [{ id: "q1", body }] }),
         )
         .mockResolvedValueOnce(
           linkedinVerdict([
+            {
+              scope: "neutral",
+              text: opening,
+              act: "greeting",
+              addressee: null,
+            },
             candidateVerdict(fact),
-            { scope: "neutral", text: closing },
+            {
+              scope: "neutral",
+              text: closing,
+              act: "invitation",
+              addressee: null,
+            },
           ]),
         );
-    }
-    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
-      drafts: [{ body: fact + " " + invite }],
+      await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+        drafts: [{ body }],
+      });
+      expect(provider).toHaveBeenCalledTimes(2);
+    },
+  );
+  it("checks the complete social passage when the verifier fragments a presupposition", async () => {
+    const { input, provider, recheck } = workflow();
+    const spans = [
+      candidateVerdict(fact),
+      ...["Thank you", "for inviting me to the final round."].map((text) => ({
+        text,
+        scope: "neutral",
+        act: "courtesy",
+        addressee: null,
+      })),
+    ];
+    const body = spans.map((span) => span.text).join(" ");
+    provider
+      .mockReset()
+      .mockImplementation(async ({ tool }) =>
+        tool.name === "return_reviewed_wording"
+          ? response(tool.name, { items: [{ id: "q1", body }] })
+          : linkedinVerdict(spans),
+      );
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_COVERAGE",
     });
-    expect(provider).toHaveBeenCalledTimes(4);
-    expect(log).toHaveBeenCalledWith({
-      event: "reviewed.workflow.decision",
-      decisionVersion: 1,
-      result: "rewrite",
-      phase: "verifier",
-      ordinal: 2,
-      reasonCodes: ["unverified_framing"],
-    });
-    expect(recheck).toHaveBeenCalledTimes(1);
+    expect(recheck).not.toHaveBeenCalled();
   });
   it.each([
     "Thanks for offering me the role!",
+    "Could we continue our conversation from yesterday?",
+    "Could we pick up our chat from last Friday?",
+    "Thank you for inviting me to the final round.",
     "Could we discuss my production Kubernetes deployment?",
+    "As a licensed physician, could we connect?",
+    "May I introduce my research fellowship?",
   ])(
     "never releases a factual presupposition labeled neutral: %s",
     async (closing) => {
@@ -423,16 +521,19 @@ describe("reviewed conversational wording", () => {
         deadline: performance.now() + 2000,
       });
       const body = fact + " " + closing;
-      provider
-        .mockReset()
-        .mockImplementation(async ({ tool }) =>
-          tool.name === "return_reviewed_wording"
-            ? response(tool.name, { items: [{ id: "q1", body }] })
-            : linkedinVerdict([
-                candidateVerdict(fact),
-                { scope: "neutral", text: closing },
-              ]),
-        );
+      provider.mockReset().mockImplementation(async ({ tool }) =>
+        tool.name === "return_reviewed_wording"
+          ? response(tool.name, { items: [{ id: "q1", body }] })
+          : linkedinVerdict([
+              candidateVerdict(fact),
+              {
+                scope: "neutral",
+                act: "invitation",
+                addressee: null,
+                text: closing,
+              },
+            ]),
+      );
       await expect(runReviewedGeneration(input)).rejects.toBeInstanceOf(
         AtomicClaimValidationError,
       );
@@ -713,7 +814,7 @@ it.each([
           ]
         : []),
       candidateVerdict(scenario.candidate, scenario.excerpt ?? scenario.source),
-      { scope: "neutral", text: invite },
+      { scope: "neutral", act: "invitation", addressee: null, text: invite },
     ]);
     provider
       .mockReset()
@@ -837,7 +938,7 @@ it.each([
     });
     const good = linkedinVerdict([
       candidateVerdict(statement, fact),
-      { scope: "neutral", text: invite },
+      { scope: "neutral", act: "invitation", addressee: null, text: invite },
     ]);
     const merged = candidateVerdict(
       body,
@@ -852,7 +953,12 @@ it.each([
         .mockResolvedValueOnce(
           linkedinVerdict([
             candidateVerdict(statement, fact, "unsupported"),
-            { scope: "neutral", text: invite },
+            {
+              scope: "neutral",
+              act: "invitation",
+              addressee: null,
+              text: invite,
+            },
           ]),
         )
         .mockResolvedValueOnce(draft)
@@ -960,23 +1066,21 @@ it.each(["short", "scope"])(
         response("verify_reviewed_wording", { items: mixed }),
       );
     }
-    provider
-      .mockImplementationOnce(async ({ userPrompt, tool }) => {
+    if (kind === "short")
+      provider.mockImplementationOnce(async ({ userPrompt, tool }) => {
         expect(JSON.parse(userPrompt).requestedIds).toEqual(["q2"]);
         return response(tool.name, { items: [answers[1]] });
-      })
-      .mockImplementationOnce(async ({ userPrompt, tool }) => {
-        expect(
-          JSON.parse(userPrompt).items.map((i: { body: string }) => i.body),
-        ).toEqual([gapBody, payment]);
-        return response(tool.name, { items: [...proofs].reverse() });
       });
+    provider.mockImplementationOnce(async ({ userPrompt, tool }) => {
+      expect(
+        JSON.parse(userPrompt).items.map((i: { body: string }) => i.body),
+      ).toEqual([gapBody, payment]);
+      return response(tool.name, { items: [...proofs].reverse() });
+    });
     await expect(runReviewedGeneration(input)).resolves.toMatchObject({
       drafts: answers,
     });
-    expect(admit.mock.calls.map(([step]) => step)).toEqual(
-      kind === "short" ? [2, 3] : [2, 3, 4],
-    );
+    expect(admit.mock.calls.map(([step]) => step)).toEqual([2, 3]);
     expect(recheck).toHaveBeenCalledExactlyOnceWith(
       input.evidence.facts,
       [gapBody, payment],
@@ -1266,27 +1370,35 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       expect(("Hi Cal, " + body).length).toBe(205);
       provider.mockResolvedValueOnce(note("Hi Cal, " + body));
       if (mixed) {
-        provider
-          .mockResolvedValueOnce(
-            linkedinVerdict([
-              target(hp, hp),
-              { ...work, refs: [...work.refs, ...target(hp, hp).refs] },
-              { scope: "neutral", text: invite },
-            ]),
-          )
-          .mockResolvedValueOnce(note(body));
+        provider.mockResolvedValueOnce(
+          linkedinVerdict([
+            target(hp, hp),
+            { ...work, refs: [...work.refs, ...target(hp, hp).refs] },
+            {
+              scope: "neutral",
+              act: "invitation",
+              addressee: null,
+              text: invite,
+            },
+          ]),
+        );
       }
       provider.mockResolvedValueOnce(
         linkedinVerdict([
           target(hp, hp),
           work,
-          { scope: "neutral", text: invite },
+          {
+            scope: "neutral",
+            act: "invitation",
+            addressee: null,
+            text: invite,
+          },
         ]),
       );
       await expect(runReviewedGeneration(input)).resolves.toMatchObject({
         drafts: [{ body }],
       });
-      expect(provider).toHaveBeenCalledTimes(mixed ? 4 : 2);
+      expect(provider).toHaveBeenCalledTimes(mixed ? 3 : 2);
       expect(
         JSON.parse(provider.mock.calls[1]![0].userPrompt).items[0].body,
       ).toBe(body);
@@ -1352,22 +1464,17 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
     const work = contribution(1);
     const opening = target(hp, hp);
     const first = [{ ...work, refs: [...work.refs, ...opening.refs] }];
-    const next = [
-      { ...work, text: work.text.slice(0, -1) + "," },
-      target("which relates to enterprise device provisioning.", hp),
-    ];
-    for (const spans of [first, next]) {
-      provider
-        .mockResolvedValueOnce(note(spans.map((s) => s.text).join(" ")))
-        .mockResolvedValueOnce(linkedinVerdict(spans));
-    }
+    provider
+      .mockResolvedValueOnce(note(work.text))
+      .mockResolvedValueOnce(linkedinVerdict(first))
+      .mockResolvedValueOnce(linkedinVerdict(first));
     await expect(runReviewedGeneration(input)).rejects.toMatchObject({
       code: "CLAIM_SOURCE",
     });
     expect(log).toHaveBeenCalledWith({
       event: "reviewed.workflow.decision",
       decisionVersion: 1,
-      result: "rewrite",
+      result: "reverify",
       phase: "verifier",
       ordinal: 2,
       reasonCodes: ["mixed_candidate_target_refs"],
@@ -1377,8 +1484,8 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       decisionVersion: 1,
       result: "reject",
       phase: "reverify",
-      ordinal: 4,
-      reasonCodes: ["inherited_actor_scope_conflict"],
+      ordinal: 3,
+      reasonCodes: ["mixed_candidate_target_refs"],
     });
   });
   it("records missing job proof when the judge rated a candidate-only draft relevant", async () => {
@@ -1487,12 +1594,21 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
             target(hiring, hiring),
             ...(courtesy + (limit === 300 ? extra : ""))
               .match(/[^.!?]+[.!?]/gu)!
-              .map((text) => ({ scope: "neutral", text: text.trim() })),
+              .map((text) => ({
+                scope: "neutral",
+                act: "courtesy",
+                addressee: null,
+                text: text.trim(),
+              })),
           ]),
         )
         .mockResolvedValueOnce(note(compact))
         .mockResolvedValueOnce(
-          linkedinVerdict([candidateVerdict(fact), target(hiring, hiring)]),
+          linkedinVerdict(
+            [candidateVerdict(fact), target(hiring, hiring)],
+            "clear",
+            "preserved",
+          ),
         );
       const log = vi.spyOn(input.logger, "info");
       const result = await runReviewedGeneration(input);
@@ -1548,7 +1664,12 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
         .mockResolvedValueOnce(
           linkedinVerdict([
             candidateVerdict(detail),
-            { scope: "neutral", text: invite },
+            {
+              scope: "neutral",
+              act: "invitation",
+              addressee: null,
+              text: invite,
+            },
           ]),
         )
         .mockResolvedValueOnce(note(finalBody))
@@ -1606,7 +1727,12 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
           linkedinVerdict([
             candidateVerdict(metric),
             candidateVerdict(qualification),
-            { scope: "neutral", text: invite },
+            {
+              scope: "neutral",
+              act: "invitation",
+              addressee: null,
+              text: invite,
+            },
           ]),
         )
         .mockResolvedValueOnce(note(compact))
@@ -1646,7 +1772,12 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       .mockResolvedValueOnce(
         linkedinVerdict([
           candidateVerdict(detail),
-          { scope: "neutral", text: invite },
+          {
+            scope: "neutral",
+            act: "invitation",
+            addressee: null,
+            text: invite,
+          },
         ]),
       )
       .mockResolvedValueOnce(
@@ -1746,16 +1877,22 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
           target(hiring, hiring),
           ...Array.from({ length: 2 }, () => ({
             scope: "neutral",
+            act: "invitation",
+            addressee: null,
             text: "I would welcome the opportunity to discuss this in more detail.",
           })),
         ]),
       )
       .mockResolvedValueOnce(note(falseClaim + " " + hiring))
       .mockResolvedValueOnce(
-        linkedinVerdict([
-          candidateVerdict(falseClaim, fact, "contradicted"),
-          target(hiring, hiring),
-        ]),
+        linkedinVerdict(
+          [
+            candidateVerdict(falseClaim, fact, "contradicted"),
+            target(hiring, hiring),
+          ],
+          "clear",
+          "preserved",
+        ),
       );
     await expect(runReviewedGeneration(input)).rejects.toMatchObject({
       code: "CLAIM_SUPPORT",
@@ -1830,12 +1967,21 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
         linkedinVerdict([
           target(hiring, hiring),
           contribution(0),
-          { scope: "neutral", text: long.slice(body.length + 1) },
+          {
+            scope: "neutral",
+            act: "invitation",
+            addressee: null,
+            text: long.slice(body.length + 1),
+          },
         ]),
       )
       .mockResolvedValueOnce(note(body))
       .mockResolvedValueOnce(
-        linkedinVerdict([target(hiring, hiring), contribution(0)]),
+        linkedinVerdict(
+          [target(hiring, hiring), contribution(0)],
+          "clear",
+          "preserved",
+        ),
       );
     await expect(runReviewedGeneration(input)).resolves.toMatchObject({
       drafts: [{ body }],
@@ -1852,7 +1998,7 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       phase: "verifier",
       ordinal: 2,
       result: "rewrite",
-      reasonCodes: ["channel_limit", "unverified_framing"],
+      reasonCodes: ["channel_limit"],
       limits: [
         {
           position: 1,
@@ -1874,70 +2020,141 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
     expect(admit).toHaveBeenCalledTimes(3);
   });
 
-  it.each([
-    "first-person interest",
-    "actor change",
-    "mixed sources",
-    "target mixed sources",
-  ])("requires fresh separate proof after %s", async (kind) => {
-    const cal = kind === "first-person interest";
-    const opening = cal ? hiring : hp;
-    const { input, provider, recheck, admit } = fixture(
-      opening,
-      kind === "actor change" ? 200 : 300,
-    );
-    const log = vi.spyOn(input.logger, "info");
-    const work = contribution(cal ? 0 : 1);
-    const opportunity = target(opening, opening);
-    const disputed = cal
-      ? [
-          target("I'm excited about the Founding AI Engineer opening.", hiring),
-          work,
-        ]
-      : kind === "actor change"
+  it.each(["first-person interest", "actor change"])(
+    "requires fresh separate proof after %s",
+    async (kind) => {
+      const cal = kind === "first-person interest";
+      const opening = cal ? hiring : hp;
+      const { input, provider, recheck, admit } = fixture(
+        opening,
+        kind === "actor change" ? 200 : 300,
+      );
+      const log = vi.spyOn(input.logger, "info");
+      const work = contribution(cal ? 0 : 1);
+      const opportunity = target(opening, opening);
+      const disputed = cal
         ? [
-            { ...work, text: work.text.slice(0, -1) + "," },
-            target("which relates to enterprise device provisioning.", hp),
+            target(
+              "I'm excited about the Founding AI Engineer opening.",
+              hiring,
+            ),
+            work,
           ]
         : [
-            work,
-            {
-              ...work,
-              scope: kind === "target mixed sources" ? "target" : "candidate",
-              text: "This experience relates to enterprise device provisioning.",
-              refs: [...opportunity.refs, ...work.refs],
-            },
+            { ...work, text: work.text.slice(0, -1) + "," },
+            target("which relates to enterprise device provisioning.", hp),
           ];
-    const body = work.text + " " + opening;
-    provider
-      .mockResolvedValueOnce(note(disputed.map((s) => s.text).join(" ")))
-      .mockResolvedValueOnce(linkedinVerdict(disputed))
-      .mockResolvedValueOnce(note(body))
-      .mockResolvedValueOnce(linkedinVerdict([work, opportunity]));
-    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
-      drafts: [{ body }],
-    });
-    expect(provider).toHaveBeenCalledTimes(4);
-    const expected =
-      kind === "first-person interest"
-        ? "candidate_actor_in_target"
-        : kind === "actor change"
-          ? "inherited_actor_scope_conflict"
-          : "mixed_candidate_target_refs";
-    expect(log).toHaveBeenCalledWith({
-      event: "reviewed.workflow.decision",
-      decisionVersion: 1,
-      result: "rewrite",
-      phase: "verifier",
-      ordinal: 2,
-      reasonCodes: expect.arrayContaining([expected]),
-    });
-    expect(admit).toHaveBeenCalledTimes(3);
-    expect(recheck).toHaveBeenCalledExactlyOnceWith(
-      [projects[cal ? 0 : 1]],
-      [body],
-      expect.anything(),
+      const body = work.text + " " + opening;
+      provider
+        .mockResolvedValueOnce(note(disputed.map((s) => s.text).join(" ")))
+        .mockResolvedValueOnce(linkedinVerdict(disputed))
+        .mockResolvedValueOnce(note(body))
+        .mockResolvedValueOnce(linkedinVerdict([work, opportunity]));
+      await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+        drafts: [{ body }],
+      });
+      expect(provider).toHaveBeenCalledTimes(4);
+      const expected =
+        kind === "first-person interest"
+          ? "candidate_actor_in_target"
+          : "inherited_actor_scope_conflict";
+      expect(log).toHaveBeenCalledWith({
+        event: "reviewed.workflow.decision",
+        decisionVersion: 1,
+        result: "rewrite",
+        phase: "verifier",
+        ordinal: 2,
+        reasonCodes: expect.arrayContaining([expected]),
+      });
+      expect(admit).toHaveBeenCalledTimes(3);
+      expect(recheck).toHaveBeenCalledExactlyOnceWith(
+        [projects[cal ? 0 : 1]],
+        [body],
+        expect.anything(),
+      );
+    },
+  );
+  it.each(["candidate", "target"])(
+    "corrects a mixed %s citation against the unchanged note",
+    async (scope) => {
+      const { input, provider, recheck } = fixture(hp);
+      const work = contribution(1);
+      const opening = target(hp, hp);
+      const body = work.text + " " + opening.text;
+      const mixed = {
+        ...(scope === "candidate" ? work : opening),
+        refs: [...work.refs, ...opening.refs],
+      };
+      provider
+        .mockResolvedValueOnce(note(body))
+        .mockResolvedValueOnce(
+          linkedinVerdict(
+            scope === "candidate" ? [mixed, opening] : [work, mixed],
+          ),
+        )
+        .mockResolvedValueOnce(linkedinVerdict([work, opening]));
+      await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+        drafts: [{ body }],
+      });
+      expect(provider.mock.calls.map(([p]) => p.tool.name)).toEqual([
+        "return_reviewed_wording",
+        "verify_reviewed_wording",
+        "verify_reviewed_wording",
+      ]);
+      const correction = JSON.parse(provider.mock.calls[2]![0].userPrompt);
+      expect(correction.proofCorrection).toContain("Keep the exact draft");
+      expect(correction.items[0].body).toBe(body);
+      expect(recheck).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("preserves an independent unsupported finding when another span mixes references", async () => {
+    const { input, provider, recheck } = fixture(hp);
+    const work = contribution(1),
+      opening = target(hp, hp);
+    const unsupported = "I earned a robotics fellowship.";
+    const body = [work.text, unsupported, opening.text].join(" ");
+    provider.mockResolvedValueOnce(note(body)).mockResolvedValueOnce(
+      linkedinVerdict([
+        { ...work, refs: [...work.refs, ...opening.refs] },
+        {
+          text: unsupported,
+          scope: "candidate",
+          verdict: "unsupported",
+          refs: [],
+        },
+        opening,
+      ]),
     );
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_SUPPORT",
+    });
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(recheck).not.toHaveBeenCalled();
+  });
+  it("keeps an independent irrelevant verdict when citations mix", async () => {
+    const { input, provider, recheck } = fixture(hp);
+    const work = contribution(1),
+      opening = target(hp, hp);
+    const mixed = { ...work, refs: [...work.refs, ...opening.refs] };
+    provider
+      .mockResolvedValueOnce(note(work.text + " " + hp))
+      .mockResolvedValueOnce(
+        response("verify_reviewed_wording", {
+          items: [
+            {
+              id: "q1",
+              readability: "clear",
+              relevance: "irrelevant",
+              spans: [mixed, opening],
+            },
+          ],
+        }),
+      );
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_SUPPORT",
+    });
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(recheck).not.toHaveBeenCalled();
   });
   it.each(["unknown fact", "fabricated excerpt"])(
     "does not repair ambiguous wording with invalid proof (%s)",
@@ -1971,7 +2188,7 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
     await expect(runReviewedGeneration(input)).rejects.toMatchObject({
       code: "CLAIM_SOURCE",
     });
-    expect(provider).toHaveBeenCalledTimes(4);
+    expect(provider).toHaveBeenCalledTimes(3);
     expect(recheck).not.toHaveBeenCalled();
   });
   it.each([0, 1])(
@@ -1983,7 +2200,16 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       const proof = contribution(index);
       const spans = index
         ? [proof, intro]
-        : [{ scope: "neutral", text: "Hi Cal," }, intro, proof];
+        : [
+            {
+              scope: "neutral",
+              act: "greeting",
+              addressee: "Cal",
+              text: "Hi Cal,",
+            },
+            intro,
+            proof,
+          ];
       const body = spans.map((s) => s.text).join(" ");
       expect(projects[0]!.content.length).toBeGreaterThan(200);
       provider
@@ -2093,7 +2319,7 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
         ? []
         : [weakTarget]),
       proof,
-      { scope: "neutral", text: invite },
+      { scope: "neutral", act: "invitation", addressee: null, text: invite },
     ];
     const strong = [
       target(
@@ -2197,7 +2423,12 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       input.recipientFirstName = "Alex";
       input.recipientContext = profile + laterProfileText;
       const spans = [
-        { scope: "neutral", text: "Hi Alex," },
+        {
+          scope: "neutral",
+          act: "greeting",
+          addressee: "Alex",
+          text: "Hi Alex,",
+        },
         target(hiring, hiring),
         contribution(0),
       ];
@@ -2327,13 +2558,29 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       expect(recheck).not.toHaveBeenCalled();
     },
   );
+  it("validates a sourced contribution when its proof includes the profile greeting", async () => {
+    const { input, provider, recheck } = fixture(hp);
+    const work = contribution(1),
+      opening = target(hp, hp);
+    const body = "Hi Cal, " + work.text + " " + hp;
+    provider
+      .mockResolvedValueOnce(note(body))
+      .mockResolvedValueOnce(
+        linkedinVerdict([{ ...work, text: "Hi Cal, " + work.text }, opening]),
+      );
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body }],
+    });
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(recheck).toHaveBeenCalledTimes(1);
+  });
   it("accepts a bounded greeting to the selected recipient with an exclamation mark", async () => {
     const { input, provider } = fixture(hiring);
     const spans = [
-      { scope: "neutral", text: "Hi Cal!" },
+      { scope: "neutral", act: "greeting", addressee: "Cal", text: "Hi Cal!" },
       target(hiring, hiring),
       contribution(0),
-      { scope: "neutral", text: "Thanks!" },
+      { scope: "neutral", act: "courtesy", addressee: null, text: "Thanks!" },
     ];
     const body = spans.map((span) => span.text).join(" ");
     provider
@@ -2348,10 +2595,18 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
     async (text) => {
       const { input, provider, recheck } = fixture(hiring);
       const spans = [
-        { scope: "neutral", text },
+        {
+          scope: "neutral",
+          act: "greeting",
+          addressee: text.includes("Alex") ? "Alex" : "Cal",
+          text,
+        },
         target(hiring, hiring),
         contribution(0),
       ];
+      provider
+        .mockResolvedValueOnce(note(spans.map((s) => s.text).join(" ")))
+        .mockResolvedValueOnce(linkedinVerdict(spans));
       provider
         .mockResolvedValueOnce(note(spans.map((s) => s.text).join(" ")))
         .mockResolvedValueOnce(linkedinVerdict(spans));
@@ -2381,14 +2636,59 @@ describe.each(["cold_email", "linkedin_inmail"] as const)(
       run.provider.mockReset();
       return run;
     }
+    it.each(["Cal Smith\nRecruiter", "# Cal Smith\nRecruiter"])(
+      "corroborates the recipient in the extension profile heading %s",
+      async (recipientContext) => {
+        const { input, provider } = email();
+        input.recipientContext = recipientContext;
+        const text =
+          evidence +
+          " I worked with the support team on alerts for failed service requests and shared the results.";
+        input.evidence.facts = [{ ...facts[0], content: text }];
+        const claims = text
+          .match(/[^.]+[.]/gu)!
+          .map((part) => candidateVerdict(part.trim(), text));
+        const spans = [
+          {
+            scope: "neutral",
+            act: "greeting",
+            addressee: "Cal",
+            text: "Morning, Cal!",
+          },
+          ...claims,
+          {
+            scope: "neutral",
+            act: "invitation",
+            addressee: null,
+            text: invitation,
+          },
+        ];
+        const body = spans.map((s) => s.text).join(" ");
+        provider
+          .mockResolvedValueOnce(
+            response("return_reviewed_wording", {
+              items: [{ id: "q1", body }],
+            }),
+          )
+          .mockResolvedValueOnce(batchVerdict(spans));
+        await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+          drafts: [{ body }],
+        });
+        expect(provider).toHaveBeenCalledTimes(2);
+      },
+    );
     it.each([
       ["an unfamiliar invitation", ["I would welcome a quick chat."]],
+      [
+        "a conditional courtesy",
+        [invitation, "Let me know if you need anything else."],
+      ],
       [
         "an unfamiliar courtesy after the invitation",
         [invitation, "Thanks for taking a look!"],
       ],
     ] as const)(
-      "repairs %s and verifies the exact replacement",
+      "accepts %s without rewriting the draft",
       async (_label, closings) => {
         const { input, provider, recheck } = email();
         const contribution = evidence.replace(
@@ -2407,29 +2707,57 @@ describe.each(["cold_email", "linkedin_inmail"] as const)(
             .mockResolvedValueOnce(
               batchVerdict([
                 candidateVerdict(contribution),
-                ...closing.map((text) => ({ scope: "neutral", text })),
+                ...closing.map((text) => ({
+                  scope: "neutral",
+                  act:
+                    text.startsWith("Thanks") || text.startsWith("Let")
+                      ? "courtesy"
+                      : "invitation",
+                  addressee: null,
+                  text,
+                })),
               ]),
             );
         }
         await expect(runReviewedGeneration(input)).resolves.toMatchObject({
-          drafts: [{ body: contribution + " " + invitation }],
+          drafts: [{ body: [contribution, ...closings].join(" ") }],
         });
-        expect(provider).toHaveBeenCalledTimes(4);
+        expect(provider).toHaveBeenCalledTimes(2);
         expect(recheck).toHaveBeenCalledTimes(1);
       },
     );
     it.each(["Hi Stranger,", "Subject: Experienced AI observability lead"])(
-      "rejects unverified framing before judging %s",
+      "rejects an unverified addressee or subject in the body: %s",
       async (prefix) => {
         const { input, provider, recheck } = email();
         const body = [prefix, evidence, invitation].join("\n\n");
         provider.mockResolvedValueOnce(
           response("return_reviewed_wording", { items: [{ id: "q1", body }] }),
         );
+        if (prefix.startsWith("Hi "))
+          provider.mockResolvedValueOnce(
+            batchVerdict([
+              {
+                scope: "neutral",
+                act: "greeting",
+                addressee: "Stranger",
+                text: prefix,
+              },
+              candidateVerdict(evidence),
+              {
+                scope: "neutral",
+                act: "invitation",
+                addressee: null,
+                text: invitation,
+              },
+            ]),
+          );
         await expect(runReviewedGeneration(input)).rejects.toMatchObject({
           code: "CLAIM_COVERAGE",
         });
-        expect(provider).toHaveBeenCalledTimes(1);
+        expect(provider).toHaveBeenCalledTimes(
+          prefix.startsWith("Hi ") ? 2 : 1,
+        );
         expect(recheck).not.toHaveBeenCalled();
       },
     );
@@ -2451,7 +2779,12 @@ describe.each(["cold_email", "linkedin_inmail"] as const)(
               verdict: "supported",
               refs: [{ id: "target:opportunity", excerpt: opening }],
             },
-            { scope: "neutral", text: invitation },
+            {
+              scope: "neutral",
+              act: "invitation",
+              addressee: null,
+              text: invitation,
+            },
           ]),
         );
       await expect(runReviewedGeneration(input)).rejects.toMatchObject({
@@ -2502,7 +2835,12 @@ describe.each(["cold_email", "linkedin_inmail"] as const)(
                 refs: [{ id: "target:opportunity", excerpt: opening }],
               }
             : candidateVerdict(claim, source),
-          { scope: "neutral", text: invitation },
+          {
+            scope: "neutral",
+            act: "invitation",
+            addressee: null,
+            text: invitation,
+          },
         ];
         const body = spans.map((s) => s.text).join(" ");
         provider.mockImplementation(async ({ tool }) =>
@@ -2533,7 +2871,12 @@ describe.each(["cold_email", "linkedin_inmail"] as const)(
         .mockResolvedValueOnce(
           batchVerdict([
             candidateVerdict(claim, evidence),
-            { scope: "neutral", text: invitation },
+            {
+              scope: "neutral",
+              act: "invitation",
+              addressee: null,
+              text: invitation,
+            },
           ]),
         );
       await expect(runReviewedGeneration(input)).resolves.toMatchObject({

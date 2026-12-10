@@ -365,7 +365,12 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                             },
                           ],
                         })),
-                        { scope: "neutral", text: invite },
+                        {
+                          scope: "neutral",
+                          act: "invitation",
+                          addressee: null,
+                          text: invite,
+                        },
                       ],
                     };
                   }
@@ -2627,7 +2632,7 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                   limit === 300 ? ["#ai"] : [],
                 );
                 expect(prompt.limits.maximum).toBe(limit);
-                expect(prompt.neutralPhrases).toContain("Hi Cal,");
+                expect(prompt).not.toHaveProperty("neutralPhrases");
                 expect(prompt).not.toHaveProperty("invitations");
                 return tool("return_reviewed_wording", [{ id: "q1", body }]);
               })
@@ -2659,7 +2664,15 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                     relevance: "relevant",
                     spans: [
                       ...(limit === 200
-                        ? [{ scope: "neutral", text: "Hi Cal," }, target]
+                        ? [
+                            {
+                              scope: "neutral",
+                              act: "greeting",
+                              addressee: "Cal",
+                              text: "Hi Cal,",
+                            },
+                            target,
+                          ]
                         : []),
                       {
                         scope: "candidate",
