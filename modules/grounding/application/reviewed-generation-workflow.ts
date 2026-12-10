@@ -27,7 +27,7 @@ import {
   displayedReviewedBody,
 } from "./verify-reviewed-paraphrase";
 
-export const REVIEWED_WORKFLOW_VERSION = "reviewed-writer-verifier-8";
+export const REVIEWED_WORKFLOW_VERSION = "reviewed-writer-verifier-9";
 export const reviewedWorkflowEnabled = (
   category?: ReviewedChannel["category"],
 ) =>
@@ -136,6 +136,9 @@ function toolInput(
   observe?.("tool_input");
   return block.input;
 }
+
+const KEEP_OPPORTUNITY_RULE =
+  "Keep one separate sentence stating a specific supported detail from the opportunity. Shorten the candidate sentence or remove courtesy wording instead.";
 
 export async function runReviewedGeneration(
   input: ReviewedChannel & {
@@ -560,6 +563,12 @@ export async function runReviewedGeneration(
         minimumReduction: measured.actual - measured.constraint.maximum,
       };
       const item = items[index]!;
+      // A rewrite must not trade the opportunity detail for room; the relevance gate would
+      // then reject the replacement after a paid call.
+      const keepOpportunity =
+        input.category === "linkedin_connection" && hasOpportunity
+          ? [KEEP_OPPORTUNITY_RULE]
+          : [];
       const editing = [
         ...(length
           ? [
