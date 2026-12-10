@@ -2590,6 +2590,102 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       drafts: [{ body }],
     });
   });
+  describe("Chrome-shaped recipient context (ALE-85 recovery)", () => {
+    const chromeProfile =
+      "Background image\n\nCal Carlisle\n\nAI Search Partner\n\nAbout";
+    it.each([
+      ["a corroborated first name", "Cal", true],
+      ["a notification-count hint", "(3)", false],
+      ["no name hint", undefined, false],
+    ])(
+      "releases the note with %s without an extra provider call",
+      async (_name, hint, keepsGreeting) => {
+        const { input, provider, recheck } = fixture(hp);
+        const observeRecipient = vi.fn();
+        input.observeRecipient = observeRecipient;
+        input.recipientContext = chromeProfile;
+        if (hint) input.recipientFirstName = hint;
+        else delete input.recipientFirstName;
+        const work = contribution(1),
+          opening = target(hp, hp);
+        const spans = [
+          ...(keepsGreeting
+            ? [
+                {
+                  scope: "neutral",
+                  act: "greeting",
+                  addressee: "Cal",
+                  text: "Hi Cal,",
+                },
+              ]
+            : []),
+          work,
+          opening,
+        ];
+        const released = spans.map((span) => span.text).join(" ");
+        provider
+          .mockResolvedValueOnce(note("Hi Cal, " + work.text + " " + hp))
+          .mockResolvedValueOnce(linkedinVerdict(spans));
+        const result = await runReviewedGeneration(input);
+        expect(result.drafts[0]?.body).toBe(released);
+        expect(
+          JSON.parse(provider.mock.calls[1]![0].userPrompt).items[0].body,
+        ).toBe(released);
+        expect(provider).toHaveBeenCalledTimes(2);
+        expect(recheck).toHaveBeenCalledTimes(1);
+        expect(observeRecipient).toHaveBeenCalledWith(
+          hint === "Cal" ? "ok" : hint ? "hint_invalid" : "no_hint",
+        );
+      },
+    );
+    it("also removes a name-only greeting that ends at a line break", async () => {
+      const { input, provider } = fixture(hp);
+      input.recipientFirstName = "(3)";
+      input.recipientContext = chromeProfile;
+      const work = contribution(1),
+        opening = target(hp, hp);
+      provider
+        .mockResolvedValueOnce(note("Hi Cal.\n" + work.text + " " + hp))
+        .mockResolvedValueOnce(linkedinVerdict([work, opening]));
+      const result = await runReviewedGeneration(input);
+      expect(result.drafts[0]?.body).toBe(work.text + " " + hp);
+    });
+    it("never releases a greeting that names someone other than the recipient", async () => {
+      const { input, provider } = fixture(hp);
+      input.recipientContext = chromeProfile;
+      const work = contribution(1),
+        opening = target(hp, hp);
+      provider
+        .mockResolvedValueOnce(note("Hi Alex, " + work.text + " " + hp))
+        .mockResolvedValueOnce(linkedinVerdict([work, opening]));
+      const result = await runReviewedGeneration(input);
+      expect(result.drafts[0]?.body).toBe(work.text + " " + hp);
+      expect(result.drafts[0]?.body).not.toMatch(/Alex/u);
+    });
+    it("leaves a generic greeting for the verifier to classify", async () => {
+      const { input, provider } = fixture(hp);
+      input.recipientContext = chromeProfile;
+      const work = contribution(1),
+        opening = target(hp, hp);
+      const spans = [
+        {
+          scope: "neutral",
+          act: "greeting",
+          addressee: null,
+          text: "Hi there,",
+        },
+        work,
+        opening,
+      ];
+      const body = spans.map((span) => span.text).join(" ");
+      provider
+        .mockResolvedValueOnce(note(body))
+        .mockResolvedValueOnce(linkedinVerdict(spans));
+      await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+        drafts: [{ body }],
+      });
+    });
+  });
   it.each(["Hi Alex,", "Hi Cal, we worked together."])(
     "does not exempt unfounded framing: %s",
     async (text) => {
@@ -2730,6 +2826,8 @@ describe.each(["cold_email", "linkedin_inmail"] as const)(
       "rejects an unverified addressee or subject in the body: %s",
       async (prefix) => {
         const { input, provider, recheck } = email();
+        const observeCheck = vi.fn();
+        input.observeCheck = observeCheck;
         const body = [prefix, evidence, invitation].join("\n\n");
         provider.mockResolvedValueOnce(
           response("return_reviewed_wording", { items: [{ id: "q1", body }] }),
@@ -2758,6 +2856,11 @@ describe.each(["cold_email", "linkedin_inmail"] as const)(
         expect(provider).toHaveBeenCalledTimes(
           prefix.startsWith("Hi ") ? 2 : 1,
         );
+        if (prefix.startsWith("Hi "))
+          expect(observeCheck).toHaveBeenCalledWith(
+            "greeting_uncorroborated",
+            "rejected",
+          );
         expect(recheck).not.toHaveBeenCalled();
       },
     );
@@ -2963,24 +3066,6 @@ describe("ALE-85 recovery diagnostics (content-free check codes)", () => {
     addressee: null,
     text: invite,
   };
-
-  it("names an uncorroborated greeting for Chrome-shaped input and reports the hint state", async () => {
-    const { observeCheck, observeRecipient } = await rejectWith(
-      [greeting, candidateVerdict(fact), invitation],
-      ["Hi Cal,", fact, invite].join(" "),
-      {
-        recipientContext:
-          "Background image\n\nCal Carlisle\n\nAI Search Partner",
-        recipientFirstName: "(3)",
-      },
-    );
-    expect(observeCheck).toHaveBeenCalledWith(
-      "greeting_uncorroborated",
-      "rejected",
-    );
-    expect(observeCheck).not.toHaveBeenCalledWith("span_neutral", "rejected");
-    expect(observeRecipient).toHaveBeenCalledWith("hint_invalid");
-  });
 
   it("names a verifier addressee that differs from the corroborated recipient", async () => {
     const { observeCheck, observeRecipient } = await rejectWith(

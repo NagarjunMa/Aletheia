@@ -47,6 +47,16 @@ describe("parseNameFromTitle", () => {
     ).toBe("Jane Smith");
   });
 
+  it("ignores LinkedIn's unread-notification count prefix", () => {
+    expect(
+      parseNameFromTitle("(3) Cal Carlisle - AI Search Partner | LinkedIn"),
+    ).toBe("Cal Carlisle");
+    expect(parseNameFromTitle("(12) Cal Carlisle | LinkedIn")).toBe(
+      "Cal Carlisle",
+    );
+    expect(parseNameFromTitle("(3) | LinkedIn")).toBeNull();
+  });
+
   it("handles title without role section", () => {
     expect(parseNameFromTitle("John Doe | LinkedIn")).toBe("John Doe");
   });

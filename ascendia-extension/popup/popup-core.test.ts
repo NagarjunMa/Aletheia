@@ -1010,6 +1010,16 @@ it("sends only the selected profile’s first name for a LinkedIn invitation", (
   expect(payload("linkedin_connection", "")).not.toHaveProperty(
     "recipientFirstName",
   );
+  // LinkedIn prefixes document.title with an unread-notification count.
+  expect(
+    payload("linkedin_connection", "(3) Cal Carlisle").recipientFirstName,
+  ).toBe("Cal");
+  expect(
+    payload("linkedin_connection", "(12)Cal Carlisle").recipientFirstName,
+  ).toBe("Cal");
+  expect(payload("linkedin_connection", "(3)")).not.toHaveProperty(
+    "recipientFirstName",
+  );
   expect(payload("cold_email", "Cal Carlisle")).not.toHaveProperty(
     "recipientFirstName",
   );
