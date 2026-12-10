@@ -725,6 +725,48 @@ function citedAssertions(source: string, excerpt: string): string[] {
   });
 }
 
+// Match only transcription noise: Unicode compatibility forms, curly quotes and whitespace runs.
+// Digits, letters, case and dashes are compared exactly.
+function foldForExcerpt(value: string) {
+  let text = "";
+  const starts: number[] = [];
+  const ends: number[] = [];
+  let index = 0;
+  for (const character of value) {
+    const end = index + character.length;
+    let folded = character
+      .normalize("NFKC")
+      .replace(/[\u2018\u2019\u201B\u2032]/gu, "'")
+      .replace(/[\u201C\u201D\u201F\u2033]/gu, '"');
+    if (/^\s+$/u.test(folded)) folded = " ";
+    for (const unit of folded) {
+      for (let part = 0; part < unit.length; part++) {
+        if (unit === " " && text.endsWith(" ")) {
+          ends[ends.length - 1] = end;
+          continue;
+        }
+        text += unit[part];
+        starts.push(index);
+        ends.push(end);
+      }
+    }
+    index = end;
+  }
+  return { text, starts, ends };
+}
+
+/** The exact source passage a transcribed excerpt refers to, or undefined if it is not there. */
+function locateExcerpt(source: string, excerpt: string): string | undefined {
+  if (source.includes(excerpt)) return excerpt;
+  const wanted = foldForExcerpt(excerpt).text.trim();
+  if (!wanted) return undefined;
+  const folded = foldForExcerpt(source);
+  const at = folded.text.indexOf(wanted);
+  return at < 0
+    ? undefined
+    : source.slice(folded.starts[at], folded.ends[at + wanted.length - 1]);
+}
+
 const simpleNegation = /\b(did|do|does|is|are|was|were|have|has|had) not\b/giu;
 
 function conflictsWithEvidence(
@@ -1014,7 +1056,8 @@ export type AttributionRule =
   | "inherited_actor_scope_conflict"
   | "candidate_actor_in_target"
   | "mixed_candidate_target_refs"
-  | "mixed_project_refs";
+  | "mixed_project_refs"
+  | "excerpt_unlocated";
 class AmbiguousAttribution extends AtomicClaimValidationError {
   readonly rules: AttributionRule[];
   constructor(rules: AttributionRule[]) {
@@ -1220,18 +1263,32 @@ function readParaphraseVerdict(
     const completeCandidates: string[] = [];
     const citedJobAssertions = new Set<string>();
     const citedRecipientAssertions = new Set<string>();
-    const sourceTexts = span.refs.flatMap(({ id, excerpt }) => {
-      referenceChars += id.length + excerpt.length;
+    const resolvedRefs: typeof span.refs = [];
+    // A quotation that is not in its source is a mapping defect, not proof. Never release
+    // it; one corrected mapping of the same draft may be requested if nothing else failed.
+    let spanUnlocated = false;
+    const unlocated = () => {
+      // The single-draft path has no correction step, so it stays terminal.
+      if (!integratedWorkflow) rejectSource("excerpt_mismatch");
+      spanUnlocated = true;
+      observeBatchCheck?.("excerpt_mismatch", "rejected");
+      attributionRules.add("excerpt_unlocated");
+      return [];
+    };
+    const sourceTexts = span.refs.flatMap(({ id, excerpt: reported }) => {
+      referenceChars += id.length + reported.length;
       if (referenceChars > MAX_LEDGER_CHARS)
         throw new AtomicClaimValidationError("CLAIM_SCHEMA");
       if (id === OPPORTUNITY_ID || id === RECIPIENT_ID) {
-        const assertions = citedAssertions(
+        const source =
           id === OPPORTUNITY_ID
             ? targetSources.opportunity
-            : targetSources.recipient,
-          excerpt,
-        );
-        if (!assertions.length) rejectSource("excerpt_mismatch");
+            : targetSources.recipient;
+        const excerpt = locateExcerpt(source, reported);
+        resolvedRefs.push({ id, excerpt: excerpt ?? reported });
+        if (excerpt === undefined) return unlocated();
+        const assertions = citedAssertions(source, excerpt);
+        if (!assertions.length) return unlocated();
         if (id === OPPORTUNITY_ID)
           assertions.forEach((assertion) => citedJobAssertions.add(assertion));
         else
@@ -1242,7 +1299,9 @@ function readParaphraseVerdict(
       }
       const fact = facts.get(id);
       if (!fact) rejectSource("unknown_source");
-      if (!fact.content.includes(excerpt)) rejectSource("excerpt_mismatch");
+      const excerpt = locateExcerpt(fact.content, reported);
+      resolvedRefs.push({ id, excerpt: excerpt ?? reported });
+      if (excerpt === undefined) return unlocated();
       used.add(id);
       roots.add(fact.rootId);
       if (attributedRoots.size && !attributedRoots.has(fact.rootId)) return [];
@@ -1359,35 +1418,38 @@ function readParaphraseVerdict(
           ? Boolean(targetSources.opportunity)
           : draft.substantiveOpportunity.length > 0,
       );
+    // Checks against sources that could not be quoted would invent adverse findings; this
+    // span still cannot release because the mapping must be corrected and fully rechecked.
     const verdict =
-      wrongOpening ||
-      unsupportedCommitment ||
-      unsupportedAttribution ||
-      wrongProject ||
-      (integratedWorkflow &&
-        span.scope === "candidate" &&
-        borrowsTargetWork(clause, sourceTexts, targetTerms)) ||
-      assertions.some(
-        (assertion) =>
-          conflictsWithEvidence(
-            assertion,
-            sourceTexts,
-            inheritedLimitedContext,
-          ) ||
-          candidateContextConflict(
-            assertion,
-            sourceTexts,
-            completeCandidates,
-          ) ||
-          completeCandidates.some((source) =>
-            qualifierConflicts.some(
-              ([output, evidence]) =>
-                output.test(assertion) &&
-                evidence.test(source) &&
-                !evidence.test(assertion),
+      !spanUnlocated &&
+      (wrongOpening ||
+        unsupportedCommitment ||
+        unsupportedAttribution ||
+        wrongProject ||
+        (integratedWorkflow &&
+          span.scope === "candidate" &&
+          borrowsTargetWork(clause, sourceTexts, targetTerms)) ||
+        assertions.some(
+          (assertion) =>
+            conflictsWithEvidence(
+              assertion,
+              sourceTexts,
+              inheritedLimitedContext,
+            ) ||
+            candidateContextConflict(
+              assertion,
+              sourceTexts,
+              completeCandidates,
+            ) ||
+            completeCandidates.some((source) =>
+              qualifierConflicts.some(
+                ([output, evidence]) =>
+                  output.test(assertion) &&
+                  evidence.test(source) &&
+                  !evidence.test(assertion),
+              ),
             ),
-          ),
-      )
+        ))
         ? ("contradicted" as const)
         : span.verdict;
     claims.push({
@@ -1395,7 +1457,7 @@ function readParaphraseVerdict(
       end,
       text: span.text,
       scope: span.scope,
-      refs: span.refs,
+      refs: resolvedRefs,
       verdict,
     });
     previousClaim = {
@@ -1761,7 +1823,7 @@ export async function verifyReviewedParaphraseBatch(
         ...(input.mappingRetry
           ? {
               proofCorrection:
-                "The previous proof mixed sources or crossed assertion boundaries. Keep the exact draft. Reassess each distinct claim with only its own source, or mark it unsupported.",
+                "The previous proof mixed sources, crossed assertion boundaries or quoted a source inexactly. Keep the exact draft. Reassess each distinct claim with only its own source, copying each excerpt exactly from that source, or mark it unsupported.",
             }
           : {}),
 
