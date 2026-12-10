@@ -11,6 +11,8 @@ import { prepareGroundedText } from "./finalize-grounded-output";
 import {
   ReviewedDraftGap,
   reviewedLinkedinFraming,
+  reviewedLinkedinRecipientState,
+  type RecipientCorroboration,
   reviewedLinkedinOpportunity,
   reviewedDraftsEnabled,
   type ReviewedEvidence,
@@ -148,6 +150,7 @@ export async function runReviewedGeneration(
     requestSignal?: AbortSignal;
     logger: SafeLogger;
     observeCheck?: ObserveReviewedCheck;
+    observeRecipient?: (_state: RecipientCorroboration) => void;
     assertFraming?: (_body: string) => void;
     admit: (
       _step: number,
@@ -309,6 +312,12 @@ export async function runReviewedGeneration(
       if (/—|\s--\s/u.test(body))
         throw new AtomicClaimValidationError("CLAIM_COVERAGE");
       if (input.category === "linkedin_connection") {
+        input.observeRecipient?.(
+          reviewedLinkedinRecipientState(
+            input.recipientFirstName,
+            input.recipientContext,
+          ),
+        );
         const { maximum } = resolveOutputConstraint(input);
         if (body.length > maximum) {
           // Save the single rewrite for factual issues if optional framing alone fits.

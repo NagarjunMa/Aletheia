@@ -376,6 +376,21 @@ export function reviewedLinkedinOpportunity(post: string): string[] {
   );
 }
 
+export type RecipientCorroboration =
+  "ok" | "no_hint" | "hint_invalid" | "heading_mismatch";
+
+/** Content-free reason the extension's name hint was or was not corroborated. */
+export function reviewedLinkedinRecipientState(
+  firstName?: string,
+  recipientContext = "",
+): RecipientCorroboration {
+  if (!firstName) return "no_hint";
+  if (!/^[\p{L}][\p{L}\p{M}'’-]{0,39}$/u.test(firstName)) return "hint_invalid";
+  return reviewedLinkedinRecipient(firstName, recipientContext)
+    ? "ok"
+    : "heading_mismatch";
+}
+
 export function reviewedLinkedinRecipient(
   firstName?: string,
   recipientContext = "",

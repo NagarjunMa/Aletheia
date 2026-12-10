@@ -3,6 +3,7 @@ import {
   collectReviewedEvidence,
   ReviewedContextTooLargeError,
   reviewedDraftPrompt,
+  reviewedLinkedinRecipientState,
   validateReviewedDraft,
 } from "./reviewed-draft";
 import {
@@ -1001,5 +1002,16 @@ describe("ALE-80 final grounding corrections", () => {
         constraint,
       }),
     ).toThrow();
+  });
+});
+
+describe("recipient corroboration classification (ALE-85 recovery)", () => {
+  it.each([
+    [undefined, "# Cal Carlisle", "no_hint"],
+    ["(3)", "# Cal Carlisle", "hint_invalid"],
+    ["Cal", "Background image\n\nCal Carlisle", "heading_mismatch"],
+    ["Cal", "# Cal Carlisle", "ok"],
+  ])("classifies %s against %j as %s", (name, context, expected) => {
+    expect(reviewedLinkedinRecipientState(name, context)).toBe(expected);
   });
 });

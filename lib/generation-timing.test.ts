@@ -22,6 +22,30 @@ describe("generation timing", () => {
     expect(JSON.stringify(summary)).not.toContain("FORGED_VALUE_CANARY");
   });
 
+  it("projects only the allow-listed recipient corroboration state", () => {
+    const timing = createGenerationTiming(() => 0);
+    timing.config({ recipientCorroboration: "hint_invalid" });
+    expect(timing.finish(502).config).toMatchObject({
+      recipientCorroboration: "hint_invalid",
+    });
+    const forged = createGenerationTiming(() => 0);
+    forged.config({ recipientCorroboration: "Cal Carlisle" });
+    expect(forged.finish(502).config).not.toHaveProperty(
+      "recipientCorroboration",
+    );
+    const checks = createGenerationTiming(() => 0);
+    checks.enter("postProcessing");
+    checks.reviewedCheck("item_ids");
+    checks.reviewedCheck("content_proof");
+    checks.reviewedCheck("greeting_uncorroborated", "rejected");
+    expect(checks.finish(502)).toMatchObject({
+      reviewedChecks: {
+        lastPassed: "item_ids",
+        failed: "greeting_uncorroborated",
+      },
+    });
+  });
+
   it("preserves a safe failure cause through refund and ignores arbitrary or late codes", () => {
     const timing = createGenerationTiming(() => 0);
     timing.enter("model");
