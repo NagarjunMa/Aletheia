@@ -85,8 +85,13 @@
       // Extract name from page title — far more stable than CSS selectors.
       // LinkedIn title format: "John Smith - Software Engineer | LinkedIn"
       const rawTitle = document.title || "";
+      // LinkedIn prefixes the title with an unread count such as "(3) ".
       const name =
-        rawTitle.split(" - ")[0].replace(" | LinkedIn", "").trim() || null;
+        rawTitle
+          .split(" - ")[0]
+          .replace(" | LinkedIn", "")
+          .trim()
+          .replace(/^\(\d+\)\s*/, "") || null;
 
       if (!name) {
         reportDiagnostic("profile_reader.extraction_failed", {

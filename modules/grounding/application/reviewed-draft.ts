@@ -391,20 +391,63 @@ export function reviewedLinkedinRecipientState(
     : "heading_mismatch";
 }
 
+const VALID_FIRST_NAME = /^[\p{L}][\p{L}\p{M}'’-]{0,39}$/u;
+const NAME_TOKEN = /^\p{Lu}[\p{L}\p{M}'’-]*$/u;
+// Chrome sends raw innerText, so the name is a nearby line rather than line one.
+const PROFILE_NAME_LINES = 5;
+
+/** A name-shaped line (one to four capitalized words) is a plausible profile name. */
+function nameShaped(line: string) {
+  const tokens = line.split(/\s+/u);
+  return tokens.length <= 4 && tokens.every((token) => NAME_TOKEN.test(token));
+}
+
 export function reviewedLinkedinRecipient(
   firstName?: string,
   recipientContext = "",
 ) {
-  const profileHeading = recipientContext
-    .trimStart()
-    .split(/\r?\n/u, 1)[0]
-    ?.trim()
-    .replace(/^#{1,6}\s+/u, "");
-  return firstName &&
-    /^[\p{L}][\p{L}\p{M}'’-]{0,39}$/u.test(firstName) &&
-    profileHeading?.split(/\s+/u, 1)[0] === firstName
-    ? { firstName, fullName: profileHeading }
-    : undefined;
+  if (!firstName || !VALID_FIRST_NAME.test(firstName)) return undefined;
+  const lines = recipientContext
+    .split(/\r?\n/u)
+    .map((line) => line.trim().replace(/^#{1,6}\s+/u, ""))
+    .filter(Boolean);
+  const heading = lines[0];
+  // The first line keeps the original rule; later lines must look like a name.
+  const fullName =
+    heading?.split(/\s+/u, 1)[0] === firstName
+      ? heading
+      : lines
+          .slice(1, PROFILE_NAME_LINES)
+          .find(
+            (line) =>
+              nameShaped(line) && line.split(/\s+/u, 1)[0] === firstName,
+          );
+  return fullName ? { firstName, fullName } : undefined;
+}
+
+const GENERIC_ADDRESSEE =
+  /^(?:all|everyone|team|folks|friends|colleagues|there)$/iu;
+const GREETING_WITH_NAME =
+  /^(?:Hi|Hello|Hey|Dear) (\p{Lu}[\p{L}\p{M}'’-]*)(?:[!,:.]|(?=\r?\n))\s*/u;
+
+/**
+ * Removes a leading greeting that names someone the selected profile does not
+ * corroborate. The greeting is optional, so this costs no provider call and
+ * never changes a factual claim.
+ */
+export function withoutUncorroboratedGreeting(
+  body: string,
+  firstName?: string,
+  recipientContext = "",
+) {
+  const match = GREETING_WITH_NAME.exec(body);
+  const name = match?.[1];
+  if (!match || !name || GENERIC_ADDRESSEE.test(name)) return body;
+  if (
+    reviewedLinkedinRecipient(firstName, recipientContext)?.firstName === name
+  )
+    return body;
+  return body.slice(match[0].length);
 }
 
 /** Use the selected profile to corroborate the extension's name hint. */

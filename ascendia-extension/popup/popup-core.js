@@ -184,7 +184,11 @@ export function buildGeneratePayload(
   const isFollowUp = emailMode === "follow_up";
   const firstName =
     category === "linkedin_connection" && typeof profile.name === "string"
-      ? profile.name.trim().split(/\s+/u)[0]
+      ? // Profiles cached before the reader dropped the unread count keep it.
+        profile.name
+          .trim()
+          .replace(/^\(\d+\)\s*/u, "")
+          .split(/\s+/u)[0]
       : "";
   return {
     ...(firstName && firstName.length <= 40

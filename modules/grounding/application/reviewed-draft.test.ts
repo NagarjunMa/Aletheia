@@ -3,7 +3,9 @@ import {
   collectReviewedEvidence,
   ReviewedContextTooLargeError,
   reviewedDraftPrompt,
+  reviewedLinkedinRecipient,
   reviewedLinkedinRecipientState,
+  withoutUncorroboratedGreeting,
   validateReviewedDraft,
 } from "./reviewed-draft";
 import {
@@ -1009,9 +1011,60 @@ describe("recipient corroboration classification (ALE-85 recovery)", () => {
   it.each([
     [undefined, "# Cal Carlisle", "no_hint"],
     ["(3)", "# Cal Carlisle", "hint_invalid"],
-    ["Cal", "Background image\n\nCal Carlisle", "heading_mismatch"],
+    ["Cal", "Background image\n\nSomeone Else", "heading_mismatch"],
+    ["Cal", "Background image\n\nCal Carlisle\n\nAI Search Partner", "ok"],
     ["Cal", "# Cal Carlisle", "ok"],
   ])("classifies %s against %j as %s", (name, context, expected) => {
     expect(reviewedLinkedinRecipientState(name, context)).toBe(expected);
+  });
+});
+
+describe("reviewedLinkedinRecipient (ALE-85 recovery)", () => {
+  const raw = "Background image\n\nCal Carlisle\n\nAI Search Partner\n\nAbout";
+  it("corroborates a valid first name from a name-shaped line near the top", () => {
+    expect(reviewedLinkedinRecipient("Cal", raw)).toEqual({
+      firstName: "Cal",
+      fullName: "Cal Carlisle",
+    });
+  });
+  it.each([
+    ["a name only in a descriptive sentence", "Cal helped build a thing"],
+    ["a name beyond the first five lines", "a\nb\nc\nd\ne\nCal Carlisle"],
+    ["a different first name", "Background image\n\nAlex Carlisle"],
+  ])("does not corroborate %s", (_label, context) => {
+    expect(
+      reviewedLinkedinRecipient("Cal", `Header\n${context}`),
+    ).toBeUndefined();
+  });
+  it("keeps accepting the first-line heading exactly as before", () => {
+    expect(
+      reviewedLinkedinRecipient("Cal", "## Cal Carlisle (He/Him)"),
+    ).toEqual({
+      firstName: "Cal",
+      fullName: "Cal Carlisle (He/Him)",
+    });
+  });
+});
+
+describe("withoutUncorroboratedGreeting (ALE-85 recovery)", () => {
+  const profile = "Background image\n\nCal Carlisle";
+  it.each([
+    ["Hi Cal, I built it.", "Cal", "I built it."],
+    ["Hi Cal, I built it.", "(3)", "I built it."],
+    ["Hello Alex! I built it.", "Cal", "I built it."],
+  ])("%s with hint %s", (body, hint, expected) => {
+    // Cal is corroborated only when the hint is valid.
+    const keeps = hint === "Cal" && body.includes("Cal");
+    expect(withoutUncorroboratedGreeting(body, hint, profile)).toBe(
+      keeps ? body : expected,
+    );
+  });
+  it.each([
+    "Hi there, I built it.",
+    "Hi team, I built it.",
+    "Hi Cal I built it.",
+    "I built it. Hi Alex, thanks.",
+  ])("leaves %s unchanged", (body) => {
+    expect(withoutUncorroboratedGreeting(body, "Cal", profile)).toBe(body);
   });
 });

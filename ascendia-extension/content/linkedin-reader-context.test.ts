@@ -20,6 +20,10 @@ describe("linkedin-reader extension context guard", () => {
     expect(readerSource).toContain("context invalidated");
   });
 
+  it("strips the notification-count prefix before deriving the profile name", () => {
+    expect(readerSource).toContain('replace(/^\\(\\d+\\)\\s*/, "")');
+  });
+
   it("cleans up the SPA watcher interval when the context is invalid", () => {
     expect(readerSource).toContain("let navigationInterval = null");
     expect(readerSource).toContain("clearInterval(navigationInterval)");

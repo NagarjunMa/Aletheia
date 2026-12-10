@@ -12,6 +12,7 @@ import {
   ReviewedDraftGap,
   reviewedLinkedinFraming,
   reviewedLinkedinRecipientState,
+  withoutUncorroboratedGreeting,
   type RecipientCorroboration,
   reviewedLinkedinOpportunity,
   reviewedDraftsEnabled,
@@ -317,6 +318,12 @@ export async function runReviewedGeneration(
             input.recipientFirstName,
             input.recipientContext,
           ),
+        );
+        // An uncorroborated name is a server-fixable framing defect, not a draft defect.
+        body = withoutUncorroboratedGreeting(
+          body,
+          input.recipientFirstName,
+          input.recipientContext,
         );
         const { maximum } = resolveOutputConstraint(input);
         if (body.length > maximum) {
