@@ -1017,6 +1017,9 @@ it("sends only the selected profile’s first name for a LinkedIn invitation", (
   expect(
     payload("linkedin_connection", "(12)Cal Carlisle").recipientFirstName,
   ).toBe("Cal");
+  expect(
+    payload("linkedin_connection", "(9+) Cal Carlisle").recipientFirstName,
+  ).toBe("Cal");
   expect(payload("linkedin_connection", "(3)")).not.toHaveProperty(
     "recipientFirstName",
   );

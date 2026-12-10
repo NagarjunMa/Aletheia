@@ -21,7 +21,7 @@ describe("linkedin-reader extension context guard", () => {
   });
 
   it("strips the notification-count prefix before deriving the profile name", () => {
-    expect(readerSource).toContain('replace(/^\\(\\d+\\)\\s*/, "")');
+    expect(readerSource).toContain('replace(/^\\(\\d+\\+?\\)\\s*/, "")');
   });
 
   it("cleans up the SPA watcher interval when the context is invalid", () => {

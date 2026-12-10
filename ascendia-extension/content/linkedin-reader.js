@@ -91,7 +91,7 @@
           .split(" - ")[0]
           .replace(" | LinkedIn", "")
           .trim()
-          .replace(/^\(\d+\)\s*/, "") || null;
+          .replace(/^\(\d+\+?\)\s*/, "") || null;
 
       if (!name) {
         reportDiagnostic("profile_reader.extraction_failed", {

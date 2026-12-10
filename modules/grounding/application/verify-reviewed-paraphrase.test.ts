@@ -131,22 +131,6 @@ describe("reviewed paraphrase verifier", () => {
     expect(JSON.stringify(request)).not.toContain("PRIVATE_");
   });
 
-  it("names unrecognized neutral text instead of a bare content_proof", async () => {
-    const observeCheck = vi.fn();
-    const contribution = "I contributed to the Harbor Audit prototype.";
-    const aside = "Cheers to your whole crew.";
-    const body = `${contribution} ${aside} ${invitation.text}`;
-    const mock = harness([
-      claim(contribution),
-      { scope: "neutral", text: aside },
-      invitation,
-    ]);
-    await expect(
-      verifyReviewedParaphrase({ ...linkedIn(body), observeCheck }, mock),
-    ).rejects.toMatchObject({ code: "CLAIM_COVERAGE" });
-    expect(observeCheck).toHaveBeenCalledWith("neutral_text", "rejected");
-  });
-
   it("requires both assertions in one sentence and refuses an omitted extra sentence", async () => {
     const part1 = "I contributed to the Harbor Audit prototype,";
     const part2 = "and I won a national award.";

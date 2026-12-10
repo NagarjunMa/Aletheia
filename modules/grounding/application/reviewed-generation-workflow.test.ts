@@ -3195,6 +3195,20 @@ describe("ALE-85 recovery: excerpt transcription tolerance", () => {
     expect(recheck).toHaveBeenCalledTimes(1);
   });
 
+  it("accepts a precomposed accent for a decomposed source accent", async () => {
+    const source =
+      "I built the Cafe\u0301 ordering audit log for the Harbor Audit prototype.";
+    // The writer body is NFKC-normalized, so spans and excerpts arrive precomposed.
+    const typed = source.normalize("NFC");
+    expect(typed).not.toBe(source);
+    const { input, provider } = run(source, typed);
+    provider.mockResolvedValueOnce(withInvite(candidateVerdict(typed, typed)));
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body: typed + " " + invite }],
+    });
+    expect(provider).toHaveBeenCalledTimes(2);
+  });
+
   it("accepts a source line break collapsed to a space", async () => {
     const body = wrapped.replace("\n", " ");
     const { input, provider } = run(wrapped, body);

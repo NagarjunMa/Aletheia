@@ -52,7 +52,6 @@ type VerificationInput = {
   opportunity: string;
   recipientContext?: string;
   selectedEvidenceIds?: readonly string[];
-  observeCheck?: ObserveReviewedCheck;
 } & (
   | { category: "linkedin_connection"; connectionNoteLimit?: 200 | 300 }
   | { category: "yc_application"; question: string }
@@ -727,30 +726,30 @@ function citedAssertions(source: string, excerpt: string): string[] {
 
 // Match only transcription noise: Unicode compatibility forms, curly quotes and whitespace runs.
 // Digits, letters, case and dashes are compared exactly.
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 function foldForExcerpt(value: string) {
   let text = "";
   const starts: number[] = [];
   const ends: number[] = [];
-  let index = 0;
-  for (const character of value) {
-    const end = index + character.length;
-    let folded = character
+  // Fold whole grapheme clusters so a base letter and its combining accent normalize together.
+  for (const { segment, index } of graphemes.segment(value)) {
+    const end = index + segment.length;
+    let folded = segment
       .normalize("NFKC")
       .replace(/[\u2018\u2019\u201B\u2032]/gu, "'")
       .replace(/[\u201C\u201D\u201F\u2033]/gu, '"');
     if (/^\s+$/u.test(folded)) folded = " ";
     for (const unit of folded) {
+      if (unit === " " && text.endsWith(" ")) {
+        ends[ends.length - 1] = end;
+        continue;
+      }
       for (let part = 0; part < unit.length; part++) {
-        if (unit === " " && text.endsWith(" ")) {
-          ends[ends.length - 1] = end;
-          continue;
-        }
         text += unit[part];
         starts.push(index);
         ends.push(end);
       }
     }
-    index = end;
   }
   return { text, starts, ends };
 }
@@ -1137,6 +1136,7 @@ function readParaphraseVerdict(
       }
     | undefined;
   const attributionRules = new Set<AttributionRule>();
+  const unlocatedClaims = new Set<object>();
   let referenceChars = 0;
   for (const reported of result.data.spans) {
     let span = reported;
@@ -1196,7 +1196,7 @@ function readParaphraseVerdict(
           needsFramingRepair = true;
         if (social.act !== "courtesy") lastSocialAct = social.act;
       } else if (!NEUTRAL_FRAMING.some((phrase) => phrase === span.text))
-        rejectCoverage("neutral_text");
+        rejectCoverage("span_neutral");
       previousNeutral = true;
       continue;
     }
@@ -1452,14 +1452,16 @@ function readParaphraseVerdict(
         ))
         ? ("contradicted" as const)
         : span.verdict;
-    claims.push({
+    const claim = {
       start,
       end,
       text: span.text,
       scope: span.scope,
       refs: resolvedRefs,
       verdict,
-    });
+    };
+    claims.push(claim);
+    if (spanUnlocated) unlocatedClaims.add(claim);
     previousClaim = {
       start,
       end,
@@ -1486,6 +1488,9 @@ function readParaphraseVerdict(
       throw new AtomicClaimValidationError("CLAIM_SUPPORT");
     throw new AmbiguousAttribution([...attributionRules]);
   }
+  // An excerpt that was never located must not reach release even if the check above changes.
+  if (claims.some((claim) => unlocatedClaims.has(claim)))
+    throw new AtomicClaimValidationError("CLAIM_SOURCE");
   const usedFacts = evidence.facts.filter(({ id }) => used.has(id));
   if (integratedWorkflow && draft.isEmail && lastSocialAct !== "invitation")
     needsFramingRepair = true;
@@ -1572,14 +1577,7 @@ export async function verifyReviewedParaphrase(
     needsFramingRepair: _framing,
     missingOpportunity: _opportunity,
     ...result
-  } = readParaphraseVerdict(
-    draft,
-    evidence,
-    candidate.identity.fullName,
-    raw,
-    false,
-    input.observeCheck,
-  );
+  } = readParaphraseVerdict(draft, evidence, candidate.identity.fullName, raw);
   await recheckReviewedEvidence(load)(usedFacts, [draft.body]);
   return result;
 }
