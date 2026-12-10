@@ -9,13 +9,13 @@ export function isLinkedInProfilePage(location) {
 
 export function parseNameFromTitle(title) {
   if (!title) return null;
-  // LinkedIn prefixes the title with an unread count such as "(3) ".
+  // LinkedIn prefixes the title with an unread count such as "(3) " or "(9+) ".
   return (
     title
       .split(" - ")[0]
       .replace(" | LinkedIn", "")
       .trim()
-      .replace(/^\(\d+\)\s*/, "") || null
+      .replace(/^\(\d+\+?\)\s*/, "") || null
   );
 }
 

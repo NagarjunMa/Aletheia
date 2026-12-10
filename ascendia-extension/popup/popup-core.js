@@ -187,7 +187,7 @@ export function buildGeneratePayload(
       ? // Profiles cached before the reader dropped the unread count keep it.
         profile.name
           .trim()
-          .replace(/^\(\d+\)\s*/u, "")
+          .replace(/^\(\d+\+?\)\s*/u, "")
           .split(/\s+/u)[0]
       : "";
   return {

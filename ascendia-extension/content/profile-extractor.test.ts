@@ -54,6 +54,9 @@ describe("parseNameFromTitle", () => {
     expect(parseNameFromTitle("(12) Cal Carlisle | LinkedIn")).toBe(
       "Cal Carlisle",
     );
+    expect(parseNameFromTitle("(99+) Cal Carlisle | LinkedIn")).toBe(
+      "Cal Carlisle",
+    );
     expect(parseNameFromTitle("(3) | LinkedIn")).toBeNull();
   });
 

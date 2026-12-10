@@ -93,7 +93,6 @@ const REVIEWED_CHECKS = [
   "span_neutral",
   "greeting_uncorroborated",
   "addressee_mismatch",
-  "neutral_text",
   "excerpt_mismatch",
   "unknown_source",
   "scope_ref_conflict",

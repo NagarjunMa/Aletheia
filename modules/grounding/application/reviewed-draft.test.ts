@@ -1049,22 +1049,43 @@ describe("reviewedLinkedinRecipient (ALE-85 recovery)", () => {
 describe("withoutUncorroboratedGreeting (ALE-85 recovery)", () => {
   const profile = "Background image\n\nCal Carlisle";
   it.each([
-    ["Hi Cal, I built it.", "Cal", "I built it."],
     ["Hi Cal, I built it.", "(3)", "I built it."],
+    ["Hi Cal, I built it.", undefined, "I built it."],
     ["Hello Alex! I built it.", "Cal", "I built it."],
-  ])("%s with hint %s", (body, hint, expected) => {
-    // Cal is corroborated only when the hint is valid.
-    const keeps = hint === "Cal" && body.includes("Cal");
-    expect(withoutUncorroboratedGreeting(body, hint, profile)).toBe(
-      keeps ? body : expected,
-    );
+    ["Hi Cal.\nI built it.", "(3)", "I built it."],
+    ["Hey Alex:\n\nI built it.", "Cal", "I built it."],
+  ])("removes the greeting in %j (hint %s)", (body, hint, expected) => {
+    expect(withoutUncorroboratedGreeting(body, hint, profile)).toBe(expected);
   });
   it.each([
-    "Hi there, I built it.",
-    "Hi team, I built it.",
-    "Hi Cal I built it.",
-    "I built it. Hi Alex, thanks.",
-  ])("leaves %s unchanged", (body) => {
-    expect(withoutUncorroboratedGreeting(body, "Cal", profile)).toBe(body);
+    ["Hi Cal, I built it.", "Cal"],
+    ["Hi there, I built it.", "Cal"],
+    ["Hi team, I built it.", "Cal"],
+    ["Hi Cal I built it.", "Cal"],
+    ["I built it. Hi Alex, thanks.", "Cal"],
+    ["Hi Dr. Patel, I built it.", "Cal"],
+    ["Hello Mr. Chen, I built it.", "Cal"],
+    ["Hi Prof. Ng, I built it.", "(3)"],
+  ])("leaves %j unchanged (hint %s)", (body, hint) => {
+    expect(withoutUncorroboratedGreeting(body, hint, profile)).toBe(body);
+  });
+});
+
+describe("profile names with initials and particles (ALE-85 recovery)", () => {
+  it.each([
+    ["Jean", "Header\nJean van Dyke\nEngineer", "Jean van Dyke"],
+    ["Ana", "Header\nAna de la Cruz\nEngineer", "Ana de la Cruz"],
+    ["John", "Header\nJohn A. Smith\nEngineer", "John A. Smith"],
+  ])("corroborates %s on a later line", (first, context, full) => {
+    expect(reviewedLinkedinRecipient(first, context)).toEqual({
+      firstName: first,
+      fullName: full,
+    });
+  });
+  it.each([
+    "Header\nCal reviews code for the platform team",
+    "Header\nCal Carlisle (mutual connection)",
+  ])("still rejects a descriptive line: %s", (context) => {
+    expect(reviewedLinkedinRecipient("Cal", context)).toBeUndefined();
   });
 });

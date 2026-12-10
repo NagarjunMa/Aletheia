@@ -376,6 +376,8 @@ export function reviewedLinkedinOpportunity(post: string): string[] {
   );
 }
 
+const VALID_FIRST_NAME = /^[\p{L}][\p{L}\p{M}'’-]{0,39}$/u;
+
 export type RecipientCorroboration =
   "ok" | "no_hint" | "hint_invalid" | "heading_mismatch";
 
@@ -385,21 +387,26 @@ export function reviewedLinkedinRecipientState(
   recipientContext = "",
 ): RecipientCorroboration {
   if (!firstName) return "no_hint";
-  if (!/^[\p{L}][\p{L}\p{M}'’-]{0,39}$/u.test(firstName)) return "hint_invalid";
+  if (!VALID_FIRST_NAME.test(firstName)) return "hint_invalid";
   return reviewedLinkedinRecipient(firstName, recipientContext)
     ? "ok"
     : "heading_mismatch";
 }
 
-const VALID_FIRST_NAME = /^[\p{L}][\p{L}\p{M}'’-]{0,39}$/u;
-const NAME_TOKEN = /^\p{Lu}[\p{L}\p{M}'’-]*$/u;
+const NAME_TOKEN = /^\p{Lu}[\p{L}\p{M}'’-]*\.?$/u;
+const NAME_PARTICLE =
+  /^(?:de|del|della|di|da|la|le|van|von|der|den|bin|al|el|dos|das|do|du)$/u;
 // Chrome sends raw innerText, so the name is a nearby line rather than line one.
 const PROFILE_NAME_LINES = 5;
 
-/** A name-shaped line (one to four capitalized words) is a plausible profile name. */
+/** A name-shaped line: capitalized words or initials, with lowercase particles between them. */
 function nameShaped(line: string) {
   const tokens = line.split(/\s+/u);
-  return tokens.length <= 4 && tokens.every((token) => NAME_TOKEN.test(token));
+  return (
+    tokens.length <= 5 &&
+    NAME_TOKEN.test(tokens[0]!) &&
+    tokens.every((token) => NAME_TOKEN.test(token) || NAME_PARTICLE.test(token))
+  );
 }
 
 export function reviewedLinkedinRecipient(
@@ -428,7 +435,7 @@ export function reviewedLinkedinRecipient(
 const GENERIC_ADDRESSEE =
   /^(?:all|everyone|team|folks|friends|colleagues|there)$/iu;
 const GREETING_WITH_NAME =
-  /^(?:Hi|Hello|Hey|Dear) (\p{Lu}[\p{L}\p{M}'’-]*)(?:[!,:.]|(?=\r?\n))\s*/u;
+  /^(?:Hi|Hello|Hey|Dear) (\p{Lu}[\p{L}\p{M}'’-]*)(?:[!,:]|\.(?=[ \t]*\r?\n)|(?=\r?\n))\s*/u;
 
 /**
  * Removes a leading greeting that names someone the selected profile does not

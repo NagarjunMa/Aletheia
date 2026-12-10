@@ -37,7 +37,6 @@ excerpts or IDs are logged.
 | ------------------------- | ------------------------------------------------------------------------- |
 | `greeting_uncorroborated` | Draft greets a name the selected profile does not corroborate.            |
 | `addressee_mismatch`      | Verifier labeled an addressee that is not the corroborated recipient.     |
-| `neutral_text`            | Neutral span text is not an approved neutral phrase (single-draft path).  |
 | `excerpt_mismatch`        | A cited excerpt is not found in the cited source.                         |
 | `unknown_source`          | A cited reference is not an admitted reviewed fact.                       |
 | `missing_refs`            | A span that is not marked unsupported has no references.                  |
