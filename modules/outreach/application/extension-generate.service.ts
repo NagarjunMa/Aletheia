@@ -1224,6 +1224,8 @@ async function handlePost(
           requestSignal: request.signal,
           logger: log,
           observeCheck: timing.reviewedCheck,
+          observeRecipient: (recipientCorroboration) =>
+            timing.config({ recipientCorroboration }),
           admit: (step, units, signal) =>
             admitGenerationContinuation(
               authResult.userId,

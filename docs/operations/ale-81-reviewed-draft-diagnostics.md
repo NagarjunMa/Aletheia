@@ -27,6 +27,27 @@ source IDs, reviewed text, prompts, drafts, or validator messages in this field.
 | Draft outside channel bounds | `channel_limit`    | `content_proof`      | `content_proof`          |
 | Approval changes in flight   | `approval_refresh` | `channel_limit`      | `channel_limit`          |
 
+### ALE-85 recovery checks (December 10)
+
+The catch-all `span_neutral` and `content_proof` failures are split so a
+rejection names its exact cause. All names are fixed enums; no text, names,
+excerpts or IDs are logged.
+
+| Failed check              | Meaning                                                                   |
+| ------------------------- | ------------------------------------------------------------------------- |
+| `greeting_uncorroborated` | Draft greets a name the selected profile does not corroborate.            |
+| `addressee_mismatch`      | Verifier labeled an addressee that is not the corroborated recipient.     |
+| `neutral_text`            | Neutral span text is not an approved neutral phrase (single-draft path).  |
+| `excerpt_mismatch`        | A cited excerpt is not found in the cited source.                         |
+| `unknown_source`          | A cited reference is not an admitted reviewed fact.                       |
+| `missing_refs`            | A span that is not marked unsupported has no references.                  |
+| `scope_ref_conflict`      | A span cites sources of the wrong scope (for example a target-only span). |
+
+`span_neutral` remains for a draft whose framing needs repair. `config` also
+carries `recipientCorroboration` for LinkedIn notes: `ok`, `no_hint` (client
+sent no name), `hint_invalid` (name failed the letter-only check, such as a
+notification count) or `heading_mismatch` (name is not in the profile heading).
+
 The exact checks behind the November 24 LinkedIn `PARSE_FAILED` and application
 `CLAIM_SCHEMA` at revision `340781856b7d` are still unknown. Those logs establish
 that both reached the provider. The earlier pre-provider 422 came from the

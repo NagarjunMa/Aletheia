@@ -52,6 +52,7 @@ type VerificationInput = {
   opportunity: string;
   recipientContext?: string;
   selectedEvidenceIds?: readonly string[];
+  observeCheck?: ObserveReviewedCheck;
 } & (
   | { category: "linkedin_connection"; connectionNoteLimit?: 200 | 300 }
   | { category: "yc_application"; question: string }
@@ -1035,6 +1036,11 @@ function readParaphraseVerdict(
     observeBatchCheck?.(check, "rejected");
     throw new AtomicClaimValidationError("CLAIM_COVERAGE");
   }
+  // Name the exact source-proof check so a hard rejection is never a bare content_proof.
+  function rejectSource(check: Parameters<ObserveReviewedCheck>[0]): never {
+    observeBatchCheck?.(check, "rejected");
+    throw new AtomicClaimValidationError("CLAIM_SOURCE");
+  }
   if (claimExclusionCheck(evidence.excludedClaims)(body))
     throw new AtomicClaimValidationError("CLAIM_EXCLUDED");
   const facts = new Map(evidence.facts.map((fact) => [fact.id, fact]));
@@ -1092,7 +1098,7 @@ function readParaphraseVerdict(
   for (const reported of result.data.spans) {
     let span = reported;
     if (cursor === 0 && integratedWorkflow && draft.uncorroboratedAddress)
-      rejectCoverage("span_neutral");
+      rejectCoverage("greeting_uncorroborated");
     const prefix = draft.corroboratedGreeting;
     if (
       cursor === 0 &&
@@ -1138,7 +1144,7 @@ function readParaphraseVerdict(
               (value) => samePhrase(value, name),
             ))
         )
-          rejectCoverage("span_neutral");
+          rejectCoverage("addressee_mismatch");
         // A social verdict cannot hide a concrete contribution, commitment or past interaction.
         if (
           social.act === "contains_claim" ||
@@ -1147,7 +1153,7 @@ function readParaphraseVerdict(
           needsFramingRepair = true;
         if (social.act !== "courtesy") lastSocialAct = social.act;
       } else if (!NEUTRAL_FRAMING.some((phrase) => phrase === span.text))
-        rejectCoverage("span_neutral");
+        rejectCoverage("neutral_text");
       previousNeutral = true;
       continue;
     }
@@ -1196,7 +1202,7 @@ function readParaphraseVerdict(
     )
       attributionRules.add("candidate_actor_in_target");
     if (span.verdict !== "unsupported" && !span.refs.length)
-      throw new AtomicClaimValidationError("CLAIM_SOURCE");
+      rejectSource("missing_refs");
     const roots = new Set<string>();
     const attributedRoots = new Set(
       span.scope === "candidate"
@@ -1225,8 +1231,7 @@ function readParaphraseVerdict(
             : targetSources.recipient,
           excerpt,
         );
-        if (!assertions.length)
-          throw new AtomicClaimValidationError("CLAIM_SOURCE");
+        if (!assertions.length) rejectSource("excerpt_mismatch");
         if (id === OPPORTUNITY_ID)
           assertions.forEach((assertion) => citedJobAssertions.add(assertion));
         else
@@ -1236,8 +1241,8 @@ function readParaphraseVerdict(
         return assertions;
       }
       const fact = facts.get(id);
-      if (!fact || !fact.content.includes(excerpt))
-        throw new AtomicClaimValidationError("CLAIM_SOURCE");
+      if (!fact) rejectSource("unknown_source");
+      if (!fact.content.includes(excerpt)) rejectSource("excerpt_mismatch");
       used.add(id);
       roots.add(fact.rootId);
       if (attributedRoots.size && !attributedRoots.has(fact.rootId)) return [];
@@ -1249,7 +1254,7 @@ function readParaphraseVerdict(
     if (roots.size && citesTarget)
       attributionRules.add("mixed_candidate_target_refs");
     else if (span.scope === "target" ? roots.size : citesTarget)
-      throw new AtomicClaimValidationError("CLAIM_SOURCE");
+      rejectSource("scope_ref_conflict");
     if (integratedWorkflow && span.scope === "candidate" && roots.size > 1)
       attributionRules.add("mixed_project_refs");
     const wrongProject =
@@ -1505,7 +1510,14 @@ export async function verifyReviewedParaphrase(
     needsFramingRepair: _framing,
     missingOpportunity: _opportunity,
     ...result
-  } = readParaphraseVerdict(draft, evidence, candidate.identity.fullName, raw);
+  } = readParaphraseVerdict(
+    draft,
+    evidence,
+    candidate.identity.fullName,
+    raw,
+    false,
+    input.observeCheck,
+  );
   await recheckReviewedEvidence(load)(usedFacts, [draft.body]);
   return result;
 }

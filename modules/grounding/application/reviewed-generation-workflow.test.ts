@@ -2924,3 +2924,107 @@ describe.each(["cold_email", "linkedin_inmail"] as const)(
     });
   },
 );
+
+describe("ALE-85 recovery diagnostics (content-free check codes)", () => {
+  async function rejectWith(
+    spans: unknown[],
+    body: string,
+    overrides: Parameters<typeof workflow>[0] = {},
+  ) {
+    const observeCheck = vi.fn();
+    const observeRecipient = vi.fn();
+    const { input, provider } = workflow({
+      deadline: performance.now() + 2_000,
+      observeCheck,
+      observeRecipient,
+      ...overrides,
+    });
+    provider
+      .mockReset()
+      .mockImplementation(async ({ tool }) =>
+        tool.name === "return_reviewed_wording"
+          ? response(tool.name, { items: [{ id: "q1", body }] })
+          : linkedinVerdict(spans),
+      );
+    await expect(runReviewedGeneration(input)).rejects.toBeInstanceOf(
+      AtomicClaimValidationError,
+    );
+    return { observeCheck, observeRecipient };
+  }
+  const greeting = {
+    scope: "neutral",
+    act: "greeting",
+    addressee: "Cal",
+    text: "Hi Cal,",
+  };
+  const invitation = {
+    scope: "neutral",
+    act: "invitation",
+    addressee: null,
+    text: invite,
+  };
+
+  it("names an uncorroborated greeting for Chrome-shaped input and reports the hint state", async () => {
+    const { observeCheck, observeRecipient } = await rejectWith(
+      [greeting, candidateVerdict(fact), invitation],
+      ["Hi Cal,", fact, invite].join(" "),
+      {
+        recipientContext:
+          "Background image\n\nCal Carlisle\n\nAI Search Partner",
+        recipientFirstName: "(3)",
+      },
+    );
+    expect(observeCheck).toHaveBeenCalledWith(
+      "greeting_uncorroborated",
+      "rejected",
+    );
+    expect(observeCheck).not.toHaveBeenCalledWith("span_neutral", "rejected");
+    expect(observeRecipient).toHaveBeenCalledWith("hint_invalid");
+  });
+
+  it("names a verifier addressee that differs from the corroborated recipient", async () => {
+    const { observeCheck, observeRecipient } = await rejectWith(
+      [{ ...greeting, addressee: "Alex" }, candidateVerdict(fact), invitation],
+      ["Hi Cal,", fact, invite].join(" "),
+      {
+        recipientContext: "# Cal Carlisle\nEngineer",
+        recipientFirstName: "Cal",
+      },
+    );
+    expect(observeCheck).toHaveBeenCalledWith("addressee_mismatch", "rejected");
+    expect(observeRecipient).toHaveBeenCalledWith("ok");
+  });
+
+  it.each([
+    [
+      "excerpt_mismatch",
+      {
+        ...candidateVerdict(fact),
+        refs: [{ id: facts[0].id, excerpt: "I built a rocket." }],
+      },
+    ],
+    [
+      "unknown_source",
+      {
+        ...candidateVerdict(fact),
+        refs: [{ id: "evidence:nope.1", excerpt: fact }],
+      },
+    ],
+    ["missing_refs", { ...candidateVerdict(fact), refs: [] }],
+    [
+      "scope_ref_conflict",
+      {
+        scope: "target",
+        text: fact,
+        verdict: "supported",
+        refs: [{ id: facts[0].id, excerpt: fact }],
+      },
+    ],
+  ])("names %s instead of a bare content_proof", async (check, span) => {
+    const { observeCheck } = await rejectWith(
+      [span, invitation],
+      fact + " " + invite,
+    );
+    expect(observeCheck).toHaveBeenCalledWith(check, "rejected");
+  });
+});
