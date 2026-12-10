@@ -2952,3 +2952,6 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 2026-12-09 — ALE-85 rewrite diagnostics
 - Added fixed reason codes for the actual writer correction and for attribution conflicts on either verification pass. The saved Device 200 first pass uniquely implies mixed candidate and target references. The exact Cal 300 correction reason and Device 200 recheck rule were not recorded. Updated the ALE-85 operations record.
 - The reviewed workflow now correlates verdict decisions with the provider call ordinal and phase. Channel-limit decisions include the actual count and enforced bound. Added regressions for distinct first and terminal causes, proof-only rechecks and release.
+
+2026-12-10 — ALE-85 grounded, readable LinkedIn length repair
+- Assess first-draft grounding, relevance and readability before treating an overrun as length-only. Carry the verified contribution into the bounded edit and check the exact replacement. Added Basic, Premium, fragment, unsupported-claim and changed-source regressions. Live acceptance remains pending.

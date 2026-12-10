@@ -19,8 +19,8 @@ Keep source selection, safety screening, exclusion checks, actor and project che
 ## Implementation and rollback
 
 - The generation route selects the shared path in `extension-generate.service.ts` when reviewed evidence is present and Message Focus is off. LinkedIn and applications retain the two reviewed flags. Email and InMail additionally require `REVIEWED_EMAIL_VERIFIER_ENABLED=true`. Disable that third flag to restore their reviewed exact-wording path. Disable `REVIEWED_WRITER_VERIFIER_ENABLED` to restore the previous reviewed policy across channels.
-- `reviewed-generation-workflow.ts` controls writer, verifier, targeted correction and re-verification. The current prompt version is reviewed-writer-verifier-5. Subjects are limited to the server's neutral introduction and follow-up labels. The server appends the trusted cold-email signature only. The original channel word limit includes that signature. Conversation informs tone and relevance and cannot prove experience.
-- `verify-reviewed-paraphrase.ts` validates each normalized body. A channel limit failure skips the first judge call, then the writer gets one chance to revise only affected IDs. A conflict between source scopes requests clearer wording. No ambiguous proof is accepted. The complete ordered batch must pass again after any change. Approval refresh checks the final presented content. Continue to reject unknown sources, ineligible evidence, unverified greetings and unsupported claims.
+- `reviewed-generation-workflow.ts` controls writer, verifier, targeted correction and re-verification. The current prompt version is reviewed-writer-verifier-7. Subjects are limited to the server's neutral introduction and follow-up labels. The server appends the trusted cold-email signature only. The original channel word limit includes that signature. Conversation informs tone and relevance and cannot prove experience.
+- `verify-reviewed-paraphrase.ts` validates each normalized body. An overlong first LinkedIn note receives a factual, relevance and readability assessment within the usual four-call budget. Other channel limit failures skip the judge. Only one writer correction is available. A conflict between source scopes requests clearer wording. No ambiguous proof is accepted. The complete ordered batch must pass again after any change. Approval refresh checks the final presented content. Continue to reject unknown sources, ineligible evidence, unverified greetings and unsupported claims.
 - Test with the workflow and HTTP route suites plus the existing ordered Overjet service cases. Record live Cal and device-provisioning results for both limits separately. Include negative and abstention cases in their own cohorts. For the wider gate, pre-register the labeled answerable set before running it. Require at least 95% usable drafts, zero unsupported releases in the negative suite, no double charges, and per-channel latency, cost and rejection breakdowns against a matched flag-off run. Keep real user text out of test receipts.
 
 ## Local evidence on 2026-12-07
@@ -34,12 +34,12 @@ Keep source selection, safety screening, exclusion checks, actor and project che
 
 After round two, a shared noun no longer exempts an unsupported modifier and the recipient commitment check runs regardless of the judge's scope label. The second reviewer confirmed the original mixed-proof and contact-data fixes. Four synthetic requests used Claude Sonnet 4.6 with the local HTTP route, the same three reviewed facts, no SDK retries and mocked account, admission and billing dependencies. This sample predates the post-sentence and optional greeting changes below.
 
-| Scenario | HTTP | Released characters | Calls | Input / output tokens | Elapsed ms |
-| --- | --- | --- | --- | --- | --- |
-| Cal 200 | 200 | 195 | 2 | 4101 / 315 | 7499 |
-| Cal 300 | 502 | None | 2 | 4145 / 488 | 6828 |
-| Device 200 | 502 | None | 3 | 5853 / 446 | 7358 |
-| Device 300 | 200 | 230 | 2 | 3973 / 362 | 5180 |
+| Scenario   | HTTP | Released characters | Calls | Input / output tokens | Elapsed ms |
+| ---------- | ---- | ------------------- | ----- | --------------------- | ---------- |
+| Cal 200    | 200  | 195                 | 2     | 4101 / 315            | 7499       |
+| Cal 300    | 502  | None                | 2     | 4145 / 488            | 6828       |
+| Device 200 | 502  | None                | 3     | 5853 / 446            | 7358       |
+| Device 300 | 200  | 230                 | 2     | 3973 / 362            | 5180       |
 
 First-pass and final release were both 2 of 4. Both released notes used the expected project and returned the actual final character count. Both failures released the mocked daily slot once. Across four requests the median was 7,093 ms and nearest-rank p95 was 7,499 ms. These four observations do not establish a production rate, billing behavior or the 95% quality target.
 
@@ -67,12 +67,12 @@ Fresh independent review found a premature email closing rejection. The correcte
 
 Used the same three synthetic reviewed facts and the local generation HTTP route with live Claude Sonnet 4.6. Authentication, admission, and billing used test doubles. Each row represents one user request with no manual retry.
 
-| Case | HTTP | Result | Provider calls | Input / output tokens |
-| --- | --- | --- | --- | --- |
-| Cal 200 | 200 | 192 characters after correction from 236. Correct project. The note retained policy checks and human approval but omitted the source’s prototype and simulated-test context. Human quality review remains open. | 3 | 6,319 / 369 |
-| Cal 300 | 502 | Initial draft was 281 characters. Its replacement was 321 and failed the 300-character limit. | 3 | 6,396 / 551 |
-| Device 200 | 502 | Corrected draft fit at 157 characters. Its attribution proof failed. | 4 | 8,342 / 489 |
-| Device 300 | 200 | 229 characters on the first attempt. The note used the reviewed BIOS setup work and the device-provisioning opening. | 2 | 4,144 / 278 |
+| Case       | HTTP | Result                                                                                                                                                                                                          | Provider calls | Input / output tokens |
+| ---------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | --------------------- |
+| Cal 200    | 200  | 192 characters after correction from 236. Correct project. The note retained policy checks and human approval but omitted the source’s prototype and simulated-test context. Human quality review remains open. | 3              | 6,319 / 369           |
+| Cal 300    | 502  | Initial draft was 281 characters. Its replacement was 321 and failed the 300-character limit.                                                                                                                   | 3              | 6,396 / 551           |
+| Device 200 | 502  | Corrected draft fit at 157 characters. Its attribution proof failed.                                                                                                                                            | 4              | 8,342 / 489           |
+| Device 300 | 200  | 229 characters on the first attempt. The note used the reviewed BIOS setup work and the device-provisioning opening.                                                                                            | 2              | 4,144 / 278           |
 
 Two of four requests returned drafts and one passed on the first attempt. Both successful responses returned the actual character count and refreshed the expected reviewed evidence. Each failed request released the simulated daily slot once. Neither terminal failure was a neutral-phrase rejection. The four-of-four LinkedIn acceptance criterion remains unmet. Production billing and user preference were outside this exercise.
 
@@ -80,11 +80,11 @@ Two of four requests returned drafts and one passed on the first attempt. Both s
 
 Filter backend logs by the request ID. Use the operation ID to group HTTP retries while keeping their request IDs separate. Read the events in order.
 
-| Event | What it records |
-| --- | --- |
-| `reviewed.workflow.step` | A completed provider call, its ordinal, phase, duration and usage. |
+| Event                        | What it records                                                                                                                                                                                                                                                                                                                                            |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reviewed.workflow.step`     | A completed provider call, its ordinal, phase, duration and usage.                                                                                                                                                                                                                                                                                         |
 | `reviewed.workflow.decision` | The server’s action on the returned verdict. Version 1 records `ordinal` and `phase` of the last provider call, `result` (rewrite, reverify the same text, reject, or release), and `reasonCodes`. A release follows the final approval refresh. For a channel limit it also records the one-based item position, actual count, minimum, maximum and unit. |
-| `generation.timing` | The HTTP result, terminal stage and available reviewed-check details. Provider, schema or approval-refresh errors can end a request before a verdict decision. |
+| `generation.timing`          | The HTTP result, terminal stage and available reviewed-check details. Provider, schema or approval-refresh errors can end a request before a verdict decision.                                                                                                                                                                                             |
 
 A rewrite records a request for a correction. The subsequent provider step confirms whether that call completed. The decision record contains server-defined codes and numeric measurements. Keep draft text, prompts, reference IDs and excerpts private.
 
@@ -93,3 +93,13 @@ A rewrite records a request for a correction. The subsequent provider step confi
 - `inherited_actor_scope_conflict` means a passage continued an earlier subject but its assigned scope changed.
 
 In the December 9 Device 200 receipt, the first verdict contained one candidate passage and one neutral passage. Only mixed candidate and target references could have triggered the recorded attribution rejection. The receipt for the second verdict and the first Cal 300 rewrite omitted the detail needed to recover their exact reasons.
+
+### Reviewed LinkedIn editing in workflow version 7
+
+The route passes the same authorized reviewed fact pool to the writer and verifier. A user-selected story restricts that pool. The collector rejects an oversized pool and preserves exclusions. Inspect the synthetic Cal route fixture to trace admitted evidence through the writer prompt, verifier sources and released draft.
+
+1. Assess the prepared first note against the sources. For a nonempty overlong note, assess the factual spans, relevance and readability before requesting edits. Words such as technical terms, greetings and short invitations are valid when a recipient can follow the introduction.
+2. If length alone fails, supply the exact prior draft, measured reduction and verified candidate contribution. Remove optional thoughts or rephrase complete thoughts while preserving meaning. If the original also fails factual, relevance or readability checks, send those findings in the same correction.
+3. Enforce the selected limit on the replacement. Verify the exact visible wording, its readability and its sources. On a length-only edit, compare the full original note to the replacement, require a separate preserved-meaning verdict and check that the primary contribution still has its original evidence. A later missing-evidence verdict cannot erase the earlier positive proof. Refresh approvals before release. An unresolved failure ends the request. Each continuation uses admission and the original deadline.
+
+A first-pass release uses two provider calls. An assessed overlong note that succeeds on correction uses four, one more than the previous length-first path. An overlong replacement fails before another judge call. Logs contain decision codes such as `channel_limit`, `unclear_wording` and `changed_contribution`, plus bounded counts. Drafts and sources stay out of those events. Local tests use mock provider verdicts. Live judgment quality, latency and cost on version 7 remain unmeasured.
