@@ -8,7 +8,6 @@ import {
 import {
   parseReviewedDrafts,
   reviewedDraftPrompt,
-  reviewedLinkedinFraming,
   reviewedLinkedinOpportunity,
   ReviewedContextTooLargeError,
   ReviewedDraftGap,
@@ -1118,14 +1117,7 @@ async function handlePost(
       ? reviewedDraftPrompt({
           category,
           jobDescription: jdForPrompt,
-          ...(naturalReviewed && category === "linkedin_connection"
-            ? {
-                linkedinFraming: reviewedLinkedinFraming(
-                  validatedData.recipientFirstName,
-                  cleanMarkdown,
-                ),
-              }
-            : {}),
+          naturalWording: Boolean(naturalReviewed),
           questions: [
             {
               id: "q1",

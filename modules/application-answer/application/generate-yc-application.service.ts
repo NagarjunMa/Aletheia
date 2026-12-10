@@ -603,6 +603,7 @@ export async function generateYcApplication(
     const prompt = reviewedEvidence
       ? {
           ...reviewedDraftPrompt({
+            naturalWording: Boolean(naturalReviewed),
             category: "yc_application",
             jobDescription: input.request.jd,
             questions: questions.map((question, index) => ({

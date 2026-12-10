@@ -2955,3 +2955,7 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 
 2026-12-10 — ALE-85 grounded, readable LinkedIn length repair
 - Assess first-draft grounding, relevance and readability before treating an overrun as length-only. Carry the verified contribution into the bounded edit and check the exact replacement. Added Basic, Premium, fragment, unsupported-claim and changed-source regressions. Live acceptance remains pending.
+
+2026-12-10 — ALE-85 claim-level grounding (In Progress)
+- Versions before v8 rejected supported projects in a single paragraph and could rewrite grounded notes solely because the verifier mixed candidate and employer citations. The shared reviewed workflow now evaluates each contribution, checks implied facts in social wording and can reverify unchanged text. Drafting uses the existing style lexicon.
+- See docs/operations/ale-85-shared-verification.md for v7 production failures, v8 local coverage, and hosted acceptance requirements.
