@@ -825,6 +825,7 @@ function prepareParaphrase(
     recipientFirstName?: string;
   },
   integratedWorkflow = false,
+  assessOverlength = false,
 ) {
   const { body } = input;
   const integratedLinkedin =
@@ -864,7 +865,14 @@ function prepareParaphrase(
     )
   )
     throw new AtomicClaimValidationError("CLAIM_SOURCE");
-  assertGroundedBodyLimit(displayed, constraint);
+  // Only the initial reviewed LinkedIn assessment may inspect an overlong note.
+  const overlength =
+    integratedLinkedin &&
+    assessOverlength &&
+    displayed.length > constraint.maximum
+      ? { actual: displayed.length, constraint }
+      : undefined;
+  if (!overlength) assertGroundedBodyLimit(displayed, constraint);
   let missingInvitation = false;
   if (isEmail || (isLinkedin && !integratedLinkedin)) {
     const trimmed = body.trimEnd();
@@ -924,6 +932,7 @@ function prepareParaphrase(
     opportunity,
     targetSources,
     missingInvitation,
+    overlength,
     substantiveOpportunity: integratedLinkedin
       ? reviewedLinkedinOpportunity(input.opportunity)
       : [],
@@ -1459,20 +1468,26 @@ const draftVerdictSchema = z.strictObject({
 const batchVerdictSchema = z.strictObject({
   items: z.array(draftVerdictSchema).min(1).max(5),
 });
-const indexedPostSchema = z.strictObject({
+const linkedinItemSchema = draftVerdictSchema.extend({
+  readability: z.enum(["clear", "unclear"]),
+  spans: verdictWith(
+    z.union([
+      referenceSchema,
+      z.strictObject({ opportunitySentence: z.number() }),
+    ]),
+  ).shape.spans,
+});
+const linkedinVerdictSchema = z.strictObject({
+  items: z.array(linkedinItemSchema).length(1),
+});
+const linkedinEditVerdictSchema = z.strictObject({
   items: z
     .array(
-      draftVerdictSchema.extend({
-        spans: verdictWith(
-          z.union([
-            referenceSchema,
-            z.strictObject({ opportunitySentence: z.number() }),
-          ]),
-        ).shape.spans,
+      linkedinItemSchema.extend({
+        continuity: z.enum(["preserved", "changed"]),
       }),
     )
-    .min(1)
-    .max(5),
+    .length(1),
 });
 const batchWithGapsSchema = z.strictObject({
   items: z
@@ -1484,7 +1499,15 @@ const batchWithGapsSchema = z.strictObject({
 export type ReviewedVerifierItem = { id: string; question: string } & (
   { body: string } | { gap: "missing_reviewed_facts" }
 );
-type ReviewedVerdict = { id: string } & (
+type ReviewedVerdict = {
+  id: string;
+  overlength?: {
+    actual: number;
+    constraint: GroundedOutputLimitError["constraint"];
+  };
+  unclear?: boolean;
+  changedContribution?: boolean;
+} & (
   | ReturnType<typeof readParaphraseVerdict>
   | z.infer<typeof gapVerdictSchema>
   | { repair: "attribution"; rules: AttributionRule[] }
@@ -1510,13 +1533,16 @@ function strictProviderSchema(schema: z.ZodType) {
 }
 
 const batchJudgeSchema = strictProviderSchema(batchVerdictSchema);
-const indexedPostJudgeSchema = strictProviderSchema(indexedPostSchema);
+const linkedinJudgeSchema = strictProviderSchema(linkedinVerdictSchema);
+const linkedinEditJudgeSchema = strictProviderSchema(linkedinEditVerdictSchema);
 const gapJudgeSchema = strictProviderSchema(batchWithGapsSchema);
 
 const verdictFieldNames = new Set([
   "items",
   "id",
   "relevance",
+  "readability",
+  "continuity",
   "spans",
   "text",
   "scope",
@@ -1571,12 +1597,18 @@ export async function verifyReviewedParaphraseBatch(
     observeCheck?: ObserveReviewedCheck;
     logger: SafeLogger;
     items: readonly ReviewedVerifierItem[];
+    revisions?: readonly {
+      id: string;
+      body?: string;
+      preserveContribution?: { text: string; factIds: string[] };
+    }[];
     evidence: ReturnType<typeof collectReviewedEvidence> & {
       candidateName?: string;
     };
   },
   judge: Dependencies["judge"],
-) {
+  assessOverlength = false,
+): Promise<ReviewedVerdict[]> {
   input.observeCheck?.("output_safety");
   const excluded = claimExclusionCheck(input.evidence.excludedClaims);
   const limits: ReviewedVerdict[] = [];
@@ -1594,6 +1626,7 @@ export async function verifyReviewedParaphraseBatch(
         ...prepareParaphrase(
           { ...input, body: item.body, question: item.question },
           true,
+          assessOverlength,
         ),
       });
     } catch (error) {
@@ -1642,12 +1675,18 @@ export async function verifyReviewedParaphraseBatch(
   const linkedinRelevance =
     input.category === "linkedin_connection"
       ? citationRule +
-        " With a substantive post, require a supported, specific detail about the opportunity as well as a relevant reviewed contribution. A hashtag, author name, or generic shared AI usage alone is insufficient. A recruiter posting a job does not establish that the recruiter founded the company. Social framing is optional."
+        " With a substantive post, require a supported, specific detail about the opportunity as well as a relevant reviewed contribution. A hashtag, author name, or generic shared AI usage alone is insufficient. A recruiter posting a job does not establish that the recruiter founded the company. Social framing is optional. Assess readability independently of relevance and factual support. Mark unclear only if the recipient must guess who did what, what the phrases mean together, or why the sender is reaching out. A coherent concise introduction can be clear without a greeting, an explicit question, or a job posting. When previousVerifiedNote is supplied, compare the final note with its complete meaning, including qualifications in separate sentences. Return continuity changed if an edit drops or broadens the primary contribution, its ownership, its metric conditions, negation or scope. Otherwise return preserved. Optional independent thoughts may be omitted. The earlier note supplies comparison context only. Judge the facts using the reviewed sources alone. Technical terms, contractions and ordinary conversational fragments are fine. A list of disconnected keywords is unclear."
       : "";
+  // LinkedIn has exactly one output. Only a length-only edit carries a verified baseline.
+  const retained = input.revisions?.find(
+    (revision) => revision.preserveContribution,
+  );
   const [responseSchema, toolSchema] = hasGaps
     ? ([batchWithGapsSchema, gapJudgeSchema] as const)
-    : opportunitySentences.length
-      ? ([indexedPostSchema, indexedPostJudgeSchema] as const)
+    : input.category === "linkedin_connection"
+      ? retained
+        ? ([linkedinEditVerdictSchema, linkedinEditJudgeSchema] as const)
+        : ([linkedinVerdictSchema, linkedinJudgeSchema] as const)
       : ([batchVerdictSchema, batchJudgeSchema] as const);
   const raw = await judge(
     judgeRequest(
@@ -1668,6 +1707,8 @@ export async function verifyReviewedParaphraseBatch(
                 id: draft.id,
                 body: draft.body,
                 question: draft.question,
+                preserveContribution: retained?.preserveContribution?.text,
+                previousVerifiedNote: retained?.body,
                 requiredTextSegments: draft.greeting
                   ? [
                       draft.greeting,
@@ -1754,23 +1795,54 @@ export async function verifyReviewedParaphraseBatch(
   return drafts.map<ReviewedVerdict>(({ id, ...draft }) => {
     if ("gap" in draft) return gaps.get(id)!;
     const verdict = byId.get(id)!;
+    if (!("spans" in verdict))
+      throw new AtomicClaimValidationError("CLAIM_SCHEMA");
+    const unclear =
+      "readability" in verdict && verdict.readability === "unclear";
     try {
       const proof = readParaphraseVerdict(
         draft,
         input.evidence,
         input.evidence.candidateName ?? "",
-        verdict,
+        { spans: verdict.spans, relevance: verdict.relevance },
         true,
         input.observeCheck,
         neutralFraming,
       );
       if (proof.formattingFailure)
         input.observeCheck?.("span_boundary", "rejected");
-      return { id, ...proof };
+      const preserved = retained?.preserveContribution;
+      const changedContribution = Boolean(
+        preserved &&
+        (!("continuity" in verdict) ||
+          verdict.continuity !== "preserved" ||
+          !proof.claims.some(
+            (claim) =>
+              claim.scope === "candidate" &&
+              claim.verdict === "supported" &&
+              preserved.factIds.every((id) =>
+                claim.refs.some((ref) => ref.id === id),
+              ),
+          )),
+      );
+      return {
+        id,
+        ...proof,
+        eligible: proof.eligible && !changedContribution,
+        ...(draft.overlength ? { overlength: draft.overlength } : {}),
+        unclear,
+        changedContribution,
+      };
     } catch (error) {
       if (!(error instanceof AmbiguousAttribution)) throw error;
       input.observeCheck?.("claim_attribution", "rejected");
-      return { id, repair: "attribution", rules: error.rules };
+      return {
+        id,
+        repair: "attribution",
+        rules: error.rules,
+        ...(draft.overlength ? { overlength: draft.overlength } : {}),
+        unclear,
+      };
     }
   });
 }

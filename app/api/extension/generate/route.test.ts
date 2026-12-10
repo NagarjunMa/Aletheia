@@ -2620,6 +2620,9 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                 expect(call.tools[0].name).toBe("return_reviewed_wording");
                 const prompt = JSON.parse(call.messages[0].content);
                 expect(prompt.jobDescription).toBe(calPostBody);
+                expect(
+                  prompt.facts.map((f: { content: string }) => f.content),
+                ).toContain(fact);
                 expect(prompt.postHashtags).toEqual(
                   limit === 300 ? ["#ai"] : [],
                 );
@@ -2652,6 +2655,7 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                 return tool("verify_reviewed_wording", [
                   {
                     id: "q1",
+                    readability: "clear",
                     relevance: "relevant",
                     spans: [
                       ...(limit === 200
