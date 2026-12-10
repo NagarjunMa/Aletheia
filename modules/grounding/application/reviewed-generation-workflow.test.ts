@@ -7,6 +7,8 @@ import { AtomicClaimValidationError } from "./validate-atomic-claims";
 const fact = "I built an audit log for the Harbor Audit prototype.";
 const second = "I added an alert for failed payments.";
 const invite = "Open to connecting?";
+const KEEP_OPPORTUNITY =
+  "Keep one separate sentence stating a specific supported detail from the opportunity. Shorten the candidate sentence or remove courtesy wording instead.";
 const firstRoot = "evidence:harbor";
 const secondRoot = "evidence:lantern";
 const facts = [
@@ -1626,6 +1628,7 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
           },
         },
       ]);
+      expect(repair.revision[0].rejected).toContain(KEEP_OPPORTUNITY);
       expect(
         JSON.parse(provider.mock.calls[3]![0].userPrompt).items[0].body,
       ).toBe(compact);
@@ -1836,6 +1839,44 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
         reasonCodes: ["channel_limit", "claim_contradicted"],
       }),
     );
+  });
+
+  it("tells the actor-attribution repair to keep the opportunity sentence, then releases a compliant rewrite", async () => {
+    const { input, provider, recheck } = fixture(hp, 300);
+    const work = contribution(1);
+    const actor = target(
+      "I'm excited about the Founding AI Engineer opening.",
+      hp,
+    );
+    const compliant = work.text + " " + hp;
+    provider
+      .mockResolvedValueOnce(note(work.text + " " + actor.text))
+      .mockResolvedValueOnce(linkedinVerdict([work, actor]))
+      .mockResolvedValueOnce(note(compliant))
+      .mockResolvedValueOnce(linkedinVerdict([work, target(hp, hp)]));
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body: compliant }],
+    });
+    const { revision } = JSON.parse(provider.mock.calls[2]![0].userPrompt);
+    expect(revision[0].rejected).toContain(KEEP_OPPORTUNITY);
+    expect(provider).toHaveBeenCalledTimes(4);
+    expect(recheck).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not ask for an opportunity sentence when the post has no substantive detail", async () => {
+    const { input, provider } = fixture("", 300);
+    const work = contribution(1);
+    const actor = target(
+      "I'm excited about the Founding AI Engineer opening.",
+      hp,
+    );
+    provider
+      .mockResolvedValueOnce(note(work.text + " " + actor.text))
+      .mockResolvedValueOnce(linkedinVerdict([work, actor]))
+      .mockResolvedValueOnce(note(work.text));
+    await runReviewedGeneration(input).catch(() => undefined);
+    const { revision } = JSON.parse(provider.mock.calls[2]![0].userPrompt);
+    expect(revision[0].rejected).not.toContain(KEEP_OPPORTUNITY);
   });
 
   it("asks for a complete replacement when the prepared note is empty", async () => {
