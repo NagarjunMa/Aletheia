@@ -202,25 +202,47 @@ function properNames(value: string) {
     .filter((word) => /^\p{Lu}/u.test(word) && !HONORIFIC.test(word));
 }
 
+type ReviewedRecipient = { firstName: string; fullName: string };
+
+function recipientNames(recipient: ReviewedRecipient) {
+  return new Set([recipient.firstName, ...properNames(recipient.fullName)]);
+}
+
 /**
- * The verifier's addressee is a label, not proof: it need not appear in the
- * span or match the recipient's first or full name exactly. It conflicts with
- * the corroborated recipient only when it names someone outside that
- * recipient's name.
+ * A capitalized word that is not sentence-initial, an honorific, an acronym
+ * or part of the recipient's or sender's name, so it may name someone else.
  */
-function namesOtherRecipient(
+function writesForeignCapital(spanText: string, allowed: ReadonlySet<string>) {
+  return [...spanText.matchAll(/[\p{L}\p{M}\p{N}'’-]+/gu)].some(
+    ({ 0: word, index }) =>
+      /^\p{Lu}/u.test(word) &&
+      !/(?:^|[.!?]\s+)[^\p{L}\p{M}\p{N}\s]*$/u.test(spanText.slice(0, index)) &&
+      !allowed.has(word) &&
+      !HONORIFIC.test(word) &&
+      !(word.length >= 2 && word === word.toUpperCase()),
+  );
+}
+
+/**
+ * Whether a neutral social span may address someone other than the
+ * corroborated recipient. The verifier's label is trusted as written text only
+ * when the span writes it; an unwritten label is accepted only when it names
+ * the recipient and the span writes no other capitalized name.
+ */
+function socialAddresseeConflict(
+  spanText: string,
   addressee: string | null,
-  recipient: { firstName: string; fullName: string } | undefined,
+  recipient: ReviewedRecipient | undefined,
+  candidateFullName: string,
 ) {
-  if (!addressee) return false;
-  const named = properNames(addressee);
-  if (!named.length) return false;
+  if (addressesOtherPerson(spanText, recipient, candidateFullName)) return true;
+  if (!addressee?.trim()) return false;
   if (!recipient) return true;
-  const allowed = new Set([
-    recipient.firstName,
-    ...properNames(recipient.fullName),
-  ]);
-  return named.some((word) => !allowed.has(word));
+  const allowed = recipientNames(recipient);
+  if (properNames(addressee).some((word) => !allowed.has(word))) return true;
+  if (containsPhrase(spanText, addressee)) return false;
+  for (const word of properNames(candidateFullName)) allowed.add(word);
+  return writesForeignCapital(spanText, allowed);
 }
 
 const ADDRESSED_NAME =
@@ -236,14 +258,12 @@ const SOCIAL_WORD =
  */
 function addressesOtherPerson(
   spanText: string,
-  recipient: { firstName: string; fullName: string } | undefined,
+  recipient: ReviewedRecipient | undefined,
   candidateFullName: string,
 ) {
   const allowed = new Set(properNames(candidateFullName));
-  if (recipient) {
-    allowed.add(recipient.firstName);
-    for (const word of properNames(recipient.fullName)) allowed.add(word);
-  }
+  if (recipient)
+    for (const word of recipientNames(recipient)) allowed.add(word);
   return [...spanText.matchAll(ADDRESSED_NAME)].some(([, word]) => {
     if (!word || HONORIFIC.test(word) || SOCIAL_WORD.test(word)) return false;
     if (word.length >= 2 && word === word.toUpperCase()) return false;
@@ -1237,8 +1257,12 @@ function readParaphraseVerdict(
         const social = socialSpan.parse(span);
         socialStart ??= start;
         if (
-          namesOtherRecipient(social.addressee, draft.recipient) ||
-          addressesOtherPerson(social.text, draft.recipient, candidateFullName)
+          socialAddresseeConflict(
+            social.text,
+            social.addressee,
+            draft.recipient,
+            candidateFullName,
+          )
         )
           rejectCoverage("addressee_mismatch");
         // A social verdict cannot hide a concrete contribution, commitment or past interaction.
