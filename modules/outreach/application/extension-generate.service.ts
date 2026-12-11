@@ -2,6 +2,7 @@ import { isValidCorrelationId } from "@/lib/logging-core";
 import {
   REVIEWED_WORKFLOW_VERSION,
   ReviewedContinuationDenied,
+  ReviewedNoteLimitError,
   reviewedWorkflowEnabled,
   runReviewedGeneration,
 } from "@/modules/grounding/application/reviewed-generation-workflow";
@@ -1765,6 +1766,7 @@ async function handlePost(
       timing.failure("INPUT_VALIDATION_FAILED");
     else if (
       error instanceof ReviewedDraftGap ||
+      error instanceof ReviewedNoteLimitError ||
       error instanceof LinkedinGroundingUnavailableError
     )
       timing.failure("INSUFFICIENT_GROUNDING");
@@ -1838,6 +1840,22 @@ async function handlePost(
         { status: 422, headers: corsHeaders },
       );
     }
+    if (error instanceof ReviewedNoteLimitError)
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Note does not fit",
+          message:
+            "Your verified evidence doesn't fit this note length. Try 300 characters or choose shorter evidence.",
+          code: "INSUFFICIENT_GROUNDING",
+          linkedinGuidance: {
+            reason: "note_limit",
+            connectionNoteLimit: failureConnectionNoteLimit,
+          },
+          ...compensation,
+        },
+        { status: 422, headers: corsHeaders },
+      );
     if (invalidReviewedDraft)
       return NextResponse.json(
         {
