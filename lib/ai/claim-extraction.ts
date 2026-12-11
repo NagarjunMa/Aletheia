@@ -102,6 +102,7 @@ const SYSTEM = [
   "Each claim is exactly one assertion in the first person and at most 200 characters.",
   "Keep qualifiers (prototype, simulated, team scope, dates, conditions) inside the claim.",
   "Never add a fact, number, tool, employer or outcome that is not in the quoted span. Copy numbers exactly.",
+  "When you give short_statement, short_statement must be a reworded, shorter version of the same claim and not a copy of part of the statement's wording; keep every qualifier and number.",
   `source_span must be copied verbatim from the named field. Return at most ${MAX_APPROVED_CLAIMS_PER_SOURCE} claims. Call submit_claims once.`,
 ].join("\n");
 

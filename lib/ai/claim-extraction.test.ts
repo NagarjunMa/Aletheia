@@ -108,6 +108,17 @@ describe("extractClaims", () => {
     expect(out.rejected).toBe(2);
   });
 
+  it("asks for a reworded short statement, not a copied fragment", async () => {
+    const c = client(reply([]));
+    await extractClaims({ fields }, { client: c as never });
+    const system = String(firstCall(c)[0].system);
+    expect(system).toContain(
+      "short_statement must be a reworded, shorter version of the same claim",
+    );
+    expect(system).toContain("not a copy of part of the statement's wording");
+    expect(system).toContain("keep every qualifier and number");
+  });
+
   it("escapes role markup in user text before it enters the prompt", async () => {
     const c = client(reply([]));
     await extractClaims(
