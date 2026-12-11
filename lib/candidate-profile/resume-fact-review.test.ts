@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { candidateProfileInputSchema } from "./schema";
+import { readFactReview } from "./fact-review";
 import {
   prepareResumeFactReview,
   reviewedResumeEvidence,
@@ -118,6 +119,53 @@ describe("reviewing exact resume evidence", () => {
       reviewedResumeEvidence(text.replace("simulated", "production"), fresh),
     ).toEqual([]);
     expect(reviewedResumeEvidence(text, [])).toEqual([]);
+  });
+
+  it("keeps a reviewed résumé fact valid under the whole-field rule", () => {
+    const reviewed = prepareResumeFactReview(
+      text,
+      [{ kind: "action", excerpt: migration }],
+      [],
+    );
+    const [record] = reviewedResumeEvidence(text, reviewed);
+    expect(record?.actions).toBe(migration);
+    expect(readFactReview(record!, record!.factReview)).toEqual(reviewed);
+  });
+
+  it.each([
+    "Architected a multi-region event pipeline for billing data.",
+    "Spearheaded the migration of checkout to a new payment provider.",
+    "Drove adoption of automated testing across four product teams.",
+    "Established an on-call rotation for the platform services.",
+    "Orchestrated the rollout of feature flags to all environments.",
+    "Engineered a caching layer for the search API responses.",
+    "Authored the internal guide for the deployment process.",
+    "Coordinated release schedules across three engineering teams.",
+    "Streamlined the onboarding flow for new enterprise customers.",
+    "Modernized the legacy reporting service to a typed codebase.",
+    "Modernised the legacy reporting service to a typed codebase.",
+    "Refactored the billing module to remove duplicated logic.",
+    "Prototyped a retrieval workflow for support documentation.",
+    "Researched failure modes in the nightly data import job.",
+    "Standardized logging formats across the backend services.",
+    "Standardised logging formats across the backend services.",
+    "Accelerated the build pipeline by caching dependency installs.",
+    "Cut infrastructure spend by consolidating idle database clusters.",
+    "Grew the self-serve signup funnel through onboarding experiments.",
+    "Saved the support team hours by automating ticket tagging.",
+    "Won an internal hackathon with a document summarization tool.",
+    "Responsible for the reliability of the payment settlement service.",
+    "We architected a multi-region event pipeline for billing data.",
+  ])("offers the achievement statement %s", (statement) => {
+    expect(suggestResumeFactExcerpts(statement)).toEqual([statement]);
+  });
+
+  it("still rejects headings and contact lines", () => {
+    expect(
+      suggestResumeFactExcerpts(
+        "Experience\n\nTaylor Example, Senior Engineer, Boston MA",
+      ),
+    ).toEqual([]);
   });
 
   it("grounds individually matching questions once confirmed while leaving an unsupported question unmatched", () => {
