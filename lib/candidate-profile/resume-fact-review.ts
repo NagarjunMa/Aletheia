@@ -5,6 +5,7 @@ import { MAX_RESUME_TEXT_LENGTH } from "@/lib/resumes/contracts";
 import {
   candidateFactSchema,
   candidateFactsSchema,
+  MAX_FACT_EXCERPT,
   MAX_REVIEWED_FACTS,
   prepareFactReview,
   type CandidateFact,
@@ -13,7 +14,7 @@ import type { CandidateEvidenceRecord } from "./service";
 
 const bullet = /^[ \t]*(?:[•●▪◦*–—-]|\d+[.)])[ \t]+/u;
 const workStatement =
-  /^(?:(?:i|we|my team|our team|the team)\s+)?(?:achieved|analy[sz]ed|assisted|automated|built|co-built|co-led|collaborated|contributed|created|decreased|delivered|deployed|designed|developed|enhanced|evaluated|fixed|helped|implemented|improved|increased|integrated|launched|led|maintained|managed|mentored|migrated|monitored|optim[izs]+ed|owned|partnered|reduced|released|resolved|reviewed|scaled|shipped|supported|tested|trained|used|validated|wrote)\b/iu;
+  /^(?:(?:i|we|my team|our team|the team)\s+)?(?:achieved|accelerated|analy[sz]ed|architected|assisted|authored|automated|built|co-built|co-led|collaborated|contributed|coordinated|created|cut|decreased|delivered|deployed|designed|developed|drove|engineered|enhanced|established|evaluated|fixed|grew|helped|implemented|improved|increased|integrated|launched|led|maintained|managed|mentored|migrated|moderni[sz]ed|monitored|optim[izs]+ed|orchestrated|owned|partnered|prototyped|reduced|refactored|released|researched|resolved|responsible for|reviewed|saved|scaled|shipped|spearheaded|standardi[sz]ed|streamlined|supported|tested|trained|used|validated|won|wrote)\b/iu;
 const privateDetails =
   /(?:https?:\/\/|www\.|[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}|(?:\+?\d[ ().-]*){8,}|\b(?:home address|date of birth|passport number|social security|private key|api key|password)\b)/iu;
 const documentHeading =
@@ -45,7 +46,7 @@ function canReview(excerpt: string) {
   const normalized = excerpt.normalize("NFKC");
   return (
     excerpt.length >= 24 &&
-    excerpt.length <= 600 &&
+    excerpt.length <= MAX_FACT_EXCERPT &&
     hasWorkStatement(excerpt) &&
     !privateDetails.test(normalized) &&
     isGroundedTextSafe(normalized, "general") &&
@@ -96,7 +97,7 @@ function resumePassages(text: string) {
     [];
   for (const [index, { excerpt, containsWork }] of passages.entries()) {
     if (!containsWork) continue;
-    if (excerpt.length < 24 || excerpt.length > 600) continue;
+    if (excerpt.length < 24 || excerpt.length > MAX_FACT_EXCERPT) continue;
     const key = normalizeExcerpt(excerpt);
     if (seen.has(key) || !canReview(excerpt)) continue;
     seen.add(key);

@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 import type { CandidateEvidenceRecord } from "@/lib/candidate-profile/service";
 import {
   CANDIDATE_FACT_KINDS,
+  MAX_FACT_EXCERPT,
   MAX_REVIEWED_FACTS,
   evidenceFactSources,
   findCompleteFactSource,
@@ -31,6 +32,13 @@ export default function FactReview({
 }) {
   const existing = readFactReview(evidence, evidence.factReview);
   const sources = evidenceFactSources(evidence);
+  const tooLong = (
+    [
+      ["Actions", evidence.actions],
+      ["Outcome", evidence.outcome],
+      ["Context", evidence.context],
+    ] as const
+  ).filter(([, text]) => text.length > MAX_FACT_EXCERPT);
   const formId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const alert = useRef<HTMLParagraphElement>(null);
@@ -177,7 +185,13 @@ export default function FactReview({
           )}
         </dl>
       </details>
-      {excerpts.length === 0 && (
+      {tooLong.map(([label]) => (
+        <p key={label} role="status" className="text-sm text-rose-200">
+          {label} is too long to approve as a fact. Shorten it to{" "}
+          {MAX_FACT_EXCERPT} characters.
+        </p>
+      ))}
+      {excerpts.length === 0 && tooLong.length === 0 && (
         <p role="status" className="text-sm text-muted-foreground">
           Add a complete saved entry or edit the project to write a shorter
           action, reason or outcome with its qualifications.
@@ -307,7 +321,7 @@ export default function FactReview({
               ref={excerptInput}
               id={`${formId}-excerpt`}
               className={control}
-              maxLength={600}
+              maxLength={MAX_FACT_EXCERPT}
               value={custom}
               onChange={(event) => setCustom(event.target.value)}
             />

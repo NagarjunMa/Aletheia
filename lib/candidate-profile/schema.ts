@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_FACT_EXCERPT } from "./fact-review";
 
 export const CANDIDATE_EVIDENCE_KINDS = [
   "achievement",
@@ -59,14 +60,29 @@ export const candidateProfileInputSchema = z
   })
   .strict();
 
+const factFieldTooLong = (label: string) =>
+  `${label} must be ${MAX_FACT_EXCERPT} characters or fewer so it can be approved as a fact. Add another project entry for more work.`;
+
 export const candidateEvidenceInputSchema = z
   .object({
     id: z.string().uuid().optional(),
     kind: z.enum(CANDIDATE_EVIDENCE_KINDS),
     title: z.string().trim().min(2).max(160),
-    context: z.string().trim().max(1000).default(""),
-    actions: z.string().trim().min(12).max(2000),
-    outcome: z.string().trim().max(1200).default(""),
+    context: z
+      .string()
+      .trim()
+      .max(MAX_FACT_EXCERPT, factFieldTooLong("Challenge and context"))
+      .default(""),
+    actions: z
+      .string()
+      .trim()
+      .min(12)
+      .max(MAX_FACT_EXCERPT, factFieldTooLong("What you personally did")),
+    outcome: z
+      .string()
+      .trim()
+      .max(MAX_FACT_EXCERPT, factFieldTooLong("Outcome"))
+      .default(""),
     metrics: trimmedList(240, 8),
     skills: trimmedList(120, 20),
     links: z

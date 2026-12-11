@@ -1189,10 +1189,7 @@ describe("ALE-37 batch orchestration", () => {
         };
         return {
           ...story,
-          factReview: prepareFactReview(
-            candidateEvidenceInputSchema.parse(story),
-            storyFacts,
-          ),
+          factReview: prepareFactReview(story, storyFacts),
         };
       });
       const context = buildYcGroundingContext({
