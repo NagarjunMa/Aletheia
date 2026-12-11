@@ -2864,6 +2864,14 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
         [invitation("Carlisle", "Carlisle, open to connecting with Alex?")],
       ],
       [
+        "a stranger opening a courtesy labelled with a pronoun",
+        [invitation(null), courtesy("you", "Alex says thanks!")],
+      ],
+      [
+        "a quoted stranger opening an invitation labelled with a pronoun",
+        [invitation("you", '"Alex" would love to connect too!')],
+      ],
+      [
         "a stranger thanked beside the recipient's written last name",
         [invitation(null), courtesy("Carlisle", "Thanks, Carlisle and Alex!")],
       ],
@@ -2902,6 +2910,10 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       [
         "a written pronoun label",
         [invitation("you", "Would you be open to connecting?")],
+      ],
+      [
+        "a known opener and a pronoun label",
+        [invitation("you", "Happy to connect if useful!")],
       ],
       [
         "a courtesy to the recipient",
