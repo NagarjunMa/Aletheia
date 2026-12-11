@@ -2827,6 +2827,42 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
         "a stranger in a courtesy labelled as the recipient",
         [invitation(null), courtesy("Cal Carlisle", "Thanks, Alex!")],
       ],
+      [
+        "a stranger mid-sentence labelled as the recipient",
+        [invitation("Cal", "Is Alex around to connect?")],
+      ],
+      [
+        "a stranger mid-sentence labelled with a pronoun",
+        [invitation("you", "Is Alex around to connect?")],
+      ],
+      [
+        "a stranger's full name labelled as the recipient",
+        [invitation("Cal", "Would love to connect, Alex Rivera!")],
+      ],
+      [
+        "a stranger's full name in a greeting labelled as the recipient",
+        [greeting("Cal", "Hi Alex Rivera,")],
+      ],
+      [
+        "a stranger before an aside labelled with a pronoun",
+        [invitation("you", "Open to connecting, Alex (if useful)?")],
+      ],
+      [
+        "a stranger as an object labelled with a pronoun",
+        [invitation("you", "Open to connecting with Alex?")],
+      ],
+      [
+        // The pre-relaxation check also rejected this unwritten label; an
+        // unwritten label is accepted only when the span writes no other
+        // capitalized name.
+        "an unwritten recipient label beside other capitalized words",
+        [
+          invitation(
+            "Cal",
+            "Would you be open to chatting about the Applied AI team?",
+          ),
+        ],
+      ],
     ])("rejects a span whose text addresses %s", async (_case, social) => {
       const { input, provider, recheck } = fixture(hp, 300);
       input.recipientContext = chromeProfile;
@@ -2855,7 +2891,7 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
         "an invitation with ordinary capitalized words",
         [
           invitation(
-            "Cal",
+            null,
             "Would you be open to chatting about the Applied AI team?",
           ),
         ],
