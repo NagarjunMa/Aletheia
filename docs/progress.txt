@@ -2973,3 +2973,9 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 - PR #182 (addressee label) merged and live as 65453c0. Chrome reruns for Cal 200/300 no longer failed at addressee_mismatch. New failures: the writer overshot the limit (446/300 and 276/200, rewrite still 361/300 → 502), the verifier marked one claim contradicted in both runs (cause unknown, logs hold no draft text), and a 429 SHORT_WINDOW_LIMIT_REACHED stopped a request mid-way after 3 calls.
 - Production GENERATION_BURST_LIMIT raised from the default 6 to 24 Claude calls per 10 minutes and redeployed. The limit is still checked on every call, including continuation calls inside an admitted request.
 - Next work is split across two local handoffs: verifier revival (LinkedIn word budget of 26/40 words for 200/300, server length check before the verifier, 422 note-limit guidance, continuation calls exempt from the burst window, live verifier replay) and evidence ingestion (fields over 600 chars cannot become facts, silently dropped partial facts, résumé verb coverage, then claims extracted at ingestion behind flags). Keep ALE-85 In Progress.
+
+2026-12-11 — ALE-85 verifier revival (workflow v10, In Progress)
+- Production 65453c0 failed on length: the writer overshot 446/300 and 276/200, the verifier spent a call on the overlong note, and a continuation hit the 10-minute burst limit. Added a LinkedIn word budget (26 words for 200 characters, 40 for 300), a server length check with one length-only repair before the verifier, and 422 note_limit guidance when a note cannot fit.
+- Removed the verify-the-overlong-note path and its continuity check. Added a migration so continuation calls skip the burst-window denial. The migration is NOT applied to production.
+- Local only: mock providers and static migration tests. Hosted acceptance, the migration apply, deployment and the live verifier replay (V5) remain pending. See docs/operations/ale-85-shared-verification.md.
+
