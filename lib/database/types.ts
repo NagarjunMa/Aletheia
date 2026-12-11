@@ -135,6 +135,110 @@ export type Database = {
           },
         ];
       };
+      candidate_claims: {
+        Row: {
+          approved_at: string | null;
+          created_at: string;
+          evidence_id: string | null;
+          id: string;
+          kind: string;
+          resume_id: string | null;
+          short_id: string;
+          short_statement: string | null;
+          sort_order: number;
+          source_end: number;
+          source_field: string;
+          source_hash: string;
+          source_start: number;
+          statement: string;
+          updated_at: string;
+          user_edited: boolean;
+          user_id: string;
+        };
+        Insert: {
+          approved_at?: string | null;
+          created_at?: string;
+          evidence_id?: string | null;
+          id?: string;
+          kind: string;
+          resume_id?: string | null;
+          short_id?: string;
+          short_statement?: string | null;
+          sort_order?: number;
+          source_end?: number;
+          source_field: string;
+          source_hash: string;
+          source_start?: number;
+          statement: string;
+          updated_at?: string;
+          user_edited?: boolean;
+          user_id: string;
+        };
+        Update: {
+          approved_at?: string | null;
+          created_at?: string;
+          evidence_id?: string | null;
+          id?: string;
+          kind?: string;
+          resume_id?: string | null;
+          short_id?: string;
+          short_statement?: string | null;
+          sort_order?: number;
+          source_end?: number;
+          source_field?: string;
+          source_hash?: string;
+          source_start?: number;
+          statement?: string;
+          updated_at?: string;
+          user_edited?: boolean;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "candidate_claims_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "candidate_claims_evidence_id_fkey";
+            columns: ["evidence_id"];
+            isOneToOne: false;
+            referencedRelation: "candidate_evidence";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "candidate_claims_resume_id_fkey";
+            columns: ["resume_id"];
+            isOneToOne: false;
+            referencedRelation: "user_resumes";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      claim_extraction_usage: {
+        Row: { extraction_count: number; usage_date: string; user_id: string };
+        Insert: {
+          extraction_count?: number;
+          usage_date: string;
+          user_id: string;
+        };
+        Update: {
+          extraction_count?: number;
+          usage_date?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "claim_extraction_usage_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       candidate_profiles: {
         Row: {
           availability: string;
@@ -1181,6 +1285,10 @@ export type Database = {
           balance_after: number;
           reservation_id: string | null;
         }[];
+      };
+      reserve_claim_extraction: {
+        Args: { p_limit: number };
+        Returns: boolean;
       };
       reserve_resume_upload: {
         Args: {
