@@ -193,6 +193,36 @@ function samePhrase(left: string, right: string) {
   return containsPhrase(left, right) && containsPhrase(right, left);
 }
 
+const HONORIFIC = /^(?:Mr|Mrs|Ms|Mx|Dr|Prof)$/u;
+
+/** Capitalized name-like words, excluding honorifics. */
+function properNames(value: string) {
+  return value
+    .split(/[^\p{L}\p{M}\p{N}'’-]+/u)
+    .filter((word) => /^\p{Lu}/u.test(word) && !HONORIFIC.test(word));
+}
+
+/**
+ * The verifier's addressee is a label, not proof: it need not appear in the
+ * span or match the recipient's first or full name exactly. It conflicts with
+ * the corroborated recipient only when it names someone outside that
+ * recipient's name.
+ */
+function namesOtherRecipient(
+  addressee: string | null,
+  recipient: { firstName: string; fullName: string } | undefined,
+) {
+  if (!addressee) return false;
+  const named = properNames(addressee);
+  if (!named.length) return false;
+  if (!recipient) return true;
+  const allowed = new Set([
+    recipient.firstName,
+    ...properNames(recipient.fullName),
+  ]);
+  return named.some((word) => !allowed.has(word));
+}
+
 function unsupportedLinkedinAttribution(
   claim: string,
   sources: readonly string[],
@@ -1178,15 +1208,7 @@ function readParaphraseVerdict(
       if ("act" in span) {
         const social = socialSpan.parse(span);
         socialStart ??= start;
-        const name = social.addressee;
-        if (
-          name &&
-          (!containsPhrase(social.text, name) ||
-            !draft.recipient ||
-            ![draft.recipient.firstName, draft.recipient.fullName].some(
-              (value) => samePhrase(value, name),
-            ))
-        )
+        if (namesOtherRecipient(social.addressee, draft.recipient))
           rejectCoverage("addressee_mismatch");
         // A social verdict cannot hide a concrete contribution, commitment or past interaction.
         if (
