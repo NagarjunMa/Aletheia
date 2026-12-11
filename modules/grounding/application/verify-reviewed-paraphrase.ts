@@ -987,21 +987,23 @@ function conflictsWithEvidence(
         : claimMetric && numbers.some(({ metric }) => metric)
           ? numbers.filter(({ metric }) => !metric)
           : numbers;
+    const matches = (entry: (typeof numbers)[number]) =>
+      entry.value === value &&
+      entry.bound === claimBound &&
+      entry.precision === precision &&
+      entry.period === period &&
+      (!entry.entity || !entity || containsPhrase(entry.entity, entity)) &&
+      (!entry.direction || !direction || entry.direction === direction) &&
+      (!entry.setting ||
+        entry.setting === setting ||
+        (!setting && inheritedLimitedContext)) &&
+      entry.cadence === cadence &&
+      entry.condition === condition;
+    // A counted sample ("a pilot of 200 requests") is not the measured metric. Naming the metric
+    // earlier in the claim must not hide it, but the source must state the same count and entity.
     if (
-      !comparable.some(
-        (entry) =>
-          entry.value === value &&
-          entry.bound === claimBound &&
-          entry.precision === precision &&
-          entry.period === period &&
-          (!entry.entity || !entity || containsPhrase(entry.entity, entity)) &&
-          (!entry.direction || !direction || entry.direction === direction) &&
-          (!entry.setting ||
-            entry.setting === setting ||
-            (!setting && inheritedLimitedContext)) &&
-          entry.cadence === cadence &&
-          entry.condition === condition,
-      )
+      !comparable.some(matches) &&
+      !(entity && numbers.some((entry) => entry.entity && matches(entry)))
     )
       return true;
   }
@@ -1078,7 +1080,6 @@ function prepareParaphrase(
     recipientFirstName?: string;
   },
   integratedWorkflow = false,
-  assessOverlength = false,
 ) {
   const { body } = input;
   const integratedLinkedin =
@@ -1118,14 +1119,7 @@ function prepareParaphrase(
     )
   )
     throw new AtomicClaimValidationError("CLAIM_SOURCE");
-  // Only the initial reviewed LinkedIn assessment may inspect an overlong note.
-  const overlength =
-    integratedLinkedin &&
-    assessOverlength &&
-    displayed.length > constraint.maximum
-      ? { actual: displayed.length, constraint }
-      : undefined;
-  if (!overlength) assertGroundedBodyLimit(displayed, constraint);
+  assertGroundedBodyLimit(displayed, constraint);
   if (!integratedWorkflow && (isEmail || isLinkedin)) {
     const trimmed = body.trimEnd();
     const invitation = reviewedInvitationStart(trimmed);
@@ -1194,7 +1188,6 @@ function prepareParaphrase(
     question,
     opportunity,
     targetSources,
-    overlength,
     substantiveOpportunity: integratedLinkedin
       ? reviewedLinkedinOpportunity(input.opportunity)
       : [],
@@ -1650,17 +1643,16 @@ function readParaphraseVerdict(
   )
     rejectCoverage("span_completeness");
   // Validate every citation and the complete span coverage before paying for repair.
-  if (attributionRules.size) {
-    // Re-segmenting citations must never erase an independent adverse finding.
-    if (
-      result.data.relevance === "irrelevant" ||
-      claims.some((claim) => claim.verdict !== "supported") ||
-      needsFramingRepair ||
-      !formattingAnchored
-    )
-      throw new AtomicClaimValidationError("CLAIM_SUPPORT");
+  const adverse =
+    result.data.relevance === "irrelevant" ||
+    claims.some((claim) => claim.verdict !== "supported") ||
+    needsFramingRepair ||
+    !formattingAnchored;
+  // An ambiguous attribution on an otherwise clean note is re-mapped once. An adverse finding is
+  // never erased by re-segmenting: the note is ineligible and falls through to the single
+  // rewrite, which is itself fully reverified, rather than ending in a bare rejection.
+  if (attributionRules.size && !adverse)
     throw new AmbiguousAttribution([...attributionRules]);
-  }
   // An excerpt that was never located must not reach release even if the check above changes.
   if (claims.some((claim) => unlocatedClaims.has(claim)))
     throw new AtomicClaimValidationError("CLAIM_SOURCE");
@@ -1782,15 +1774,6 @@ const linkedinItemSchema = draftVerdictSchema.extend({
 const linkedinVerdictSchema = z.strictObject({
   items: z.array(linkedinItemSchema).length(1),
 });
-const linkedinEditVerdictSchema = z.strictObject({
-  items: z
-    .array(
-      linkedinItemSchema.extend({
-        continuity: z.enum(["preserved", "changed"]),
-      }),
-    )
-    .length(1),
-});
 const batchWithGapsSchema = z.strictObject({
   items: z
     .array(z.union([draftVerdictSchema, gapVerdictSchema]))
@@ -1803,12 +1786,7 @@ export type ReviewedVerifierItem = { id: string; question: string } & (
 );
 type ReviewedVerdict = {
   id: string;
-  overlength?: {
-    actual: number;
-    constraint: GroundedOutputLimitError["constraint"];
-  };
   unclear?: boolean;
-  changedContribution?: boolean;
 } & (
   | ReturnType<typeof readParaphraseVerdict>
   | z.infer<typeof gapVerdictSchema>
@@ -1836,7 +1814,6 @@ function strictProviderSchema(schema: z.ZodType) {
 
 const batchJudgeSchema = strictProviderSchema(batchVerdictSchema);
 const linkedinJudgeSchema = strictProviderSchema(linkedinVerdictSchema);
-const linkedinEditJudgeSchema = strictProviderSchema(linkedinEditVerdictSchema);
 const gapJudgeSchema = strictProviderSchema(batchWithGapsSchema);
 
 const verdictFieldNames = new Set([
@@ -1846,7 +1823,6 @@ const verdictFieldNames = new Set([
   "readability",
   "act",
   "addressee",
-  "continuity",
   "spans",
   "text",
   "scope",
@@ -1902,17 +1878,11 @@ export async function verifyReviewedParaphraseBatch(
     logger: SafeLogger;
     items: readonly ReviewedVerifierItem[];
     mappingRetry?: boolean;
-    revisions?: readonly {
-      id: string;
-      body?: string;
-      preserveContribution?: { text: string; factIds: string[] };
-    }[];
     evidence: ReturnType<typeof collectReviewedEvidence> & {
       candidateName?: string;
     };
   },
   judge: Dependencies["judge"],
-  assessOverlength = false,
 ): Promise<ReviewedVerdict[]> {
   input.observeCheck?.("output_safety");
   const excluded = claimExclusionCheck(input.evidence.excludedClaims);
@@ -1931,7 +1901,6 @@ export async function verifyReviewedParaphraseBatch(
         ...prepareParaphrase(
           { ...input, body: item.body, question: item.question },
           true,
-          assessOverlength,
         ),
       });
     } catch (error) {
@@ -1973,18 +1942,12 @@ export async function verifyReviewedParaphraseBatch(
   const linkedinRelevance =
     input.category === "linkedin_connection"
       ? citationRule +
-        " With a substantive post, require a supported, specific detail about the opportunity as well as a relevant reviewed contribution. A hashtag, author name, or generic shared AI usage alone is insufficient. A recruiter posting a job does not establish that the recruiter founded the company. Social framing is optional. Assess readability independently of relevance and factual support. Mark unclear only if the recipient must guess who did what, what the phrases mean together, or why the sender is reaching out. A coherent concise introduction can be clear without a greeting, an explicit question, or a job posting. When previousVerifiedNote is supplied, compare the final note with its complete meaning, including qualifications in separate sentences. Return continuity changed if an edit drops or broadens the primary contribution, its ownership, its metric conditions, negation or scope. Otherwise return preserved. Optional independent thoughts may be omitted. The earlier note supplies comparison context only. Judge the facts using the reviewed sources alone. Technical terms, contractions and ordinary conversational fragments are fine. A list of disconnected keywords is unclear."
+        " With a substantive post, require a supported, specific detail about the opportunity as well as a relevant reviewed contribution. A hashtag, author name, or generic shared AI usage alone is insufficient. A recruiter posting a job does not establish that the recruiter founded the company. Social framing is optional. Assess readability independently of relevance and factual support. Mark unclear only if the recipient must guess who did what, what the phrases mean together, or why the sender is reaching out. A coherent concise introduction can be clear without a greeting, an explicit question, or a job posting. Judge the facts using the reviewed sources alone. Technical terms, contractions and ordinary conversational fragments are fine. A list of disconnected keywords is unclear."
       : "";
-  // LinkedIn has exactly one output. Only a length-only edit carries a verified baseline.
-  const retained = input.revisions?.find(
-    (revision) => revision.preserveContribution,
-  );
   const [responseSchema, toolSchema] = hasGaps
     ? ([batchWithGapsSchema, gapJudgeSchema] as const)
     : input.category === "linkedin_connection"
-      ? retained
-        ? ([linkedinEditVerdictSchema, linkedinEditJudgeSchema] as const)
-        : ([linkedinVerdictSchema, linkedinJudgeSchema] as const)
+      ? ([linkedinVerdictSchema, linkedinJudgeSchema] as const)
       : ([batchVerdictSchema, batchJudgeSchema] as const);
   const raw = await judge(
     judgeRequest(
@@ -2012,8 +1975,6 @@ export async function verifyReviewedParaphraseBatch(
                 id: draft.id,
                 body: draft.body,
                 question: draft.question,
-                preserveContribution: retained?.preserveContribution?.text,
-                previousVerifiedNote: retained?.body,
                 requiredTextSegments: draft.greeting
                   ? [
                       draft.greeting,
@@ -2115,27 +2076,11 @@ export async function verifyReviewedParaphraseBatch(
       );
       if (proof.formattingFailure)
         input.observeCheck?.("span_boundary", "rejected");
-      const preserved = retained?.preserveContribution;
-      const changedContribution = Boolean(
-        preserved &&
-        (!("continuity" in verdict) ||
-          verdict.continuity !== "preserved" ||
-          !proof.claims.some(
-            (claim) =>
-              claim.scope === "candidate" &&
-              claim.verdict === "supported" &&
-              preserved.factIds.every((id) =>
-                claim.refs.some((ref) => ref.id === id),
-              ),
-          )),
-      );
       return {
         id,
         ...proof,
-        eligible: proof.eligible && !changedContribution,
-        ...(draft.overlength ? { overlength: draft.overlength } : {}),
+        eligible: proof.eligible,
         unclear,
-        changedContribution,
       };
     } catch (error) {
       if (!(error instanceof AmbiguousAttribution)) throw error;
@@ -2144,7 +2089,6 @@ export async function verifyReviewedParaphraseBatch(
         id,
         repair: "attribution",
         rules: error.rules,
-        ...(draft.overlength ? { overlength: draft.overlength } : {}),
         unclear,
       };
     }

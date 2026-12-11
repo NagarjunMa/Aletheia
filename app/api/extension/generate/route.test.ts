@@ -2733,6 +2733,72 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
         },
       );
 
+      it.each([200, 300] as const)(
+        "ALE-85 returns note-limit guidance when a verified note cannot fit %i characters",
+        async (limit) => {
+          vi.stubEnv("REVIEWED_DRAFTS_ENABLED", "true");
+          vi.stubEnv("REVIEWED_WRITER_VERIFIER_ENABLED", "true");
+          try {
+            const fact = "I built an audit trail for a prototype AI agent.";
+            await useRealPreparation([], [reviewed(fact, [fact], 0)]);
+            const tooLong = `${fact} `.repeat(Math.ceil((limit + 40) / 49));
+            expect(tooLong.trim().length).toBeGreaterThan(limit);
+            const writer = {
+              stop_reason: "tool_use",
+              usage: { input_tokens: 100, output_tokens: 50 },
+              content: [
+                {
+                  type: "tool_use",
+                  name: "return_reviewed_wording",
+                  input: { items: [{ id: "q1", body: tooLong.trim() }] },
+                },
+              ],
+            };
+            // The writer and its single length repair both overshoot. No verifier call follows.
+            mockAnthropicCreate
+              .mockReset()
+              .mockResolvedValueOnce(writer)
+              .mockResolvedValueOnce(writer);
+            const response = await POST(
+              makeRequest({
+                method: "POST",
+                headers: { authorization: "Bearer test" },
+                body: {
+                  category: "linkedin_connection",
+                  intent: "job_inquiry",
+                  recipientFirstName: "Cal",
+                  profileMarkdown: "Cal Carlisle\n\n" + sparseProfile,
+                  jd: calPostBody,
+                  connectionNoteLimit: limit,
+                },
+              }),
+            );
+            expect(response.status).toBe(422);
+            const payload = await response.json();
+            expect(payload).toMatchObject({
+              success: false,
+              code: "INSUFFICIENT_GROUNDING",
+              error: "Note does not fit",
+              linkedinGuidance: {
+                reason: "note_limit",
+                connectionNoteLimit: limit,
+              },
+              billing: "none",
+              quotaRestoration: "released",
+            });
+            expect(payload).not.toHaveProperty("body");
+            expect(mockAnthropicCreate).toHaveBeenCalledTimes(2);
+            expect(
+              mockAnthropicCreate.mock.calls.map(
+                ([call]) => call.tools[0].name,
+              ),
+            ).toEqual(["return_reviewed_wording", "return_reviewed_wording"]);
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        },
+      );
+
       it.each([false, true])(
         "sends the substantive Cal post in a single selection call (copied controls and hashtags: %s)",
         async (copied) => {
