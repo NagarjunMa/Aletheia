@@ -1,5 +1,10 @@
 import { z } from "zod";
 import type { CandidateEvidenceInput } from "./schema";
+import {
+  approvedClaimFacts,
+  approvedClaimStatements,
+  type ApprovedClaim,
+} from "./claims";
 
 export const CANDIDATE_FACT_KINDS = [
   "role",
@@ -38,6 +43,8 @@ const reviewSchema = z
   })
   .strict();
 export type CandidateFact = z.infer<typeof candidateFactSchema>;
+/** Approved current claims attached by a server loader; absent means v1. */
+export type ClaimBearing = { approvedClaims?: ApprovedClaim[] };
 export type CandidateFactReview = z.infer<typeof reviewSchema>;
 
 /** Fixed field order; binds qualifications and links as well as the quoted field. */
@@ -103,7 +110,11 @@ export function evidenceFactSources(evidence: CandidateEvidenceInput): Array<{
   return sources.filter(({ text }) => Boolean(text));
 }
 
-export function evidenceFactFields(evidence: CandidateEvidenceInput): string[] {
+export function evidenceFactFields(
+  evidence: CandidateEvidenceInput & ClaimBearing,
+): string[] {
+  if (evidence.approvedClaims?.length)
+    return approvedClaimStatements(evidence.approvedClaims);
   return evidenceFactSources(evidence).map(({ text }) => text);
 }
 
@@ -143,8 +154,8 @@ export function prepareFactReview(
     (parsed.success &&
       parsed.data.some(
         (fact) =>
-          !evidenceFactFields(evidence).some((field) =>
-            field.includes(fact.excerpt),
+          !evidenceFactSources(evidence).some(({ text }) =>
+            text.includes(fact.excerpt),
           ),
       ))
   ) {
@@ -155,9 +166,14 @@ export function prepareFactReview(
 
 /** Malformed, old or stale private storage is never promoted to model evidence. */
 export function readFactReview(
-  evidence: CandidateEvidenceInput,
+  evidence: CandidateEvidenceInput & ClaimBearing,
   input: unknown,
 ): CandidateFact[] {
+  // Claims are reviewed rewrites, not substrings, so they skip prepareFactReview.
+  if (evidence.approvedClaims?.length)
+    return evidence.confirmed
+      ? approvedClaimFacts(evidence.approvedClaims)
+      : [];
   const parsed = reviewSchema.safeParse(input);
   if (
     !evidence.confirmed ||

@@ -1,11 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { getCandidateApplicationProfile } from "./service";
+import { evidenceReviewSource } from "./fact-review";
+import { claimSourceHash } from "./claims-repository";
 
 function makeClient(options?: {
   profile?: Record<string, unknown> | null;
   evidence?: Array<Record<string, unknown>>;
   profileError?: { message: string } | null;
   evidenceError?: { message: string } | null;
+  claims?: Array<Record<string, unknown>>;
+  claimsError?: { message: string } | null;
 }) {
   const profileMaybeSingle = vi.fn().mockResolvedValue({
     data: options?.profile ?? null,
@@ -24,14 +28,25 @@ function makeClient(options?: {
   const evidenceEq = vi.fn().mockReturnValue({ order: firstOrder });
   const evidenceSelect = vi.fn().mockReturnValue({ eq: evidenceEq });
 
+  const claimsOrder = vi.fn().mockResolvedValue({
+    data: options?.claims ?? [],
+    error: options?.claimsError ?? null,
+  });
+  const claimsNot = vi.fn().mockReturnValue({ order: claimsOrder });
+  const claimsEq = vi.fn().mockReturnValue({ not: claimsNot });
+  const claimsSelect = vi.fn().mockReturnValue({ eq: claimsEq });
+
   const from = vi.fn((table: string) => {
     if (table === "candidate_profiles") return { select: profileSelect };
     if (table === "candidate_evidence") return { select: evidenceSelect };
+    if (table === "candidate_claims") return { select: claimsSelect };
     throw new Error(`Unexpected table: ${table}`);
   });
 
   return {
     client: { from },
+    from,
+    claimsEq,
     profileEq,
     evidenceEq,
     firstOrder,
@@ -124,5 +139,114 @@ describe("getCandidateApplicationProfile", () => {
     await expect(
       getCandidateApplicationProfile(client as never, "user-123"),
     ).rejects.toThrow("Could not load application profile");
+  });
+});
+
+describe("approved claims on the application profile", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const evidenceRow = {
+    id: "0d8d57a9-771c-48c2-9d94-ce9a69ea4eac",
+    user_id: "user-123",
+    kind: "technical_project",
+    title: "Release platform",
+    context: "Deployments were manual.",
+    actions: "Built a tested deployment workflow for the team.",
+    outcome: "Releases became repeatable.",
+    metrics: ["Hours to minutes"],
+    skills: ["CI/CD"],
+    links: [],
+    confirmed_at: "2026-07-26T12:00:00.000Z",
+    sort_order: 1,
+    updated_at: "2026-07-26T12:00:00.000Z",
+    fact_review: null,
+  };
+  const currentHash = claimSourceHash(
+    evidenceReviewSource({
+      kind: "technical_project",
+      title: evidenceRow.title,
+      context: evidenceRow.context,
+      actions: evidenceRow.actions,
+      outcome: evidenceRow.outcome,
+      metrics: evidenceRow.metrics,
+      skills: evidenceRow.skills,
+      links: [],
+      confirmed: true,
+      sortOrder: 1,
+    }),
+  );
+  const claimRow = (sourceHash: string) => ({
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    short_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    evidence_id: evidenceRow.id,
+    resume_id: null,
+    statement: "I built a tested deployment workflow.",
+    short_statement: null,
+    kind: "action",
+    source_hash: sourceHash,
+    approved_at: "2026-12-11T00:00:00Z",
+    sort_order: 0,
+  });
+
+  it("attaches approved claims whose hash matches the current source", async () => {
+    vi.stubEnv("CLAIM_INGESTION_ENABLED", "true");
+    const { client, claimsEq } = makeClient({
+      evidence: [evidenceRow],
+      claims: [claimRow(currentHash)],
+    });
+    const result = await getCandidateApplicationProfile(
+      client as never,
+      "user-123",
+    );
+    expect(claimsEq).toHaveBeenCalledWith("user_id", "user-123");
+    expect(result.evidence[0]?.approvedClaims).toEqual([
+      {
+        id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        shortId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        statement: "I built a tested deployment workflow.",
+        kind: "action",
+      },
+    ]);
+  });
+
+  it("does not attach a claim approved for an older source", async () => {
+    vi.stubEnv("CLAIM_INGESTION_ENABLED", "true");
+    const { client } = makeClient({
+      evidence: [evidenceRow],
+      claims: [claimRow(claimSourceHash("older"))],
+    });
+    const result = await getCandidateApplicationProfile(
+      client as never,
+      "user-123",
+    );
+    expect(result.evidence[0]).not.toHaveProperty("approvedClaims");
+  });
+
+  it("issues no claims query when the server flag is off", async () => {
+    vi.stubEnv("CLAIM_INGESTION_ENABLED", "false");
+    const { client, from } = makeClient({
+      evidence: [evidenceRow],
+      claims: [claimRow(currentHash)],
+    });
+    const result = await getCandidateApplicationProfile(
+      client as never,
+      "user-123",
+    );
+    expect(from.mock.calls.map(([table]) => table).sort()).toEqual([
+      "candidate_evidence",
+      "candidate_profiles",
+    ]);
+    expect(result.evidence[0]).not.toHaveProperty("approvedClaims");
+  });
+
+  it("fails closed when the claims query fails", async () => {
+    vi.stubEnv("CLAIM_INGESTION_ENABLED", "true");
+    const { client } = makeClient({
+      evidence: [evidenceRow],
+      claimsError: { message: "unavailable" },
+    });
+    await expect(
+      getCandidateApplicationProfile(client as never, "user-123"),
+    ).rejects.toThrow();
   });
 });

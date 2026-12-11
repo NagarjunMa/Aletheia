@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { candidateEvidenceInputSchema } from "./schema";
 import {
+  evidenceFactFields,
   evidenceReviewSource,
   prepareFactReview,
   readFactReview,
@@ -75,5 +76,65 @@ describe("one-time individual fact review", () => {
     expect(() =>
       prepareFactReview({ ...evidence, confirmed: false }, [fact]),
     ).toThrow("Facts could not be verified");
+  });
+});
+
+const claim = {
+  id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  shortId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  statement: "I built a policy-grounded prototype.",
+  shortStatement: "Built a policy prototype.",
+  kind: "action" as const,
+};
+describe("approved claims (v2)", () => {
+  it("returns claim statements and short forms instead of whole fields", () => {
+    const withClaims = { ...evidence, approvedClaims: [claim] };
+    expect(readFactReview(withClaims, undefined)).toEqual([
+      {
+        id: claim.id,
+        kind: "action",
+        excerpt: claim.statement,
+        confirmed: true,
+      },
+      {
+        id: claim.shortId,
+        kind: "action",
+        excerpt: claim.shortStatement,
+        confirmed: true,
+      },
+    ]);
+    expect(evidenceFactFields(withClaims)).toEqual([
+      claim.statement,
+      claim.shortStatement,
+    ]);
+  });
+  it("claims need no whole-field containment and ignore a stale v1 review", () => {
+    const stale = prepareFactReview(evidence, [fact]);
+    const rewritten = { ...claim, statement: "I designed a policy prototype." };
+    const withClaims = {
+      ...evidence,
+      context: "Changed.",
+      approvedClaims: [rewritten],
+    };
+    const ids = readFactReview(withClaims, stale).map((f) => f.id);
+    expect(ids).toContain(claim.id);
+    expect(ids).not.toContain(fact.id);
+  });
+  it("returns nothing for an unconfirmed project even with claims", () => {
+    expect(
+      readFactReview(
+        { ...evidence, confirmed: false, approvedClaims: [claim] },
+        null,
+      ),
+    ).toEqual([]);
+  });
+  it("is unchanged when there are no approved claims", () => {
+    const review = prepareFactReview(evidence, [fact]);
+    expect(readFactReview({ ...evidence, approvedClaims: [] }, review)).toEqual(
+      [fact],
+    );
+    expect(evidenceFactFields({ ...evidence, approvedClaims: [] })).toEqual(
+      evidenceFactFields(evidence),
+    );
   });
 });

@@ -1,12 +1,20 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  CandidateContextRepositoryError,
   listConfirmedEvidence,
   loadCandidateGroundingData,
 } from "./candidate-context.repository";
+import { evidenceReviewSource } from "@/lib/candidate-profile/fact-review";
+import { readFactReview } from "@/lib/candidate-profile/fact-review";
+import { mapCandidateEvidenceRow } from "@/lib/candidate-profile/service";
+import { claimSourceHash } from "@/lib/candidate-profile/claims-repository";
 
 const userId = "77777777-7777-4777-8777-777777777777";
 
-function clientWithRows(resume: unknown = { parsed_text: "Primary resume" }) {
+function clientWithRows(
+  resume: unknown = { parsed_text: "Primary resume" },
+  claims: { data?: unknown[]; error?: unknown } = {},
+) {
   const profile = {
     user_id: userId,
     current_role: "Platform Engineer",
@@ -70,9 +78,23 @@ function clientWithRows(resume: unknown = { parsed_text: "Primary resume" }) {
       error: null,
     }),
   }));
+  const claimsOrder = vi.fn().mockResolvedValue({
+    data: claims.data ?? [],
+    error: claims.error ?? null,
+  });
+  const claimsEq = vi.fn(() => ({
+    not: vi.fn(() => ({ order: claimsOrder })),
+  }));
+  const tables: string[] = [];
   return {
+    tables,
+    evidence,
+    claimsEq,
     client: {
       from: (table: string) => {
+        tables.push(table);
+        if (table === "candidate_claims")
+          return { select: () => ({ eq: claimsEq }) };
         if (table === "candidate_profiles")
           return { select: () => ({ eq: profileEq }) };
         if (table === "candidate_evidence")
@@ -236,4 +258,133 @@ it("lists bounded, confirmed summaries under each caller's JWT and discards othe
       { id: owner, title: owner, kind: "technical_project" },
     ]);
   }
+});
+
+describe("approved claims in candidate grounding data", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const resumeId = "99999999-9999-4999-8999-999999999999";
+  const resumeText = "I migrated order data from MySQL to PostgreSQL.";
+  const resume = {
+    id: resumeId,
+    user_id: userId,
+    is_primary: true,
+    review_source_verified: true,
+    parsed_text: resumeText,
+    fact_review: [
+      {
+        id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        confirmed: true,
+        kind: "action",
+        excerpt: resumeText,
+      },
+    ],
+  };
+  const claimRow = (over: Record<string, unknown>) => ({
+    id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    short_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    evidence_id: null,
+    resume_id: null,
+    statement: "I built a production service with clear ownership.",
+    short_statement: null,
+    kind: "action",
+    source_hash: "",
+    approved_at: "2026-12-11T00:00:00Z",
+    sort_order: 0,
+    ...over,
+  });
+  const load = (
+    fixture: ReturnType<typeof clientWithRows>,
+    includeResumeReviews = false,
+  ) =>
+    loadCandidateGroundingData(
+      { userId, accessToken: "verified-token" },
+      {
+        createCallerClient: () => fixture.client as never,
+        includeResumeReviews,
+      },
+    );
+  const evidenceHash = (fixture: ReturnType<typeof clientWithRows>) =>
+    claimSourceHash(
+      evidenceReviewSource(mapCandidateEvidenceRow(fixture.evidence as never)),
+    );
+
+  it("issues no claims query when the server flag is off", async () => {
+    vi.stubEnv("CLAIM_INGESTION_ENABLED", "false");
+    const fixture = clientWithRows(resume);
+    const result = await load(fixture, true);
+    expect(fixture.tables).not.toContain("candidate_claims");
+    expect(result.confirmedEvidence[0]).not.toHaveProperty("approvedClaims");
+    expect(result.confirmedEvidence[1]?.actions).toBe(resumeText);
+  });
+
+  it("attaches current evidence claims when the flag is on", async () => {
+    vi.stubEnv("CLAIM_INGESTION_ENABLED", "true");
+    const base = clientWithRows();
+    const fixture = clientWithRows(undefined, {
+      data: [
+        claimRow({
+          evidence_id: base.evidence.id,
+          source_hash: evidenceHash(base),
+        }),
+      ],
+    });
+    const result = await load(fixture);
+    expect(fixture.claimsEq).toHaveBeenCalledWith("user_id", userId);
+    expect(result.confirmedEvidence[0]?.approvedClaims).toEqual([
+      {
+        id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        shortId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        statement: "I built a production service with clear ownership.",
+        kind: "action",
+      },
+    ]);
+  });
+
+  it("replaces v1 résumé facts with current résumé claims", async () => {
+    vi.stubEnv("CLAIM_INGESTION_ENABLED", "true");
+    const fixture = clientWithRows(resume, {
+      data: [
+        claimRow({
+          resume_id: resumeId,
+          statement: "I migrated order data to PostgreSQL.",
+          source_hash: claimSourceHash(resumeText),
+        }),
+      ],
+    });
+    const result = await load(fixture, true);
+    expect(result.confirmedEvidence).toHaveLength(2);
+    const record = result.confirmedEvidence[1]!;
+    expect(record.id).toBe("resume-claims");
+    expect(readFactReview(record, record.factReview)).toEqual([
+      {
+        id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        kind: "action",
+        excerpt: "I migrated order data to PostgreSQL.",
+        confirmed: true,
+      },
+    ]);
+  });
+
+  it("keeps v1 résumé facts when résumé claims are stale", async () => {
+    vi.stubEnv("CLAIM_INGESTION_ENABLED", "true");
+    const fixture = clientWithRows(resume, {
+      data: [
+        claimRow({
+          resume_id: resumeId,
+          source_hash: claimSourceHash("older résumé"),
+        }),
+      ],
+    });
+    const result = await load(fixture, true);
+    expect(result.confirmedEvidence).toHaveLength(2);
+    expect(result.confirmedEvidence[1]?.actions).toBe(resumeText);
+  });
+
+  it("fails closed when the claims query fails", async () => {
+    vi.stubEnv("CLAIM_INGESTION_ENABLED", "true");
+    const fixture = clientWithRows(undefined, { error: { code: "x" } });
+    await expect(load(fixture)).rejects.toBeInstanceOf(
+      CandidateContextRepositoryError,
+    );
+  });
 });

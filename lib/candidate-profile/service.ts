@@ -3,6 +3,14 @@ import type { Database, Tables } from "@/lib/database/types";
 import type { CandidateFactReview } from "./fact-review";
 import { readFactReview, evidenceReviewSource } from "./fact-review";
 import { createLogger, startTimedStage, type SafeLogger } from "@/lib/logger";
+import type { ApprovedClaim } from "./claims";
+import { isClaimIngestionEnabled } from "./claim-flags";
+import {
+  claimSourceHash,
+  loadApprovedClaimRows,
+  selectCurrentClaims,
+  type ClaimRow,
+} from "./claims-repository";
 import {
   candidateProfileInputSchema,
   type CandidateEvidenceInput,
@@ -13,6 +21,8 @@ export type CandidateEvidenceRecord = CandidateEvidenceInput & {
   id: string;
   updatedAt?: string;
   factReview?: CandidateFactReview;
+  /** Approved claims for the current source; present only when non-empty. */
+  approvedClaims?: ApprovedClaim[];
 };
 
 export type CandidateApplicationProfile = {
@@ -75,6 +85,24 @@ export function mapCandidateEvidenceRow(
   };
 }
 
+/** Attach approved claims whose source hash matches each record's current source. */
+export function attachApprovedClaims(
+  records: CandidateEvidenceRecord[],
+  claimRows: ClaimRow[],
+): CandidateEvidenceRecord[] {
+  const hashes = new Map(
+    records.map((record) => [
+      record.id,
+      claimSourceHash(evidenceReviewSource(record)),
+    ]),
+  );
+  const byId = selectCurrentClaims(claimRows, "evidence_id", hashes);
+  return records.map((record) => {
+    const approvedClaims = byId.get(record.id);
+    return approvedClaims ? { ...record, approvedClaims } : record;
+  });
+}
+
 export async function getCandidateApplicationProfile(
   supabase: SupabaseClient<Database>,
   userId: string,
@@ -106,13 +134,26 @@ export async function getCandidateApplicationProfile(
     throw new Error("Could not load application profile");
   }
 
+  let evidence = (
+    (evidenceResult.data ?? []) as Tables<"candidate_evidence">[]
+  ).map(mapCandidateEvidenceRow);
+  if (isClaimIngestionEnabled()) {
+    try {
+      evidence = attachApprovedClaims(
+        evidence,
+        await loadApprovedClaimRows(supabase, userId),
+      );
+    } catch (error) {
+      complete("failure", { errorCode: "CANDIDATE_CLAIMS_READ_FAILED" });
+      throw error;
+    }
+  }
+
   const result = {
     profile: mapCandidateProfileRow(
       profileResult.data as Tables<"candidate_profiles"> | null,
     ),
-    evidence: (
-      (evidenceResult.data ?? []) as Tables<"candidate_evidence">[]
-    ).map(mapCandidateEvidenceRow),
+    evidence,
   };
   complete("success", { evidenceCount: result.evidence.length });
   return result;
