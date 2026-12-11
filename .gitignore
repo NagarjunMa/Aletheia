@@ -87,3 +87,7 @@ ehthumbs.db
 /uploads/
 user-content/
 generated/
+
+# Local planning and knowledge-graph output (kept on disk, never pushed)
+docs/superpowers/
+graphify-out/
