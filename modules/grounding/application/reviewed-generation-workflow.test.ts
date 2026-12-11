@@ -2856,6 +2856,18 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
         [invitation("you", "Would you and Alex be open to connecting?")],
       ],
       [
+        "a stranger beside the recipient's written last name",
+        [invitation("Carlisle", "Carlisle and Alex, open to connecting?")],
+      ],
+      [
+        "a stranger after the recipient's written last name",
+        [invitation("Carlisle", "Carlisle, open to connecting with Alex?")],
+      ],
+      [
+        "a stranger thanked beside the recipient's written last name",
+        [invitation(null), courtesy("Carlisle", "Thanks, Carlisle and Alex!")],
+      ],
+      [
         // The pre-relaxation check also rejected this unwritten label; an
         // unwritten label is accepted only when the span writes no other
         // capitalized name.
