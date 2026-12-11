@@ -625,15 +625,17 @@ describe("ALE-54 actual selector contract", () => {
           exact("I provided real estate training", fourthLength),
           matching,
         ];
+        // Long facts exceed the form's per-field limit, so build the record directly.
         const entry = {
           ...candidateEvidenceInputSchema.parse({
             title: "Synthetic reviewed story",
             kind: "technical_project",
-            actions: facts.slice(0, 3).join("\n"),
-            context: facts[3],
-            outcome: facts[4],
+            actions: facts[0],
             confirmed: true,
           }),
+          actions: facts.slice(0, 3).join("\n"),
+          context: facts[3]!,
+          outcome: facts[4]!,
           id: "reviewed-budget",
         };
         return outreach(

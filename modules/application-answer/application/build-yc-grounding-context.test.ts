@@ -486,11 +486,13 @@ it.each([
           kind: "technical_project",
           title: "Synthetic experience",
           confirmed: true,
-          actions: facts.slice(0, 2).join(" "),
-          context: facts[2] ?? "",
-          outcome: facts[3] ?? "",
+          actions: "Synthetic placeholder action.",
           sortOrder: index,
         }),
+        // Budget fixtures exceed the form's per-field limit, so set them directly.
+        actions: facts.slice(0, 2).join(" "),
+        context: facts[2] ?? "",
+        outcome: facts[3] ?? "",
         id: `budget-${index}`,
       };
       return {
