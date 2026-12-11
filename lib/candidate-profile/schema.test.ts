@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_FACT_EXCERPT } from "./fact-review";
 import {
   CANDIDATE_EVIDENCE_KINDS,
   candidateEvidenceInputSchema,
@@ -77,6 +78,28 @@ describe("candidate profile schemas", () => {
 
     expect(result.success).toBe(false);
   });
+});
+
+describe("reviewable evidence field length", () => {
+  const base = {
+    kind: "achievement" as const,
+    title: "Shipped onboarding",
+    actions: "Owned implementation from discovery through production.",
+  };
+  it.each(["actions", "outcome", "context"] as const)(
+    "accepts %s at the fact limit and rejects one character more",
+    (field) => {
+      const at = (length: number) =>
+        candidateEvidenceInputSchema.safeParse({
+          ...base,
+          [field]: "x".repeat(length),
+        });
+      expect(at(MAX_FACT_EXCERPT).success).toBe(true);
+      const over = at(MAX_FACT_EXCERPT + 1);
+      expect(over.success).toBe(false);
+      expect(over.error?.issues[0]?.path).toEqual([field]);
+    },
+  );
 });
 
 describe("getApplicationProfileReadiness", () => {

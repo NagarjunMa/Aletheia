@@ -145,6 +145,18 @@ describe("candidate application profile actions", () => {
     return query;
   }
 
+  it.each(["actions", "outcome", "context"] as const)(
+    "rejects %s longer than a reviewable fact before opening a database session",
+    async (field) => {
+      const result = await saveCandidateEvidence({
+        ...validEvidence,
+        [field]: "x".repeat(601),
+      });
+      expect(result.ok).toBe(false);
+      expect(createClient).not.toHaveBeenCalled();
+    },
+  );
+
   it("returns the server identity and revision of the inserted evidence", async () => {
     const query = savedRowQuery(savedEvidenceRow);
     const insert = vi.fn().mockReturnValue(query);

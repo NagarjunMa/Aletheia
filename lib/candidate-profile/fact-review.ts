@@ -11,11 +11,13 @@ export const CANDIDATE_FACT_KINDS = [
   "preference",
 ] as const;
 export const MAX_REVIEWED_FACTS = 8;
+/** Longest saved field that can be approved as one whole-field fact. */
+export const MAX_FACT_EXCERPT = 600;
 export const candidateFactSchema = z
   .object({
     id: z.string().max(36).uuid(),
     kind: z.enum(CANDIDATE_FACT_KINDS),
-    excerpt: z.string().max(600).trim().min(1),
+    excerpt: z.string().max(MAX_FACT_EXCERPT).trim().min(1),
     confirmed: z.literal(true),
   })
   .strict();
@@ -124,7 +126,7 @@ export function suggestFactExcerpts(
         .map(({ text }) => text),
     ),
   ]
-    .filter((excerpt) => excerpt.length <= 600)
+    .filter((excerpt) => excerpt.length <= MAX_FACT_EXCERPT)
     .slice(0, MAX_REVIEWED_FACTS);
 }
 

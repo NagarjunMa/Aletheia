@@ -20,7 +20,10 @@ import {
   type CandidateProfileInput,
 } from "@/lib/candidate-profile/schema";
 import type { CandidateEvidenceRecord } from "@/lib/candidate-profile/service";
-import { readFactReview } from "@/lib/candidate-profile/fact-review";
+import {
+  MAX_FACT_EXCERPT,
+  readFactReview,
+} from "@/lib/candidate-profile/fact-review";
 import FactReview from "./FactReview";
 import ResumeFactReview from "./ResumeFactReview";
 import {
@@ -1045,13 +1048,17 @@ function EvidenceEditor({
         </details>
       )}
 
+      <p className="mt-4 text-xs leading-5 text-muted-foreground">
+        Keep each field to one or two sentences ({MAX_FACT_EXCERPT} characters
+        at most). Add another project entry for more work.
+      </p>
       <div className="mt-5 grid gap-5">
         <TextAreaField
           id="evidence-context"
           label={aiGuidance ? "AI tool and workflow" : "Challenge and context"}
           hint={aiGuidance?.context}
           value={value.context}
-          maxLength={1000}
+          maxLength={MAX_FACT_EXCERPT}
           rows={3}
           placeholder={
             aiGuidance
@@ -1067,7 +1074,7 @@ function EvidenceEditor({
           }
           hint={aiGuidance?.actions}
           value={value.actions}
-          maxLength={2000}
+          maxLength={MAX_FACT_EXCERPT}
           rows={5}
           placeholder={
             aiGuidance
@@ -1081,7 +1088,7 @@ function EvidenceEditor({
           label="Outcome"
           hint={aiGuidance?.outcome}
           value={value.outcome}
-          maxLength={1200}
+          maxLength={MAX_FACT_EXCERPT}
           rows={3}
           placeholder={
             aiGuidance
