@@ -2965,3 +2965,6 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 - Removed an uncorroborated greeting before verification, accepted a name-shaped line near the top of Chrome's raw profile text, and stripped the notification count from the extension's name (1.0.39). Folded quote and whitespace differences when matching excerpts and allowed one re-map for an excerpt still absent. Repairs now keep a specific opportunity sentence. Provider-call ceiling and single rewrite unchanged.
 - Local only: synthetic fixtures with mock providers. Needed Next.js 16.4.6 for the build gate. Hosted v9 acceptance and independent review remain pending. See docs/operations/ale-85-shared-verification.md.
 
+
+2026-12-11 — ALE-85 addressee label (In Progress)
+- Production Chrome Cal 200/300 failed at addressee_mismatch (recipient ok, 2 calls, no rewrite). Verifier addressee is now treated as a label; written stranger names still reject; accepted gaps documented in docs/operations/ale-85-shared-verification.md. Tests reproduce the failure first. Production acceptance pending.
