@@ -2852,6 +2852,10 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
         [invitation("you", "Open to connecting with Alex?")],
       ],
       [
+        "a stranger beside a written pronoun label",
+        [invitation("you", "Would you and Alex be open to connecting?")],
+      ],
+      [
         // The pre-relaxation check also rejected this unwritten label; an
         // unwritten label is accepted only when the span writes no other
         // capitalized name.
@@ -2883,6 +2887,10 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
     });
     it.each([
       ["an unnamed courtesy", [invitation(null), courtesy(null, "Thanks!")]],
+      [
+        "a written pronoun label",
+        [invitation("you", "Would you be open to connecting?")],
+      ],
       [
         "a courtesy to the recipient",
         [invitation(null), courtesy("Cal", "Thanks, Cal!")],
