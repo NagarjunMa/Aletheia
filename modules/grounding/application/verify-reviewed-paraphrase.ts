@@ -223,6 +223,34 @@ function namesOtherRecipient(
   return named.some((word) => !allowed.has(word));
 }
 
+const ADDRESSED_NAME =
+  /(?:^|[,;:!?.]\s+|\b(?:Hi|Hello|Hey|Dear|Thanks|Thank you|[Mm]orning|[Aa]fternoon|[Ee]vening|Greetings)\s+)(\p{Lu}[\p{L}\p{M}'’-]*)(?=\s*(?:[,;:!?.]|$))/gu;
+const SOCIAL_WORD =
+  /^(?:Hi|Hello|Hey|Dear|Thanks|Thank|Cheers|Best|Regards|Sincerely|Again|Sure|Absolutely|Great|Congrats|Congratulations|Welcome|Yes|Also|Morning|Afternoon|Evening|Greetings)$/u;
+
+/**
+ * Names the span text itself addresses (for example "Alex, open to connecting?"
+ * or "Thanks, Alex!") that belong to neither the corroborated recipient nor
+ * the sender. Only addressed positions count, so ordinary capitalized words do
+ * not reject a note.
+ */
+function addressesOtherPerson(
+  spanText: string,
+  recipient: { firstName: string; fullName: string } | undefined,
+  candidateFullName: string,
+) {
+  const allowed = new Set(properNames(candidateFullName));
+  if (recipient) {
+    allowed.add(recipient.firstName);
+    for (const word of properNames(recipient.fullName)) allowed.add(word);
+  }
+  return [...spanText.matchAll(ADDRESSED_NAME)].some(([, word]) => {
+    if (!word || HONORIFIC.test(word) || SOCIAL_WORD.test(word)) return false;
+    if (word.length >= 2 && word === word.toUpperCase()) return false;
+    return !allowed.has(word);
+  });
+}
+
 function unsupportedLinkedinAttribution(
   claim: string,
   sources: readonly string[],
@@ -1208,7 +1236,10 @@ function readParaphraseVerdict(
       if ("act" in span) {
         const social = socialSpan.parse(span);
         socialStart ??= start;
-        if (namesOtherRecipient(social.addressee, draft.recipient))
+        if (
+          namesOtherRecipient(social.addressee, draft.recipient) ||
+          addressesOtherPerson(social.text, draft.recipient, candidateFullName)
+        )
           rejectCoverage("addressee_mismatch");
         // A social verdict cannot hide a concrete contribution, commitment or past interaction.
         if (

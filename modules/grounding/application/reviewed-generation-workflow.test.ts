@@ -2804,6 +2804,75 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       );
       expect(recheck).not.toHaveBeenCalled();
     });
+    const courtesy = (addressee: string | null, text: string) => ({
+      scope: "neutral",
+      act: "courtesy",
+      addressee,
+      text,
+    });
+    it.each([
+      [
+        "a stranger labelled as the recipient",
+        [invitation("Cal", "Alex, open to connecting?")],
+      ],
+      [
+        "a stranger labelled with a pronoun",
+        [invitation("you", "Alex, open to connecting?")],
+      ],
+      [
+        "a stranger with no label",
+        [invitation(null, "Alex, open to connecting?")],
+      ],
+      [
+        "a stranger in a courtesy labelled as the recipient",
+        [invitation(null), courtesy("Cal Carlisle", "Thanks, Alex!")],
+      ],
+    ])("rejects a span whose text addresses %s", async (_case, social) => {
+      const { input, provider, recheck } = fixture(hp, 300);
+      input.recipientContext = chromeProfile;
+      const observeCheck = vi.fn();
+      input.observeCheck = observeCheck;
+      const spans = [contribution(1), target(hp, hp), ...social];
+      provider
+        .mockResolvedValueOnce(note(spans.map((span) => span.text).join(" ")))
+        .mockResolvedValueOnce(linkedinVerdict(spans));
+      await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+        code: "CLAIM_COVERAGE",
+      });
+      expect(observeCheck).toHaveBeenCalledWith(
+        "addressee_mismatch",
+        "rejected",
+      );
+      expect(recheck).not.toHaveBeenCalled();
+    });
+    it.each([
+      ["an unnamed courtesy", [invitation(null), courtesy(null, "Thanks!")]],
+      [
+        "a courtesy to the recipient",
+        [invitation(null), courtesy("Cal", "Thanks, Cal!")],
+      ],
+      [
+        "an invitation with ordinary capitalized words",
+        [
+          invitation(
+            "Cal",
+            "Would you be open to chatting about the Applied AI team?",
+          ),
+        ],
+      ],
+    ])("releases a note with %s", async (_case, social) => {
+      const { input, provider, recheck } = fixture(hp, 300);
+      input.recipientContext = chromeProfile;
+      const spans = [contribution(1), target(hp, hp), ...social];
+      const body = spans.map((span) => span.text).join(" ");
+      provider
+        .mockResolvedValueOnce(note(body))
+        .mockResolvedValueOnce(linkedinVerdict(spans));
+      await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+        drafts: [{ body }],
+      });
+      expect(recheck).toHaveBeenCalledTimes(1);
+    });
   });
   it.each(["Hi Alex,", "Hi Cal, we worked together."])(
     "does not exempt unfounded framing: %s",
