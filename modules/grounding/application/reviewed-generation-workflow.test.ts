@@ -2732,6 +2732,79 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       });
     });
   });
+  describe("verifier addressee labels (ALE-85 addressee_mismatch)", () => {
+    const chromeProfile =
+      "Background image\n\nCal Carlisle\n\nAI Search Partner\n\nAbout";
+    const greeting = (addressee: string | null, text = "Hi Cal,") => ({
+      scope: "neutral",
+      act: "greeting",
+      addressee,
+      text,
+    });
+    const invitation = (addressee: string | null, text = invite) => ({
+      scope: "neutral",
+      act: "invitation",
+      addressee,
+      text,
+    });
+    it.each([
+      ["the full name on the greeting", "Cal Carlisle", null],
+      ["an honorific and last name on the greeting", "Mr. Carlisle", null],
+      ["the first name on an invitation that names no one", "Cal", "Cal"],
+      [
+        "the full name on an invitation that names no one",
+        "Cal",
+        "Cal Carlisle",
+      ],
+      ["a pronoun on the invitation", "Cal", "you"],
+    ])(
+      "releases an accurate note when the verifier labels %s",
+      async (_case, greetingLabel, invitationLabel) => {
+        const { input, provider, recheck } = fixture(hp, 300);
+        input.recipientContext = chromeProfile;
+        const spans = [
+          greeting(greetingLabel),
+          contribution(1),
+          target(hp, hp),
+          invitation(invitationLabel),
+        ];
+        const body = spans.map((span) => span.text).join(" ");
+        provider
+          .mockResolvedValueOnce(note(body))
+          .mockResolvedValueOnce(linkedinVerdict(spans));
+        await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+          drafts: [{ body }],
+        });
+        expect(provider).toHaveBeenCalledTimes(2);
+        expect(recheck).toHaveBeenCalledTimes(1);
+      },
+    );
+    it.each([
+      ["a different person", "Alex", "Alex, open to connecting?"],
+      [
+        "the recipient's name plus a stranger",
+        "Cal Rivera",
+        "Cal, is Rivera open to connecting?",
+      ],
+    ])("rejects an invitation that names %s", async (_case, label, text) => {
+      const { input, provider, recheck } = fixture(hp, 300);
+      input.recipientContext = chromeProfile;
+      const observeCheck = vi.fn();
+      input.observeCheck = observeCheck;
+      const spans = [contribution(1), target(hp, hp), invitation(label, text)];
+      provider
+        .mockResolvedValueOnce(note(spans.map((span) => span.text).join(" ")))
+        .mockResolvedValueOnce(linkedinVerdict(spans));
+      await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+        code: "CLAIM_COVERAGE",
+      });
+      expect(observeCheck).toHaveBeenCalledWith(
+        "addressee_mismatch",
+        "rejected",
+      );
+      expect(recheck).not.toHaveBeenCalled();
+    });
+  });
   it.each(["Hi Alex,", "Hi Cal, we worked together."])(
     "does not exempt unfounded framing: %s",
     async (text) => {
