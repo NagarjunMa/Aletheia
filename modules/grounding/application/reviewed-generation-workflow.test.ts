@@ -1,7 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { createLogger } from "@/lib/logger";
-import { runReviewedGeneration } from "./reviewed-generation-workflow";
+import {
+  ReviewedNoteLimitError,
+  runReviewedGeneration,
+} from "./reviewed-generation-workflow";
 import { AtomicClaimValidationError } from "./validate-atomic-claims";
 
 const fact = "I built an audit log for the Harbor Audit prototype.";
@@ -1525,9 +1528,9 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
             .slice(0, 320) + ".",
         ),
       );
-    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
-      code: "CLAIM_COVERAGE",
-    });
+    await expect(runReviewedGeneration(input)).rejects.toBeInstanceOf(
+      ReviewedNoteLimitError,
+    );
     expect(provider).toHaveBeenCalledTimes(3);
     const decisions = log.mock.calls
       .map(([fields]) => fields)
@@ -1568,7 +1571,7 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
     [200, 268],
     [300, 329],
   ] as const)(
-    "edits the measured %i-character note using its existing sources",
+    "edits the measured %i-character note once before verifying it",
     async (limit, length) => {
       const { input, provider, recheck } = workflow({
         opportunity: hiring,
@@ -1590,32 +1593,14 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       expect(original.length).toBe(length);
       provider
         .mockResolvedValueOnce(note(original))
-        .mockResolvedValueOnce(
-          linkedinVerdict([
-            candidateVerdict(fact),
-            target(hiring, hiring),
-            ...(courtesy + (limit === 300 ? extra : ""))
-              .match(/[^.!?]+[.!?]/gu)!
-              .map((text) => ({
-                scope: "neutral",
-                act: "courtesy",
-                addressee: null,
-                text: text.trim(),
-              })),
-          ]),
-        )
         .mockResolvedValueOnce(note(compact))
         .mockResolvedValueOnce(
-          linkedinVerdict(
-            [candidateVerdict(fact), target(hiring, hiring)],
-            "clear",
-            "preserved",
-          ),
+          linkedinVerdict([candidateVerdict(fact), target(hiring, hiring)]),
         );
       const log = vi.spyOn(input.logger, "info");
       const result = await runReviewedGeneration(input);
       expect(result.drafts[0]?.body).toBe(compact);
-      const repair = JSON.parse(provider.mock.calls[2]![0].userPrompt);
+      const repair = JSON.parse(provider.mock.calls[1]![0].userPrompt);
       expect(repair.original).toEqual(JSON.parse(input.userPrompt));
       expect(repair.revision).toMatchObject([
         {
@@ -1629,8 +1614,12 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
         },
       ]);
       expect(repair.revision[0].rejected).toContain(KEEP_OPPORTUNITY);
+      // The verifier only ever sees the fitting note.
+      expect(provider.mock.calls[2]![0].tool.name).toBe(
+        "verify_reviewed_wording",
+      );
       expect(
-        JSON.parse(provider.mock.calls[3]![0].userPrompt).items[0].body,
+        JSON.parse(provider.mock.calls[2]![0].userPrompt).items[0].body,
       ).toBe(compact);
       expect(recheck).toHaveBeenCalledExactlyOnceWith(
         [facts[0]],
@@ -1638,170 +1627,12 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
         expect.anything(),
       );
       expect(JSON.stringify(log.mock.calls)).not.toContain(fact);
-      expect(provider).toHaveBeenCalledTimes(4);
+      expect(provider).toHaveBeenCalledTimes(3);
     },
   );
 
-  it.each(["preserved", "unrelated", "missing verdict"] as const)(
-    "keeps the verified contribution through a length-only edit (%s)",
-    async (outcome) => {
-      const { input, provider, recheck } = workflow({
-        deadline: performance.now() + 2000,
-      });
-      const detail =
-        "I built an audit log for the Harbor Audit prototype so reviewers could trace the steps in a simulated payment and inspect the sequence of actions before deciding whether to approve each proposed change.";
-      input.evidence.facts[0] = { ...facts[0], content: detail };
-      const overlong = detail + " " + invite;
-      expect(overlong.length).toBeGreaterThan(200);
-      const finalBody = outcome === "unrelated" ? second : fact;
-      const finalSpan =
-        outcome === "unrelated"
-          ? {
-              ...candidateVerdict(second),
-              refs: [{ id: facts[1].id, excerpt: second }],
-            }
-          : candidateVerdict(fact, fact.replace(/\.$/u, ""));
-      provider
-        .mockReset()
-        .mockResolvedValueOnce(note(overlong))
-        .mockResolvedValueOnce(
-          linkedinVerdict([
-            candidateVerdict(detail),
-            {
-              scope: "neutral",
-              act: "invitation",
-              addressee: null,
-              text: invite,
-            },
-          ]),
-        )
-        .mockResolvedValueOnce(note(finalBody))
-        .mockResolvedValueOnce(
-          outcome === "missing verdict"
-            ? linkedinVerdict([finalSpan])
-            : linkedinVerdict([finalSpan], "clear", "preserved"),
-        );
-      const result = runReviewedGeneration(input);
-      if (outcome === "preserved")
-        await expect(result).resolves.toMatchObject({
-          drafts: [{ body: fact }],
-        });
-      else
-        await expect(result).rejects.toMatchObject({
-          code: outcome === "unrelated" ? "CLAIM_SUPPORT" : "CLAIM_SCHEMA",
-        });
-      const correction = JSON.parse(provider.mock.calls[2]![0].userPrompt)
-        .revision[0];
-      expect(correction.preserveContribution).toEqual({
-        text: detail,
-        factIds: [facts[0].id],
-      });
-      expect(
-        JSON.parse(provider.mock.calls[3]![0].userPrompt).items[0]
-          .preserveContribution,
-      ).toBe(detail);
-      expect(provider).toHaveBeenCalledTimes(4);
-      expect(recheck).toHaveBeenCalledTimes(outcome === "preserved" ? 1 : 0);
-    },
-  );
-
-  it.each(["preserved", "changed"] as const)(
-    "compares a cross-sentence qualification with the complete note (%s)",
-    async (continuity) => {
-      const metric = "I reduced manual review time by 30%.";
-      const qualification =
-        "I measured that reduction only in a small simulated pilot with a single reviewer who worked on a fixed set of preselected examples during an internal demonstration before launching any project.";
-      const initial = [metric, qualification, invite].join(" ");
-      const { input, provider, recheck } = workflow({
-        deadline: performance.now() + 3000,
-      });
-      input.evidence.facts[0] = {
-        ...facts[0],
-        content: metric + " " + qualification,
-      };
-      const compact =
-        continuity === "changed"
-          ? metric
-          : "In a small simulated pilot with a single reviewer, I reduced manual review time by 30%.";
-      provider
-        .mockReset()
-        .mockResolvedValueOnce(note(initial))
-        .mockResolvedValueOnce(
-          linkedinVerdict([
-            candidateVerdict(metric),
-            candidateVerdict(qualification),
-            {
-              scope: "neutral",
-              act: "invitation",
-              addressee: null,
-              text: invite,
-            },
-          ]),
-        )
-        .mockResolvedValueOnce(note(compact))
-        .mockImplementationOnce(async ({ userPrompt }) => {
-          expect(JSON.parse(userPrompt).items[0].previousVerifiedNote).toBe(
-            initial,
-          );
-          return linkedinVerdict(
-            [candidateVerdict(compact, metric + " " + qualification)],
-            "clear",
-            continuity,
-          );
-        });
-      const result = runReviewedGeneration(input);
-      if (continuity === "changed")
-        await expect(result).rejects.toMatchObject({ code: "CLAIM_SUPPORT" });
-      else
-        await expect(result).resolves.toMatchObject({
-          drafts: [{ body: compact }],
-        });
-      expect(provider).toHaveBeenCalledTimes(4);
-      expect(recheck).toHaveBeenCalledTimes(continuity === "changed" ? 0 : 1);
-    },
-  );
-
-  it("does not report a missing user fact after a verified length-only draft", async () => {
+  it("never releases an unsupported claim that survives a length repair", async () => {
     const { input, provider, recheck } = workflow({
-      deadline: performance.now() + 2000,
-    });
-    const detail =
-      "I built a prototype audit log for a support team that needed to trace simulated payments while reviewing each request before deciding whether to approve the proposed change during a demonstration.";
-    input.evidence.facts[0] = { ...facts[0], content: detail };
-    expect((detail + " " + invite).length).toBeGreaterThan(200);
-    provider
-      .mockReset()
-      .mockResolvedValueOnce(note(detail + " " + invite))
-      .mockResolvedValueOnce(
-        linkedinVerdict([
-          candidateVerdict(detail),
-          {
-            scope: "neutral",
-            act: "invitation",
-            addressee: null,
-            text: invite,
-          },
-        ]),
-      )
-      .mockResolvedValueOnce(
-        response("return_reviewed_wording", {
-          items: [{ id: "q1", gap: "missing_reviewed_facts" }],
-        }),
-      )
-      .mockResolvedValueOnce(
-        response("verify_reviewed_wording", {
-          items: [{ id: "q1", gap: "confirmed", factIds: [] }],
-        }),
-      );
-    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
-      code: "CLAIM_SUPPORT",
-    });
-    expect(recheck).not.toHaveBeenCalled();
-    expect(provider).toHaveBeenCalledTimes(4);
-  });
-
-  it("corrects an unsupported overlong claim instead of retaining it", async () => {
-    const { input, provider } = workflow({
       deadline: performance.now() + 2000,
       opportunity: hiring,
     });
@@ -1809,38 +1640,28 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       "I deployed Harbor Audit in production and operated it continuously for the support department across all of its regional customer service offices.";
     const original = falseClaim + " " + hiring;
     expect(original.length).toBeGreaterThan(200);
-    const log = vi.spyOn(input.logger, "info");
-    const supported = linkedinVerdict([
-      candidateVerdict(fact),
-      target(hiring, hiring),
-    ]);
+    const shortened = "I deployed Harbor Audit in production. " + hiring;
     provider
       .mockReset()
       .mockResolvedValueOnce(note(original))
+      .mockResolvedValueOnce(note(shortened))
       .mockResolvedValueOnce(
         linkedinVerdict([
-          candidateVerdict(falseClaim, fact, "contradicted"),
+          candidateVerdict(
+            "I deployed Harbor Audit in production.",
+            fact,
+            "contradicted",
+          ),
           target(hiring, hiring),
         ]),
-      )
-      .mockResolvedValueOnce(note(fact + " " + hiring))
-      .mockResolvedValueOnce(supported);
-    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
-      drafts: [{ body: fact + " " + hiring }],
+      );
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_SUPPORT",
     });
-    const [revision] = JSON.parse(
-      provider.mock.calls[2]![0].userPrompt,
-    ).revision;
-    expect(revision.rejected).toContain(falseClaim);
-    expect(revision).not.toHaveProperty("preserveContribution");
-    expect(log).toHaveBeenCalledWith(
-      expect.objectContaining({
-        result: "rewrite",
-        reasonCodes: ["channel_limit", "claim_contradicted"],
-      }),
-    );
+    // writer, length repair, verifier: no unverifiable fourth call is paid for
+    expect(provider).toHaveBeenCalledTimes(3);
+    expect(recheck).not.toHaveBeenCalled();
   });
-
   it("tells the actor-attribution repair to keep the opportunity sentence, then releases a compliant rewrite", async () => {
     const { input, provider, recheck } = fixture(hp, 300);
     const work = contribution(1);
@@ -1896,7 +1717,7 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
     expect(revision[0].rejected[0]).toContain("minimum and maximum");
   });
 
-  it("rejects a shorter replacement whose candidate claim is contradicted", async () => {
+  it("rejects a length repair whose candidate claim is contradicted", async () => {
     const { input, provider, recheck } = workflow({
       opportunity: hiring,
       deadline: performance.now() + 2000,
@@ -1912,33 +1733,17 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
     provider
       .mockReset()
       .mockResolvedValueOnce(note(long))
-      .mockResolvedValueOnce(
-        linkedinVerdict([
-          candidateVerdict(fact),
-          target(hiring, hiring),
-          ...Array.from({ length: 2 }, () => ({
-            scope: "neutral",
-            act: "invitation",
-            addressee: null,
-            text: "I would welcome the opportunity to discuss this in more detail.",
-          })),
-        ]),
-      )
       .mockResolvedValueOnce(note(falseClaim + " " + hiring))
       .mockResolvedValueOnce(
-        linkedinVerdict(
-          [
-            candidateVerdict(falseClaim, fact, "contradicted"),
-            target(hiring, hiring),
-          ],
-          "clear",
-          "preserved",
-        ),
+        linkedinVerdict([
+          candidateVerdict(falseClaim, fact, "contradicted"),
+          target(hiring, hiring),
+        ]),
       );
     await expect(runReviewedGeneration(input)).rejects.toMatchObject({
       code: "CLAIM_SUPPORT",
     });
-    expect(provider).toHaveBeenCalledTimes(4);
+    expect(provider).toHaveBeenCalledTimes(3);
     expect(recheck).not.toHaveBeenCalled();
   });
   it.each([false, true])(
@@ -1994,7 +1799,7 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       );
     },
   );
-  it("assesses the 204/200 note before repairing its length and framing", async () => {
+  it("shortens the 204/200 note before the verifier sees it", async () => {
     const { input, provider, admit } = fixture(hiring);
     const log = vi.spyOn(input.logger, "info");
     const body = hiring + " " + contribution(0).text;
@@ -2004,40 +1809,23 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
     expect(long.length).toBe(204);
     provider
       .mockResolvedValueOnce(note(long))
-      .mockResolvedValueOnce(
-        linkedinVerdict([
-          target(hiring, hiring),
-          contribution(0),
-          {
-            scope: "neutral",
-            act: "invitation",
-            addressee: null,
-            text: long.slice(body.length + 1),
-          },
-        ]),
-      )
       .mockResolvedValueOnce(note(body))
       .mockResolvedValueOnce(
-        linkedinVerdict(
-          [target(hiring, hiring), contribution(0)],
-          "clear",
-          "preserved",
-        ),
+        linkedinVerdict([target(hiring, hiring), contribution(0)]),
       );
     await expect(runReviewedGeneration(input)).resolves.toMatchObject({
       drafts: [{ body }],
     });
     expect(provider.mock.calls.map(([p]) => p.tool.name)).toEqual([
       "return_reviewed_wording",
-      "verify_reviewed_wording",
       "return_reviewed_wording",
       "verify_reviewed_wording",
     ]);
     expect(log).toHaveBeenCalledWith({
       event: "reviewed.workflow.decision",
       decisionVersion: 1,
-      phase: "verifier",
-      ordinal: 2,
+      phase: "writer",
+      ordinal: 1,
       result: "rewrite",
       reasonCodes: ["channel_limit"],
       limits: [
@@ -2053,14 +1841,13 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
     expect(log).toHaveBeenCalledWith({
       event: "reviewed.workflow.decision",
       decisionVersion: 1,
-      phase: "reverify",
-      ordinal: 4,
+      phase: "verifier",
+      ordinal: 3,
       result: "release",
       reasonCodes: [],
     });
-    expect(admit).toHaveBeenCalledTimes(3);
+    expect(admit).toHaveBeenCalledTimes(2);
   });
-
   it.each(["first-person interest", "actor change"])(
     "requires fresh separate proof after %s",
     async (kind) => {
@@ -3530,4 +3317,186 @@ describe("ALE-85 revival: LinkedIn word budget", () => {
       );
     },
   );
+});
+
+describe("ALE-85 revival: fit LinkedIn notes before verification", () => {
+  const hiring =
+    "Cal is recruiting a Founding AI Engineer for an AI security startup.";
+  const compact = [fact, hiring, invite].join(" ");
+  const courtesy =
+    " I would welcome the opportunity to hear more about the role and the challenges ahead. Thank you for your time. I look forward to hearing from you.";
+  const note = (body: string) =>
+    response("return_reviewed_wording", { items: [{ id: "q1", body }] });
+  const fitting = () =>
+    linkedinVerdict([
+      candidateVerdict(fact),
+      {
+        scope: "target",
+        text: hiring,
+        verdict: "supported",
+        refs: [{ id: "target:opportunity", excerpt: hiring }],
+      },
+      { scope: "neutral", act: "invitation", addressee: null, text: invite },
+    ]);
+  function setup(limit: 200 | 300 = 300) {
+    const run = workflow({
+      opportunity: hiring,
+      connectionNoteLimit: limit,
+      deadline: performance.now() + 2_000,
+      userPrompt: JSON.stringify({ limits: { maximum: limit } }),
+    });
+    run.provider.mockReset();
+    return run;
+  }
+
+  it("repairs a 446/300 draft once before the verifier and releases the fitting note", async () => {
+    const { input, provider, recheck } = setup();
+    const body = (compact + courtesy.repeat(3)).slice(0, 446);
+    expect(body.length).toBe(446);
+    provider
+      .mockResolvedValueOnce(note(body))
+      .mockResolvedValueOnce(note(compact))
+      .mockResolvedValueOnce(fitting());
+    const log = vi.spyOn(input.logger, "info");
+    const result = await runReviewedGeneration(input);
+    expect(result.drafts[0]?.body).toBe(compact);
+    expect(provider).toHaveBeenCalledTimes(3);
+    // call 2 is the length-only repair, call 3 is the verifier on the fitting body
+    const repair = JSON.parse(provider.mock.calls[1]![0].userPrompt);
+    expect(provider.mock.calls[1]![0].tool.name).toBe(
+      "return_reviewed_wording",
+    );
+    expect(repair.revision).toMatchObject([
+      {
+        id: "q1",
+        body,
+        length: { actual: 446, maximum: 300, minimumReduction: 146 },
+      },
+    ]);
+    expect(repair.revision[0].rejected).toContain(KEEP_OPPORTUNITY);
+    expect(repair.revision[0].rejected).toContain(
+      "Remove at least 25 words; the result must be at most 40 words.",
+    );
+    expect(provider.mock.calls[2]![0].tool.name).toBe(
+      "verify_reviewed_wording",
+    );
+    expect(
+      JSON.parse(provider.mock.calls[2]![0].userPrompt).items[0].body,
+    ).toBe(compact);
+    expect(recheck).toHaveBeenCalledExactlyOnceWith(
+      [facts[0]],
+      [compact],
+      expect.anything(),
+    );
+    expect(log).toHaveBeenCalledWith({
+      event: "reviewed.workflow.decision",
+      decisionVersion: 1,
+      phase: "writer",
+      ordinal: 1,
+      result: "rewrite",
+      reasonCodes: ["channel_limit"],
+      limits: [
+        {
+          position: 1,
+          actual: 446,
+          minimum: 1,
+          maximum: 300,
+          unit: "characters",
+        },
+      ],
+    });
+  });
+
+  it("uses the 200-character word budget in the length repair", async () => {
+    const { input, provider } = setup(200);
+    const body = (compact + courtesy.repeat(3)).slice(0, 276);
+    provider
+      .mockResolvedValueOnce(note(body))
+      .mockResolvedValueOnce(note(compact))
+      .mockResolvedValueOnce(fitting());
+    await runReviewedGeneration(input);
+    expect(
+      JSON.parse(provider.mock.calls[1]![0].userPrompt).revision[0].rejected,
+    ).toContain(
+      "Remove at least 13 words; the result must be at most 26 words.",
+    );
+  });
+
+  it("throws a note-limit error without calling the verifier when the repair still does not fit", async () => {
+    const { input, provider } = setup();
+    const body = (compact + courtesy.repeat(3)).slice(0, 446);
+    const stillLong = (compact + courtesy.repeat(3)).slice(0, 330);
+    provider
+      .mockResolvedValueOnce(note(body))
+      .mockResolvedValueOnce(note(stillLong));
+    const failure = await runReviewedGeneration(input).catch((e) => e);
+    expect(failure).toBeInstanceOf(ReviewedNoteLimitError);
+    expect(failure.connectionNoteLimit).toBe(300);
+    expect(provider).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not repair or re-measure a draft that already fits", async () => {
+    const { input, provider } = setup();
+    provider
+      .mockResolvedValueOnce(note(compact))
+      .mockResolvedValueOnce(fitting());
+    await runReviewedGeneration(input);
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(provider.mock.calls[1]![0].tool.name).toBe(
+      "verify_reviewed_wording",
+    );
+  });
+
+  it("does not spend a factual rewrite it could not verify after a length repair", async () => {
+    const { input, provider } = setup();
+    const body = (compact + courtesy.repeat(3)).slice(0, 446);
+    provider
+      .mockResolvedValueOnce(note(body))
+      .mockResolvedValueOnce(note(compact))
+      .mockResolvedValueOnce(
+        linkedinVerdict([
+          candidateVerdict(fact, fact, "contradicted"),
+          {
+            scope: "neutral",
+            act: "invitation",
+            addressee: null,
+            text: invite,
+          },
+        ]),
+      );
+    await expect(runReviewedGeneration(input)).rejects.toBeInstanceOf(
+      AtomicClaimValidationError,
+    );
+    // writer, length repair and verifier only: a rewrite would need a fifth call to verify
+    expect(provider).toHaveBeenCalledTimes(3);
+  });
+
+  it("throws a note-limit error when a factual rewrite no longer fits, before re-verifying it", async () => {
+    const { input, provider } = setup();
+    // The reply cites no opportunity detail, so the relevance gate asks for one rewrite.
+    provider
+      .mockResolvedValueOnce(note(fact))
+      .mockResolvedValueOnce(linkedinVerdict([candidateVerdict(fact)]))
+      .mockResolvedValueOnce(
+        note((compact + courtesy.repeat(3)).slice(0, 321)),
+      );
+    await expect(runReviewedGeneration(input)).rejects.toBeInstanceOf(
+      ReviewedNoteLimitError,
+    );
+    expect(provider).toHaveBeenCalledTimes(3);
+  });
+
+  it("returns the note limit when the length repair answers with an evidence gap", async () => {
+    const { input, provider } = setup();
+    const body = (compact + courtesy.repeat(3)).slice(0, 446);
+    provider.mockResolvedValueOnce(note(body)).mockResolvedValueOnce(
+      response("return_reviewed_wording", {
+        items: [{ id: "q1", gap: "missing_reviewed_facts" }],
+      }),
+    );
+    await expect(runReviewedGeneration(input)).rejects.toBeInstanceOf(
+      ReviewedNoteLimitError,
+    );
+    expect(provider).toHaveBeenCalledTimes(2);
+  });
 });

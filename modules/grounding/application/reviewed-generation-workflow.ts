@@ -85,6 +85,15 @@ export class ReviewedContinuationDenied extends Error {
   }
 }
 
+/** A LinkedIn note that cannot fit its character cap after the allowed edits. Maps to 422 guidance. */
+export class ReviewedNoteLimitError extends Error {
+  readonly connectionNoteLimit: number;
+  constructor(connectionNoteLimit: number) {
+    super("REVIEWED_NOTE_LIMIT");
+    this.connectionNoteLimit = connectionNoteLimit;
+  }
+}
+
 const draftId = z.string().regex(/^q[1-5]$/u);
 const writerSchema = z.strictObject({
   items: z
@@ -256,6 +265,9 @@ export async function runReviewedGeneration(
   const hasOpportunity =
     input.category === "linkedin_connection" &&
     reviewedLinkedinOpportunity(input.opportunity).length > 0;
+  // A repair must not trade the opportunity detail for room; the relevance gate would then
+  // reject the replacement after a paid call.
+  const keepOpportunity = hasOpportunity ? [KEEP_OPPORTUNITY_RULE] : [];
   const email =
     input.category === "cold_email" || input.category === "linkedin_inmail";
   const subject = email
@@ -268,6 +280,12 @@ export async function runReviewedGeneration(
       ? (resolveOutputConstraint(input).maximum as LinkedinConnectionNoteLimit)
       : undefined;
   const wordBudget = noteMaximum && LINKEDIN_NOTE_WORD_BUDGET[noteMaximum];
+  const wordCut = (actual: number) =>
+    wordBudget && noteMaximum
+      ? [
+          `Remove at least ${Math.max(1, Math.ceil((actual - noteMaximum) / AVG_CHARS_PER_WORD))} words; the result must be at most ${wordBudget} words.`,
+        ]
+      : [];
   const instructions =
     input.category === "linkedin_connection"
       ? [
@@ -426,6 +444,59 @@ export async function runReviewedGeneration(
   }
 
   let items = await write(input.questions.map(({ id }) => id));
+  // Models miscount characters, so measure on the server and spend one length-only repair
+  // before the expensive verifier ever sees an overlong note.
+  const overLimit = (list: readonly ReviewedVerifierItem[]) =>
+    noteMaximum
+      ? list.flatMap((item) => {
+          const actual =
+            "body" in item ? displayedReviewedBody(input, item.body).length : 0;
+          return actual > noteMaximum ? [{ item, actual }] : [];
+        })
+      : [];
+  const limitFacts = (over: ReturnType<typeof overLimit>) =>
+    over.map(({ item, actual }) => ({
+      position: input.questions.findIndex(({ id }) => id === item.id) + 1,
+      actual,
+      minimum: 1,
+      maximum: noteMaximum!,
+      unit: "characters",
+    }));
+  const rejectNoteLimit = (over: ReturnType<typeof overLimit>): never => {
+    emitDecision("reject", ["channel_limit"], limitFacts(over));
+    throw new ReviewedNoteLimitError(noteMaximum!);
+  };
+  let lengthRepaired = false;
+  const tooLong = overLimit(items);
+  if (tooLong.length) {
+    emitDecision("rewrite", ["channel_limit"], limitFacts(tooLong));
+    const revision = tooLong.map<DraftRevision>(({ item, actual }) => ({
+      id: item.id,
+      ...("body" in item ? { body: item.body } : {}),
+      length: {
+        actual,
+        maximum: noteMaximum!,
+        minimumReduction: actual - noteMaximum!,
+      },
+      rejected: [
+        "Fit the selected cap by removing at least minimumReduction characters, including spaces. Remove an optional thought whole, then rephrase complete thoughts. Retain only supported details. Preserve their actor, ownership, metrics, negation and qualifications.",
+        ...wordCut(actual),
+        ...keepOpportunity,
+      ],
+    }));
+    const repairs = await write(
+      revision.map(({ id }) => id),
+      revision,
+    );
+    items = items.map(
+      (item) => repairs.find(({ id }) => id === item.id) ?? item,
+    );
+    lengthRepaired = true;
+    // A repair that gives up on the evidence did not fix the length either.
+    const still = overLimit(items);
+    if (still.length || repairs.some((repair) => "gap" in repair))
+      rejectNoteLimit(still.length ? still : tooLong);
+  }
   let verdicts = await verify(items, false);
   const needsFormatting = (verdict: Verdict) =>
     "formattingFailure" in verdict && verdict.formattingFailure;
@@ -462,6 +533,27 @@ export async function runReviewedGeneration(
     }
     return codes;
   }
+  function emitDecision(
+    result: "rewrite" | "reverify" | "reject" | "release",
+    reasonCodes: readonly DecisionReason[],
+    limits: readonly {
+      position: number;
+      actual: number;
+      minimum: number;
+      maximum: number;
+      unit: string;
+    }[] = [],
+  ) {
+    recordMeasurement(input.logger, {
+      event: "reviewed.workflow.decision",
+      decisionVersion: 1,
+      ordinal: step,
+      phase,
+      result,
+      reasonCodes: [...new Set(reasonCodes)],
+      ...(limits.length ? { limits } : {}),
+    });
+  }
   function decision(
     result: "rewrite" | "reverify" | "reject" | "release",
     affected: readonly Verdict[],
@@ -485,15 +577,7 @@ export async function runReviewedGeneration(
         },
       ];
     });
-    recordMeasurement(input.logger, {
-      event: "reviewed.workflow.decision",
-      decisionVersion: 1,
-      ordinal: step,
-      phase,
-      result,
-      reasonCodes: [...new Set(affected.flatMap(reasonCodes))],
-      ...(limits.length ? { limits } : {}),
-    });
+    emitDecision(result, affected.flatMap(reasonCodes), limits);
   }
   function rejectConfirmedGaps(
     results: readonly Verdict[],
@@ -573,12 +657,6 @@ export async function runReviewedGeneration(
         minimumReduction: measured.actual - measured.constraint.maximum,
       };
       const item = items[index]!;
-      // A rewrite must not trade the opportunity detail for room; the relevance gate would
-      // then reject the replacement after a paid call.
-      const keepOpportunity =
-        input.category === "linkedin_connection" && hasOpportunity
-          ? [KEEP_OPPORTUNITY_RULE]
-          : [];
       const editing = [
         ...(length
           ? [
@@ -666,10 +744,16 @@ export async function runReviewedGeneration(
       ];
     });
     if (revision.length) {
-      decision(
-        "rewrite",
-        verdicts.filter((v) => revision.some(({ id }) => id === v.id)),
+      const affected = verdicts.filter((v) =>
+        revision.some(({ id }) => id === v.id),
       );
+      // The ceiling is four calls. After a length repair only one call remains, so a factual
+      // rewrite could never be verified and must not be paid for.
+      if (lengthRepaired) {
+        decision("reject", affected);
+        throw new AtomicClaimValidationError("CLAIM_SUPPORT");
+      }
+      decision("rewrite", affected);
       const repairs = await write(
         revision.map(({ id }) => id),
         revision,
@@ -677,6 +761,8 @@ export async function runReviewedGeneration(
       items = items.map(
         (item) => repairs.find(({ id }) => id === item.id) ?? item,
       );
+      const rewrittenOver = overLimit(items);
+      if (rewrittenOver.length) rejectNoteLimit(rewrittenOver);
       verdicts = await verify(items, true, revision);
       rejectConfirmedGaps(
         verdicts,
