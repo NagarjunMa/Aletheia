@@ -32,7 +32,7 @@ import {
   displayedReviewedBody,
 } from "./verify-reviewed-paraphrase";
 
-export const REVIEWED_WORKFLOW_VERSION = "reviewed-writer-verifier-9";
+export const REVIEWED_WORKFLOW_VERSION = "reviewed-writer-verifier-10";
 export const reviewedWorkflowEnabled = (
   category?: ReviewedChannel["category"],
 ) =>
@@ -59,7 +59,6 @@ type DecisionReason =
   | "gap_supported"
   | "gap_inconclusive"
   | "gap_confirmed"
-  | "changed_contribution"
   | "unclear_wording"
   | "unverified_framing"
   | "missing_opportunity_proof"
@@ -72,7 +71,6 @@ type DraftRevision = {
   id: string;
   body?: string;
   length?: { actual: number; maximum: number; minimumReduction: number };
-  preserveContribution?: { text: string; factIds: string[] };
   suggestedFactIds?: string[];
   rejected: string[];
 };
@@ -385,11 +383,10 @@ export async function runReviewedGeneration(
   async function verify(
     items: readonly ReviewedVerifierItem[],
     repair: boolean,
-    revisions?: readonly DraftRevision[],
     mappingRetry = false,
   ) {
     return verifyReviewedParaphraseBatch(
-      { ...input, items, mappingRetry, ...(revisions ? { revisions } : {}) },
+      { ...input, items, mappingRetry },
       async ({ system, data, schema }) => {
         const tool = {
           name: "verify_reviewed_wording",
@@ -406,7 +403,6 @@ export async function runReviewedGeneration(
         });
         return toolInput(message, tool.name, input.observeCheck);
       },
-      !repair,
     );
   }
 
@@ -505,9 +501,7 @@ export async function runReviewedGeneration(
   // Only server-owned categories reach diagnostics. Repair instructions contain private text.
   function reasonCodes(verdict: Verdict): DecisionReason[] {
     const codes: DecisionReason[] = [];
-    if (verdict.overlength) codes.push("channel_limit");
     if (verdict.unclear) codes.push("unclear_wording");
-    if (verdict.changedContribution) codes.push("changed_contribution");
     if ("repair" in verdict)
       return verdict.repair === "limit"
         ? ["channel_limit"]
@@ -560,10 +554,7 @@ export async function runReviewedGeneration(
   ) {
     const limits = affected.flatMap((verdict) => {
       const measured =
-        verdict.overlength ??
-        ("repair" in verdict && verdict.repair === "limit"
-          ? verdict
-          : undefined);
+        "repair" in verdict && verdict.repair === "limit" ? verdict : undefined;
       if (!measured) return [];
       const { minimum, maximum, unit } = measured.constraint;
       return [
@@ -602,8 +593,7 @@ export async function runReviewedGeneration(
   }
   rejectConfirmedGaps(verdicts);
   const hasFormattingFailure =
-    verdicts.some(needsFormatting) &&
-    !verdicts.some((v) => v.overlength || v.unclear);
+    verdicts.some(needsFormatting) && !verdicts.some((v) => v.unclear);
   if (hasFormattingFailure) {
     if (!verdicts.every((verdict) => passes(verdict) || "gap" in verdict)) {
       decision(
@@ -625,9 +615,7 @@ export async function runReviewedGeneration(
     );
   const retryMapping =
     verdicts.some(mixedProof) &&
-    verdicts.every(
-      (v) => (passes(v) || mixedProof(v)) && !v.unclear && !v.overlength,
-    );
+    verdicts.every((v) => (passes(v) || mixedProof(v)) && !v.unclear);
   if (
     retryMapping ||
     (hasFormattingFailure && !verdicts.some((verdict) => "gap" in verdict))
@@ -636,7 +624,7 @@ export async function runReviewedGeneration(
       "reverify",
       verdicts.filter((v) => needsFormatting(v) || mixedProof(v)),
     );
-    verdicts = await verify(items, true, undefined, true);
+    verdicts = await verify(items, true, true);
     rejectConfirmedGaps(verdicts);
   } else {
     const revision = verdicts.flatMap<DraftRevision>((verdict, index) => {
@@ -650,19 +638,8 @@ export async function runReviewedGeneration(
             ],
           },
         ];
-      const measured = verdict.overlength;
-      const length = measured && {
-        actual: measured.actual,
-        maximum: measured.constraint.maximum,
-        minimumReduction: measured.actual - measured.constraint.maximum,
-      };
       const item = items[index]!;
       const editing = [
-        ...(length
-          ? [
-              "Fit the selected cap by removing at least minimumReduction characters, including spaces. Remove an optional thought whole, then rephrase complete thoughts. Retain only supported details. Preserve their actor, ownership, metrics, negation and qualifications.",
-            ]
-          : []),
         ...(verdict.unclear
           ? [
               "Rewrite the disconnected or ambiguous wording as a natural introduction. Make it clear who did what and why you are reaching out. Do not turn the note into a keyword list.",
@@ -673,7 +650,6 @@ export async function runReviewedGeneration(
         return [
           {
             id: verdict.id,
-            ...(length && "body" in item ? { body: item.body, length } : {}),
             rejected: [
               ...editing,
               verdict.repair === "limit"
@@ -683,37 +659,16 @@ export async function runReviewedGeneration(
             ],
           },
         ];
-      if (passes(verdict) && !length && !verdict.unclear) return [];
-      const primary =
-        length &&
-        passes(verdict) &&
-        !verdict.unclear &&
-        !needsFormatting(verdict)
-          ? verdict.claims.find((claim) => claim.scope === "candidate")
-          : undefined;
+      if (passes(verdict) && !verdict.unclear) return [];
       if (!("body" in item))
         throw new AtomicClaimValidationError("CLAIM_SCHEMA");
       return [
         {
           id: verdict.id,
           body: item.body,
-          ...(length ? { length } : {}),
-          ...(primary
-            ? {
-                preserveContribution: {
-                  text: primary.text,
-                  factIds: primary.refs.map((ref) => ref.id),
-                },
-              }
-            : {}),
           rejected: [
             ...editing,
-            ...(length ? keepOpportunity : []),
-            ...(primary
-              ? [
-                  "Only shorten the note. Read the entire prior note and preserve the contribution and all qualifications that affect it, including ones in another sentence.",
-                ]
-              : []),
+            ...keepOpportunity,
             ...(needsFormatting(verdict)
               ? [
                   "Keep separate assertions in separate sentences so every claim can be verified.",
@@ -763,11 +718,11 @@ export async function runReviewedGeneration(
       );
       const rewrittenOver = overLimit(items);
       if (rewrittenOver.length) rejectNoteLimit(rewrittenOver);
-      verdicts = await verify(items, true, revision);
+      verdicts = await verify(items, true);
       rejectConfirmedGaps(
         verdicts,
-        revision.flatMap(({ id, suggestedFactIds, preserveContribution }) =>
-          suggestedFactIds || preserveContribution ? [id] : [],
+        revision.flatMap(({ id, suggestedFactIds }) =>
+          suggestedFactIds ? [id] : [],
         ),
       );
     }
@@ -783,7 +738,7 @@ export async function runReviewedGeneration(
         verdict.repair === "limit" ? "CLAIM_COVERAGE" : "CLAIM_SOURCE",
       );
     }
-    if (verdict.unclear || verdict.overlength) {
+    if (verdict.unclear) {
       decision("reject", [verdict]);
       throw new AtomicClaimValidationError("CLAIM_COVERAGE");
     }

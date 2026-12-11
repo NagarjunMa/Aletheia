@@ -386,7 +386,6 @@ function batchVerdict(spans: unknown[]) {
 function linkedinVerdict(
   spans: unknown[],
   readability: "clear" | "unclear" = "clear",
-  continuity?: "preserved" | "changed",
 ) {
   return response("verify_reviewed_wording", {
     items: [
@@ -395,7 +394,6 @@ function linkedinVerdict(
         relevance: "relevant",
         readability,
         spans,
-        ...(continuity ? { continuity } : {}),
       },
     ],
   });
