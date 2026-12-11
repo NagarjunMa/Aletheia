@@ -208,18 +208,28 @@ function recipientNames(recipient: ReviewedRecipient) {
   return new Set([recipient.firstName, ...properNames(recipient.fullName)]);
 }
 
+/** Sentence openers that never name a person in a social span. */
+const SENTENCE_OPENER =
+  /^(?:Open|Would|Could|Can|Are|Is|Do|Let|Let's|Let’s|Happy|Glad|Looking|Please|Feel|Hope|I|I'd|I’d|I'm|I’m|I'll|I’ll|Keen|Love|Great|Sure|Excited|Interested|If|Any|Quick|Mind|Free|Available|Always|Good)$/u;
+
 /**
- * A capitalized word that is not sentence-initial, an honorific, an acronym
- * or part of the recipient's or sender's name, so it may name someone else.
+ * A capitalized word that is not an honorific, an acronym or part of the
+ * recipient's or sender's name, so it may name someone else. A sentence-initial
+ * word is also accepted when it is a known social opener.
  */
 function writesForeignCapital(spanText: string, allowed: ReadonlySet<string>) {
   return [...spanText.matchAll(/[\p{L}\p{M}\p{N}'’-]+/gu)].some(
     ({ 0: word, index }) =>
       /^\p{Lu}/u.test(word) &&
-      !/(?:^|[.!?]\s+)[^\p{L}\p{M}\p{N}\s]*$/u.test(spanText.slice(0, index)) &&
       !allowed.has(word) &&
       !HONORIFIC.test(word) &&
-      !(word.length >= 2 && word === word.toUpperCase()),
+      !(word.length >= 2 && word === word.toUpperCase()) &&
+      !(
+        /(?:^|[.!?]\s+)[^\p{L}\p{M}\p{N}\s]*$/u.test(
+          spanText.slice(0, index),
+        ) &&
+        (SOCIAL_WORD.test(word) || SENTENCE_OPENER.test(word))
+      ),
   );
 }
 
