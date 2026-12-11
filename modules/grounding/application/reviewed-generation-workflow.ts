@@ -32,7 +32,7 @@ import {
   displayedReviewedBody,
 } from "./verify-reviewed-paraphrase";
 
-export const REVIEWED_WORKFLOW_VERSION = "reviewed-writer-verifier-11";
+export const REVIEWED_WORKFLOW_VERSION = "reviewed-writer-verifier-13";
 export const reviewedWorkflowEnabled = (
   category?: ReviewedChannel["category"],
 ) =>
@@ -155,8 +155,11 @@ function toolInput(
   return block.input;
 }
 
-const KEEP_OPPORTUNITY_RULE =
-  "Keep one separate sentence stating a specific supported detail from the opportunity. Shorten the candidate sentence or remove courtesy wording instead.";
+// Live replay: naming the role is not proof, and a post sentence containing "I" or "my" is read as a
+// candidate claim. One plain sentence in the post's own terms is verified and released.
+const OPPORTUNITY_SENTENCE_RULE =
+  'Give the post its own sentence about the post, with no first-person words (I, my, me, we, our), stating one specific detail in the post\'s own terms, for example "The team is building an agent platform used by hundreds of people." Naming the role alone does not count. Do not add feelings or intent to that sentence.';
+const KEEP_OPPORTUNITY_RULE = `Keep one separate sentence stating a specific supported detail from the opportunity. ${OPPORTUNITY_SENTENCE_RULE} Shorten the candidate sentence or remove courtesy wording instead.`;
 
 export async function runReviewedGeneration(
   input: ReviewedChannel & {
@@ -295,8 +298,8 @@ export async function runReviewedGeneration(
       ? [
           ...writerRules,
           projectAttributionRule,
-          `Write at most ${wordBudget} words in total, including any greeting and invitation. The server also enforces ${noteMaximum} characters including spaces. Keep the key contribution and its qualifications. Write complete, connected thoughts that make clear who did what and why you are reaching out. Shorten repetition and optional courtesies first. Avoid em dashes.`,
-          `Write a short invitation for the stated intent. Include relevant concrete reviewed work. ${hasOpportunity ? "Reference a substantive detail from the supplied opportunity. A copied byline does not count." : "There is no substantive post. A concrete networking introduction is appropriate."} Lead with either. Express interest naturally. Personalize only from supplied facts. Generic AI usage alone does not demonstrate fit for a specific hiring problem. A greeting and closing are optional. Keep any invitation or courtesy in a separate sentence without factual claims. Never infer that a recruiter owns the hiring company or that the applicant performed the work described in the post.`,
+          `Write at most ${wordBudget} words in total, including any greeting and invitation. The server also enforces ${noteMaximum} characters including spaces. Keep the key contribution and its qualifications. Write about one reviewed project in a single candidate sentence. Do not append another project to it with plus, and or also; a second project needs its own sentence and its own words. Write complete, connected thoughts that make clear who did what and why you are reaching out. Shorten repetition and optional courtesies first. Avoid em dashes.`,
+          `Write a short invitation for the stated intent. Include relevant concrete reviewed work. ${hasOpportunity ? `Reference a substantive detail from the supplied opportunity. A copied byline does not count. ${OPPORTUNITY_SENTENCE_RULE} Reserve words for it within the word budget.` : "There is no substantive post. A concrete networking introduction is appropriate."} Lead with either. Express interest naturally. Personalize only from supplied facts. Generic AI usage alone does not demonstrate fit for a specific hiring problem. A greeting and closing are optional. Keep any invitation or courtesy in a separate sentence without factual claims. Never infer that a recruiter owns the hiring company or that the applicant performed the work described in the post.`,
           "When mentioning a founder, state who founded which company using explicit evidence. Standalone calls to apply or make contact do not describe the opportunity.",
         ].join("\n")
       : email

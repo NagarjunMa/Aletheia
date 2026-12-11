@@ -16,7 +16,7 @@ const fact = "I built an audit log for the Harbor Audit prototype.";
 const second = "I added an alert for failed payments.";
 const invite = "Open to connecting?";
 const KEEP_OPPORTUNITY =
-  "Keep one separate sentence stating a specific supported detail from the opportunity. Shorten the candidate sentence or remove courtesy wording instead.";
+  'Keep one separate sentence stating a specific supported detail from the opportunity. Give the post its own sentence about the post, with no first-person words (I, my, me, we, our), stating one specific detail in the post\'s own terms, for example "The team is building an agent platform used by hundreds of people." Naming the role alone does not count. Do not add feelings or intent to that sentence. Shorten the candidate sentence or remove courtesy wording instead.';
 const firstRoot = "evidence:harbor";
 const secondRoot = "evidence:lantern";
 const facts = [
@@ -3568,6 +3568,108 @@ describe("ALE-85 revival: real verifier outputs (live replay fixtures)", () => {
     const prompt = provider.mock.calls[0]![0].systemPrompt as string;
     expect(prompt).toMatch(/pilot, internal, prototype, sample/u);
     expect(prompt).toMatch(/Never describe the candidate's work with words/u);
+  });
+
+  it("asks for one first-person-free sentence about the post, in the first draft and the rewrite", async () => {
+    const { input, provider } = replay(300);
+    const { body, verifier } = liveReplayCases.inflatedProduction300;
+    provider
+      .mockResolvedValueOnce(writer(body))
+      .mockResolvedValueOnce(response("verify_reviewed_wording", verifier))
+      .mockResolvedValueOnce(writer(body))
+      .mockResolvedValueOnce(response("verify_reviewed_wording", verifier));
+    await runReviewedGeneration(input).catch(() => undefined);
+    const rule = /own sentence about the post[^.]*no first-person words/u;
+    expect(provider.mock.calls[0]![0].systemPrompt).toMatch(rule);
+    expect(provider.mock.calls[2]![0].userPrompt).toMatch(rule);
+  });
+
+  describe("sample size after a named metric (live replay)", () => {
+    const targetSentence =
+      "Seven engineers at a global investment firm are building an agentic platform with 500+ daily users.";
+    const refs = [
+      {
+        id: liveReplayFacts[0].id,
+        excerpt: liveReplayFacts[0].content,
+      },
+      {
+        id: liveReplayFacts[1].id,
+        excerpt: liveReplayFacts[1].content,
+      },
+    ];
+    const noteWith = (candidate: string) => {
+      const body = `${targetSentence} ${candidate} Happy to connect.`;
+      const verifier = {
+        items: [
+          {
+            id: "q1",
+            relevance: "relevant",
+            readability: "clear",
+            spans: [
+              {
+                text: targetSentence,
+                scope: "target",
+                verdict: "supported",
+                refs: [{ opportunitySentence: 3 }],
+              },
+              {
+                text: candidate,
+                scope: "candidate",
+                verdict: "supported",
+                refs,
+              },
+              {
+                text: "Happy to connect.",
+                scope: "neutral",
+                act: "invitation",
+                addressee: null,
+              },
+            ],
+          },
+        ],
+      };
+      return { body, verifier };
+    };
+    it("releases a faithful pilot sample size that follows the metric", async () => {
+      const { input, provider } = replay(300);
+      const { body, verifier } = noteWith(
+        "Built a refund agent that cut triage time 35% in a pilot of 200 requests.",
+      );
+      provider
+        .mockResolvedValueOnce(writer(body))
+        .mockResolvedValueOnce(response("verify_reviewed_wording", verifier));
+      await expect(runReviewedGeneration(input)).resolves.toBeDefined();
+      expect(provider).toHaveBeenCalledTimes(2);
+    });
+    it.each(["200 users", "250 requests"])(
+      "still rejects a changed sample size (%s)",
+      async (sample) => {
+        const { input, provider } = replay(300);
+        const { body, verifier } = noteWith(
+          `Built a refund agent that cut triage time 35% in a pilot of ${sample}.`,
+        );
+        provider
+          .mockResolvedValueOnce(writer(body))
+          .mockResolvedValueOnce(response("verify_reviewed_wording", verifier))
+          .mockResolvedValueOnce(writer(body))
+          .mockResolvedValueOnce(response("verify_reviewed_wording", verifier));
+        await expect(runReviewedGeneration(input)).rejects.toBeInstanceOf(
+          AtomicClaimValidationError,
+        );
+      },
+    );
+  });
+
+  it("limits a short LinkedIn note to one reviewed project", async () => {
+    const { input, provider } = replay(200);
+    const { body, verifier } = liveReplayCases.inflatedProduction200;
+    provider
+      .mockResolvedValueOnce(writer(body))
+      .mockResolvedValueOnce(response("verify_reviewed_wording", verifier));
+    await runReviewedGeneration(input).catch(() => undefined);
+    expect(provider.mock.calls[0]![0].systemPrompt).toMatch(
+      /one reviewed project in a single candidate sentence\. Do not append another project/u,
+    );
   });
 
   it("quotes the reviewed source in the rewrite request for a rejected claim", async () => {

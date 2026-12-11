@@ -203,7 +203,17 @@ async function runOnce(limit: Limit, index: number) {
         checks.push({ check, failed: detail === "rejected" }),
       admit: async () => ({ allowed: true, attemptId: "replay" }),
       provider: async (call: ReviewedProviderCall) => {
-        const message = await createReviewedWorkflowMessage(call);
+        // A stalled provider call must not hang the whole replay (one run hung for 15 minutes).
+        let timer: NodeJS.Timeout | undefined;
+        const message = await Promise.race([
+          createReviewedWorkflowMessage(call),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error("replay_provider_timeout")),
+              60_000,
+            );
+          }),
+        ]).finally(() => clearTimeout(timer));
         step += 1;
         const block = message.content[0];
         calls.push({

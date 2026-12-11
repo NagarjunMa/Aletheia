@@ -987,21 +987,23 @@ function conflictsWithEvidence(
         : claimMetric && numbers.some(({ metric }) => metric)
           ? numbers.filter(({ metric }) => !metric)
           : numbers;
+    const matches = (entry: (typeof numbers)[number]) =>
+      entry.value === value &&
+      entry.bound === claimBound &&
+      entry.precision === precision &&
+      entry.period === period &&
+      (!entry.entity || !entity || containsPhrase(entry.entity, entity)) &&
+      (!entry.direction || !direction || entry.direction === direction) &&
+      (!entry.setting ||
+        entry.setting === setting ||
+        (!setting && inheritedLimitedContext)) &&
+      entry.cadence === cadence &&
+      entry.condition === condition;
+    // A counted sample ("a pilot of 200 requests") is not the measured metric. Naming the metric
+    // earlier in the claim must not hide it, but the source must state the same count and entity.
     if (
-      !comparable.some(
-        (entry) =>
-          entry.value === value &&
-          entry.bound === claimBound &&
-          entry.precision === precision &&
-          entry.period === period &&
-          (!entry.entity || !entity || containsPhrase(entry.entity, entity)) &&
-          (!entry.direction || !direction || entry.direction === direction) &&
-          (!entry.setting ||
-            entry.setting === setting ||
-            (!setting && inheritedLimitedContext)) &&
-          entry.cadence === cadence &&
-          entry.condition === condition,
-      )
+      !comparable.some(matches) &&
+      !(entity && numbers.some((entry) => entry.entity && matches(entry)))
     )
       return true;
   }
