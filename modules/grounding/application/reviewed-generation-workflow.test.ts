@@ -1944,7 +1944,7 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       opening = target(hp, hp);
     const unsupported = "I earned a robotics fellowship.";
     const body = [work.text, unsupported, opening.text].join(" ");
-    provider.mockResolvedValueOnce(note(body)).mockResolvedValueOnce(
+    const verdict = () =>
       linkedinVerdict([
         { ...work, refs: [...work.refs, ...opening.refs] },
         {
@@ -1954,12 +1954,17 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
           refs: [],
         },
         opening,
-      ]),
-    );
+      ]);
+    // The adverse finding is never erased by re-segmenting; it gets its one rewrite, which repeats it.
+    provider
+      .mockResolvedValueOnce(note(body))
+      .mockResolvedValueOnce(verdict())
+      .mockResolvedValueOnce(note(body))
+      .mockResolvedValueOnce(verdict());
     await expect(runReviewedGeneration(input)).rejects.toMatchObject({
       code: "CLAIM_SUPPORT",
     });
-    expect(provider).toHaveBeenCalledTimes(2);
+    expect(provider).toHaveBeenCalledTimes(4);
     expect(recheck).not.toHaveBeenCalled();
   });
   it("keeps an independent irrelevant verdict when citations mix", async () => {
@@ -1967,24 +1972,26 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
     const work = contribution(1),
       opening = target(hp, hp);
     const mixed = { ...work, refs: [...work.refs, ...opening.refs] };
+    const verdict = () =>
+      response("verify_reviewed_wording", {
+        items: [
+          {
+            id: "q1",
+            readability: "clear",
+            relevance: "irrelevant",
+            spans: [mixed, opening],
+          },
+        ],
+      });
     provider
       .mockResolvedValueOnce(note(work.text + " " + hp))
-      .mockResolvedValueOnce(
-        response("verify_reviewed_wording", {
-          items: [
-            {
-              id: "q1",
-              readability: "clear",
-              relevance: "irrelevant",
-              spans: [mixed, opening],
-            },
-          ],
-        }),
-      );
+      .mockResolvedValueOnce(verdict())
+      .mockResolvedValueOnce(note(work.text + " " + hp))
+      .mockResolvedValueOnce(verdict());
     await expect(runReviewedGeneration(input)).rejects.toMatchObject({
       code: "CLAIM_SUPPORT",
     });
-    expect(provider).toHaveBeenCalledTimes(2);
+    expect(provider).toHaveBeenCalledTimes(4);
     expect(recheck).not.toHaveBeenCalled();
   });
   it.each(["unknown fact", "fabricated excerpt"])(
@@ -3549,19 +3556,21 @@ describe("ALE-85 revival: real verifier outputs (live replay fixtures)", () => {
     },
   );
 
-  // KNOWN GAP, not desired behavior. Every span here is "supported", yet the server rejects the
-  // note with a bare CLAIM_SUPPORT (the attribution-rule branch in readParaphraseVerdict).
-  // It is the failure class that phase 2 (docs/superpowers plan) intends to downgrade. Delete
-  // this test, or invert it, when that lands.
-  it("currently rejects a benign all-supported note without a rewrite", async () => {
-    const { input, provider } = replay(300);
-    const { body, verifier } = liveReplayCases.benignRejected300;
+  // Live replay: the writer called an internal pilot "in production" and the server also tripped
+  // an attribution rule. That used to throw a bare CLAIM_SUPPORT with a call still unspent. An
+  // adverse note must reach the single rewrite, and must still never release if it is repeated.
+  it("gives an adverse note that trips an attribution rule its one rewrite", async () => {
+    const { input, provider, recheck } = replay(300);
+    const { body, verifier } = liveReplayCases.attributionAdverse300;
     provider
+      .mockResolvedValueOnce(writer(body))
+      .mockResolvedValueOnce(response("verify_reviewed_wording", verifier))
       .mockResolvedValueOnce(writer(body))
       .mockResolvedValueOnce(response("verify_reviewed_wording", verifier));
     await expect(runReviewedGeneration(input)).rejects.toMatchObject({
       code: "CLAIM_SUPPORT",
     });
-    expect(provider).toHaveBeenCalledTimes(2);
+    expect(provider).toHaveBeenCalledTimes(4);
+    expect(recheck).not.toHaveBeenCalled();
   });
 });

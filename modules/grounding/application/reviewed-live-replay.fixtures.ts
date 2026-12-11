@@ -132,7 +132,7 @@ export const liveReplayCases = {
       ],
     },
   },
-  benignRejected300: {
+  attributionAdverse300: {
     body: "I build agents in production: a refund review agent that cut manual triage 35% on 200 requests, plus retrieval-augmented support search and audit logging for agent tool calls. The Applied AI role at your investment firm caught my attention. Happy to connect.",
     verifier: {
       items: [

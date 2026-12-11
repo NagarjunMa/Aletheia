@@ -1641,17 +1641,16 @@ function readParaphraseVerdict(
   )
     rejectCoverage("span_completeness");
   // Validate every citation and the complete span coverage before paying for repair.
-  if (attributionRules.size) {
-    // Re-segmenting citations must never erase an independent adverse finding.
-    if (
-      result.data.relevance === "irrelevant" ||
-      claims.some((claim) => claim.verdict !== "supported") ||
-      needsFramingRepair ||
-      !formattingAnchored
-    )
-      throw new AtomicClaimValidationError("CLAIM_SUPPORT");
+  const adverse =
+    result.data.relevance === "irrelevant" ||
+    claims.some((claim) => claim.verdict !== "supported") ||
+    needsFramingRepair ||
+    !formattingAnchored;
+  // An ambiguous attribution on an otherwise clean note is re-mapped once. An adverse finding is
+  // never erased by re-segmenting: the note is ineligible and falls through to the single
+  // rewrite, which is itself fully reverified, rather than ending in a bare rejection.
+  if (attributionRules.size && !adverse)
     throw new AmbiguousAttribution([...attributionRules]);
-  }
   // An excerpt that was never located must not reach release even if the check above changes.
   if (claims.some((claim) => unlocatedClaims.has(claim)))
     throw new AtomicClaimValidationError("CLAIM_SOURCE");
