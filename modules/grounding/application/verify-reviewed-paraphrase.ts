@@ -194,6 +194,74 @@ function samePhrase(left: string, right: string) {
 }
 
 const HONORIFIC = /^(?:Mr|Mrs|Ms|Mx|Dr|Prof)$/u;
+/** All-caps words at least this long are treated as acronyms, not names. */
+const MIN_ACRONYM_LENGTH = 2;
+/** Words that introduce an addressed name ("Hi Alex,", "Thanks Alex!"). */
+const GREETING_WORDS = [
+  "Hi",
+  "Hello",
+  "Hey",
+  "Dear",
+  "Thanks",
+  "Thank you",
+  "Greetings",
+  "Morning",
+  "morning",
+  "Afternoon",
+  "afternoon",
+  "Evening",
+  "evening",
+];
+/** Social words that never name a person. */
+const SOCIAL_WORDS = new Set([
+  "Hi",
+  "Hello",
+  "Hey",
+  "Dear",
+  "Thanks",
+  "Thank",
+  "Cheers",
+  "Best",
+  "Regards",
+  "Sincerely",
+  "Again",
+  "Sure",
+  "Absolutely",
+  "Great",
+  "Congrats",
+  "Congratulations",
+  "Welcome",
+  "Yes",
+  "Also",
+  "Morning",
+  "Afternoon",
+  "Evening",
+  "Greetings",
+]);
+/** Sentence-initial words that never name a person (no name-like words). */
+const OPENERS = new Set([
+  ...SOCIAL_WORDS,
+  ...["Open", "Would", "Could", "Can", "Are", "Is", "Do", "Should", "Want"],
+  ...["Let", "Let's", "Let’s", "Happy", "Glad", "Looking", "Please", "Feel"],
+  ...["Keen", "Love", "Excited", "Interested", "If", "Any", "Quick", "Mind"],
+  ...["Free", "Available", "Always", "Good", "Connecting", "Hope"],
+  ...["You", "Your", "You're", "You’re", "Yours", "We", "We'd", "We’d"],
+  ...["We're", "We’re", "Our", "My", "It", "It's", "It’s", "This", "That"],
+]);
+/** Capitalized words that never name a person in any position. */
+const ANYWHERE_WORDS = new Set([
+  ...["I", "I'm", "I’m", "I'd", "I’d", "I'll", "I’ll", "I've", "I’ve"],
+  "LinkedIn",
+]);
+/**
+ * A capitalized word in an addressed position: span or clause start, or after
+ * a greeting word, and followed by punctuation or the end of the span. Global:
+ * use only with `matchAll`, which clones it, never `exec` or `test`.
+ */
+const ADDRESSED_NAME = new RegExp(
+  String.raw`(?:^|[,;:!?.]\s+|\b(?:${GREETING_WORDS.join("|")})\s+)(\p{Lu}[\p{L}\p{M}'’-]*)(?=\s*(?:[,;:!?.]|$))`,
+  "gu",
+);
 
 /** Capitalized name-like words, excluding honorifics. */
 function properNames(value: string) {
@@ -208,65 +276,15 @@ function recipientNames(recipient: ReviewedRecipient) {
   return new Set([recipient.firstName, ...properNames(recipient.fullName)]);
 }
 
-/** Sentence openers that never name a person in a social span. */
-const SENTENCE_OPENER =
-  /^(?:Open|Would|Could|Can|Are|Is|Do|Let|Let's|Let’s|Happy|Glad|Looking|Please|Feel|Hope|I|I'd|I’d|I'm|I’m|I'll|I’ll|Keen|Love|Great|Sure|Excited|Interested|If|Any|Quick|Mind|Free|Available|Always|Good)$/u;
-
-/**
- * A capitalized word that is not an honorific, an acronym or part of the
- * recipient's or sender's name, so it may name someone else. A sentence-initial
- * word is also accepted when it is a known social opener.
- */
-function writesForeignCapital(spanText: string, allowed: ReadonlySet<string>) {
-  return [...spanText.matchAll(/[\p{L}\p{M}\p{N}'’-]+/gu)].some(
-    ({ 0: word, index }) =>
-      /^\p{Lu}/u.test(word) &&
-      !allowed.has(word) &&
-      !HONORIFIC.test(word) &&
-      !(word.length >= 2 && word === word.toUpperCase()) &&
-      !(
-        /(?:^|[.!?]\s+)[^\p{L}\p{M}\p{N}\s]*$/u.test(
-          spanText.slice(0, index),
-        ) &&
-        (SOCIAL_WORD.test(word) || SENTENCE_OPENER.test(word))
-      ),
+/** A capitalized word that cannot name anyone outside `allowed`. */
+function isExemptCapital(word: string, allowed: ReadonlySet<string>) {
+  return (
+    allowed.has(word) ||
+    ANYWHERE_WORDS.has(word) ||
+    HONORIFIC.test(word) ||
+    (word.length >= MIN_ACRONYM_LENGTH && word === word.toUpperCase())
   );
 }
-
-/**
- * Whether a neutral social span may address someone other than the
- * corroborated recipient. A label is trusted only when the span writes it and
- * it is exactly the recipient's first or full name; any other accepted label
- * (unwritten, partial, or naming no one, such as "you") requires that the span
- * write no other capitalized name.
- */
-function socialAddresseeConflict(
-  spanText: string,
-  addressee: string | null,
-  recipient: ReviewedRecipient | undefined,
-  candidateFullName: string,
-) {
-  if (addressesOtherPerson(spanText, recipient, candidateFullName)) return true;
-  if (!addressee?.trim()) return false;
-  if (!recipient) return true;
-  const allowed = recipientNames(recipient);
-  const named = properNames(addressee);
-  if (named.some((word) => !allowed.has(word))) return true;
-  if (
-    containsPhrase(spanText, addressee) &&
-    [recipient.firstName, recipient.fullName].some((name) =>
-      samePhrase(name, addressee),
-    )
-  )
-    return false;
-  for (const word of properNames(candidateFullName)) allowed.add(word);
-  return writesForeignCapital(spanText, allowed);
-}
-
-const ADDRESSED_NAME =
-  /(?:^|[,;:!?.]\s+|\b(?:Hi|Hello|Hey|Dear|Thanks|Thank you|[Mm]orning|[Aa]fternoon|[Ee]vening|Greetings)\s+)(\p{Lu}[\p{L}\p{M}'’-]*)(?=\s*(?:[,;:!?.]|$))/gu;
-const SOCIAL_WORD =
-  /^(?:Hi|Hello|Hey|Dear|Thanks|Thank|Cheers|Best|Regards|Sincerely|Again|Sure|Absolutely|Great|Congrats|Congratulations|Welcome|Yes|Also|Morning|Afternoon|Evening|Greetings)$/u;
 
 /**
  * Names the span text itself addresses (for example "Alex, open to connecting?"
@@ -282,11 +300,71 @@ function addressesOtherPerson(
   const allowed = new Set(properNames(candidateFullName));
   if (recipient)
     for (const word of recipientNames(recipient)) allowed.add(word);
-  return [...spanText.matchAll(ADDRESSED_NAME)].some(([, word]) => {
-    if (!word || HONORIFIC.test(word) || SOCIAL_WORD.test(word)) return false;
-    if (word.length >= 2 && word === word.toUpperCase()) return false;
-    return !allowed.has(word);
-  });
+  return [...spanText.matchAll(ADDRESSED_NAME)].some(
+    ([, word]) =>
+      !!word && !SOCIAL_WORDS.has(word) && !isExemptCapital(word, allowed),
+  );
+}
+
+/**
+ * A capitalized word that may name someone outside `allowed`. A
+ * sentence-initial word (span start, or after `.`, `!` or `?` and whitespace)
+ * is also accepted when it is a known opener.
+ */
+function writesForeignCapital(spanText: string, allowed: ReadonlySet<string>) {
+  let sentenceStart = true;
+  for (const [token] of spanText.matchAll(
+    /[.!?](?=\s)|[\p{L}\p{M}\p{N}'’-]+/gu,
+  )) {
+    if (/^[.!?]$/u.test(token)) {
+      sentenceStart = true;
+      continue;
+    }
+    const initial = sentenceStart;
+    sentenceStart = false;
+    if (!/^\p{Lu}/u.test(token) || isExemptCapital(token, allowed)) continue;
+    if (initial && OPENERS.has(token)) continue;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a neutral social span may address someone other than the
+ * corroborated recipient. Decided in order:
+ * 1. The span writes an addressed name outside the recipient's and sender's
+ *    names ("Alex, open to connecting?"): conflict, whatever the label.
+ * 2. No label: no conflict (the verifier claims no addressee).
+ * 3. A label without a corroborated recipient: conflict. This includes "you",
+ *    matching the previous check.
+ * 4. A label naming anyone outside the recipient's name: conflict.
+ * 5. Rule B: the span writes the label and it is exactly the recipient's first
+ *    or full name: no conflict.
+ * 6. Rule C, every other label (unwritten, partial, or naming no one such as
+ *    "you"): no conflict only if the span writes no other capitalized name.
+ * Lowercase or particle names (for example "de la Cruz") are not detected;
+ * that gap is accepted.
+ */
+function socialAddresseeConflict(
+  spanText: string,
+  addressee: string | null,
+  recipient: ReviewedRecipient | undefined,
+  candidateFullName: string,
+) {
+  if (addressesOtherPerson(spanText, recipient, candidateFullName)) return true;
+  if (!addressee?.trim()) return false;
+  if (!recipient) return true;
+  const allowed = recipientNames(recipient);
+  if (properNames(addressee).some((word) => !allowed.has(word))) return true;
+  if (
+    containsPhrase(spanText, addressee) &&
+    [recipient.firstName, recipient.fullName].some((name) =>
+      samePhrase(name, addressee),
+    )
+  )
+    return false;
+  for (const word of properNames(candidateFullName)) allowed.add(word);
+  return writesForeignCapital(spanText, allowed);
 }
 
 function unsupportedLinkedinAttribution(
