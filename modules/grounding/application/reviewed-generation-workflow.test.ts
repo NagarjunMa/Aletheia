@@ -3490,3 +3490,44 @@ describe("ALE-85 recovery: excerpt transcription tolerance", () => {
     expect(recheck).not.toHaveBeenCalled();
   });
 });
+
+describe("ALE-85 revival: LinkedIn word budget", () => {
+  it.each([
+    [200, 26],
+    [300, 40],
+  ] as const)(
+    "tells the %i-character LinkedIn writer to use at most %i words",
+    async (limit, words) => {
+      const { input, provider } = workflow({
+        connectionNoteLimit: limit,
+        deadline: performance.now() + 2_000,
+      });
+      await runReviewedGeneration(input);
+      const { systemPrompt } = provider.mock.calls[0]![0];
+      expect(systemPrompt).toContain(
+        `Write at most ${words} words in total, including any greeting and invitation.`,
+      );
+      expect(systemPrompt).toContain(
+        `The server also enforces ${limit} characters including spaces.`,
+      );
+    },
+  );
+
+  it.each(["cold_email", "linkedin_inmail", "yc_application"] as const)(
+    "leaves the %s writer prompt without a word budget",
+    async (category) => {
+      const { input, provider } = workflow({
+        category,
+        ...(category === "yc_application"
+          ? {}
+          : { emailMode: "follow_up" as const }),
+        deadline: performance.now() + 2_000,
+      });
+      // Only the writer request matters. The verifier mock may reject the draft.
+      await runReviewedGeneration(input).catch(() => undefined);
+      expect(provider.mock.calls[0]![0].systemPrompt).not.toMatch(
+        /Write at most \d+ words in total/u,
+      );
+    },
+  );
+});

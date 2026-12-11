@@ -1,7 +1,12 @@
 import { NEGATIVE_LEXICON } from "@/lib/ai/prompts/linkedin-connection";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { resolveOutputConstraint } from "@/lib/ai/output-constraints";
+import {
+  AVG_CHARS_PER_WORD,
+  LINKEDIN_NOTE_WORD_BUDGET,
+  resolveOutputConstraint,
+  type LinkedinConnectionNoteLimit,
+} from "@/lib/ai/output-constraints";
 import { recordMeasurement } from "@/lib/provider-attempt-timing";
 import type { SafeLogger } from "@/lib/logger";
 import type { ObserveReviewedCheck } from "@/lib/generation-timing";
@@ -258,12 +263,17 @@ export async function runReviewedGeneration(
       ? "Following up"
       : "A brief introduction"
     : undefined;
+  const noteMaximum =
+    input.category === "linkedin_connection"
+      ? (resolveOutputConstraint(input).maximum as LinkedinConnectionNoteLimit)
+      : undefined;
+  const wordBudget = noteMaximum && LINKEDIN_NOTE_WORD_BUDGET[noteMaximum];
   const instructions =
     input.category === "linkedin_connection"
       ? [
           ...writerRules,
           projectAttributionRule,
-          "Compose within the supplied character maximum, counting spaces. Keep the key contribution and its qualifications. Write complete, connected thoughts that make clear who did what and why you are reaching out. Shorten repetition and optional courtesies first. Avoid em dashes.",
+          `Write at most ${wordBudget} words in total, including any greeting and invitation. The server also enforces ${noteMaximum} characters including spaces. Keep the key contribution and its qualifications. Write complete, connected thoughts that make clear who did what and why you are reaching out. Shorten repetition and optional courtesies first. Avoid em dashes.`,
           `Write a short invitation for the stated intent. Include relevant concrete reviewed work. ${hasOpportunity ? "Reference a substantive detail from the supplied opportunity. A copied byline does not count." : "There is no substantive post. A concrete networking introduction is appropriate."} Lead with either. Express interest naturally. Personalize only from supplied facts. Generic AI usage alone does not demonstrate fit for a specific hiring problem. A greeting and closing are optional. Keep any invitation or courtesy in a separate sentence without factual claims. Never infer that a recruiter owns the hiring company or that the applicant performed the work described in the post.`,
           "When mentioning a founder, state who founded which company using explicit evidence. Standalone calls to apply or make contact do not describe the opportunity.",
         ].join("\n")
