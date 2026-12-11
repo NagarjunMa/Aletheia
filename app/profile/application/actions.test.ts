@@ -157,6 +157,17 @@ describe("candidate application profile actions", () => {
     },
   );
 
+  it("reports every over-long field at once", async () => {
+    const result = await saveCandidateEvidence({
+      ...validEvidence,
+      actions: "x".repeat(601),
+      outcome: "y".repeat(601),
+    });
+    expect(result).toMatchObject({ ok: false });
+    expect(result.ok ? "" : result.error).toContain("personally did");
+    expect(result.ok ? "" : result.error).toContain("Outcome");
+  });
+
   it("returns the server identity and revision of the inserted evidence", async () => {
     const query = savedRowQuery(savedEvidenceRow);
     const insert = vi.fn().mockReturnValue(query);

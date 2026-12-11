@@ -382,7 +382,9 @@ export async function saveCandidateEvidence(
   const parsed = candidateEvidenceInputSchema.safeParse(input);
   if (!parsed.success) {
     return validationError(
-      parsed.error.issues[0]?.message ?? "Invalid evidence story",
+      [...new Set(parsed.error.issues.map(({ message }) => message))].join(
+        " ",
+      ) || "Invalid evidence story",
     );
   }
 

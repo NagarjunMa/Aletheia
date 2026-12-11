@@ -191,7 +191,7 @@ export default function FactReview({
           {MAX_FACT_EXCERPT} characters.
         </p>
       ))}
-      {excerpts.length === 0 && (
+      {excerpts.length === 0 && tooLong.length === 0 && (
         <p role="status" className="text-sm text-muted-foreground">
           Add a complete saved entry or edit the project to write a shorter
           action, reason or outcome with its qualifications.

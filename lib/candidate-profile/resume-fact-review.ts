@@ -5,6 +5,7 @@ import { MAX_RESUME_TEXT_LENGTH } from "@/lib/resumes/contracts";
 import {
   candidateFactSchema,
   candidateFactsSchema,
+  MAX_FACT_EXCERPT,
   MAX_REVIEWED_FACTS,
   prepareFactReview,
   type CandidateFact,
@@ -45,7 +46,7 @@ function canReview(excerpt: string) {
   const normalized = excerpt.normalize("NFKC");
   return (
     excerpt.length >= 24 &&
-    excerpt.length <= 600 &&
+    excerpt.length <= MAX_FACT_EXCERPT &&
     hasWorkStatement(excerpt) &&
     !privateDetails.test(normalized) &&
     isGroundedTextSafe(normalized, "general") &&
@@ -96,7 +97,7 @@ function resumePassages(text: string) {
     [];
   for (const [index, { excerpt, containsWork }] of passages.entries()) {
     if (!containsWork) continue;
-    if (excerpt.length < 24 || excerpt.length > 600) continue;
+    if (excerpt.length < 24 || excerpt.length > MAX_FACT_EXCERPT) continue;
     const key = normalizeExcerpt(excerpt);
     if (seen.has(key) || !canReview(excerpt)) continue;
     seen.add(key);
