@@ -6,6 +6,11 @@ import {
   runReviewedGeneration,
 } from "./reviewed-generation-workflow";
 import { AtomicClaimValidationError } from "./validate-atomic-claims";
+import {
+  liveReplayCases,
+  liveReplayFacts,
+  liveReplayPost,
+} from "./reviewed-live-replay.fixtures";
 
 const fact = "I built an audit log for the Harbor Audit prototype.";
 const second = "I added an alert for failed payments.";
@@ -3495,6 +3500,68 @@ describe("ALE-85 revival: fit LinkedIn notes before verification", () => {
     await expect(runReviewedGeneration(input)).rejects.toBeInstanceOf(
       ReviewedNoteLimitError,
     );
+    expect(provider).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("ALE-85 revival: real verifier outputs (live replay fixtures)", () => {
+  function replay(limit: 200 | 300) {
+    const run = workflow({
+      opportunity: liveReplayPost,
+      connectionNoteLimit: limit,
+      recipientContext:
+        "Background image\n\nCal Carlisle\n\nAI Search Partner\n\nAbout",
+      recipientFirstName: "Cal",
+      deadline: performance.now() + 2_000,
+    });
+    run.input.evidence = {
+      ...run.input.evidence,
+      facts: liveReplayFacts.map((fact) => ({ ...fact })) as never,
+      projectTitles: new Map(
+        liveReplayFacts.map(({ rootId, title }) => [rootId, title]),
+      ),
+    };
+    run.provider.mockReset();
+    return run;
+  }
+  const writer = (body: string) =>
+    response("return_reviewed_wording", { items: [{ id: "q1", body }] });
+
+  it.each([
+    ["inflatedProduction200", 200],
+    ["inflatedProduction300", 300],
+  ] as const)(
+    "never releases a note that turns an internal pilot into production (%s)",
+    async (name, limit) => {
+      const { input, provider, recheck } = replay(limit);
+      const { body, verifier } = liveReplayCases[name];
+      // The model repeats the inflated claim on its single rewrite.
+      provider
+        .mockResolvedValueOnce(writer(body))
+        .mockResolvedValueOnce(response("verify_reviewed_wording", verifier))
+        .mockResolvedValueOnce(writer(body))
+        .mockResolvedValueOnce(response("verify_reviewed_wording", verifier));
+      await expect(runReviewedGeneration(input)).rejects.toBeInstanceOf(
+        AtomicClaimValidationError,
+      );
+      expect(provider.mock.calls.length).toBeLessThanOrEqual(4);
+      expect(recheck).not.toHaveBeenCalled();
+    },
+  );
+
+  // KNOWN GAP, not desired behavior. Every span here is "supported", yet the server rejects the
+  // note with a bare CLAIM_SUPPORT (the attribution-rule branch in readParaphraseVerdict).
+  // It is the failure class that phase 2 (docs/superpowers plan) intends to downgrade. Delete
+  // this test, or invert it, when that lands.
+  it("currently rejects a benign all-supported note without a rewrite", async () => {
+    const { input, provider } = replay(300);
+    const { body, verifier } = liveReplayCases.benignRejected300;
+    provider
+      .mockResolvedValueOnce(writer(body))
+      .mockResolvedValueOnce(response("verify_reviewed_wording", verifier));
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_SUPPORT",
+    });
     expect(provider).toHaveBeenCalledTimes(2);
   });
 });

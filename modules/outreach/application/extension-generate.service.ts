@@ -1846,7 +1846,9 @@ async function handlePost(
           success: false,
           error: "Note does not fit",
           message:
-            "Your verified evidence doesn't fit this note length. Try 300 characters or choose shorter evidence.",
+            failureConnectionNoteLimit === 200
+              ? "Your verified evidence doesn't fit this note length. Try 300 characters or choose shorter evidence."
+              : "Your verified evidence doesn't fit this note length. Choose shorter evidence.",
           code: "INSUFFICIENT_GROUNDING",
           linkedinGuidance: {
             reason: "note_limit",
