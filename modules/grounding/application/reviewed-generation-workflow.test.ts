@@ -3556,6 +3556,36 @@ describe("ALE-85 revival: real verifier outputs (live replay fixtures)", () => {
     },
   );
 
+  it("tells the writer to keep source qualifiers and not borrow the post's wording", async () => {
+    const { input, provider } = replay(300);
+    const { body, verifier } = liveReplayCases.inflatedProduction300;
+    provider
+      .mockResolvedValueOnce(writer(body))
+      .mockResolvedValueOnce(response("verify_reviewed_wording", verifier))
+      .mockResolvedValueOnce(writer(body))
+      .mockResolvedValueOnce(response("verify_reviewed_wording", verifier));
+    await runReviewedGeneration(input).catch(() => undefined);
+    const prompt = provider.mock.calls[0]![0].systemPrompt as string;
+    expect(prompt).toMatch(/pilot, internal, prototype, sample/u);
+    expect(prompt).toMatch(/Never describe the candidate's work with words/u);
+  });
+
+  it("quotes the reviewed source in the rewrite request for a rejected claim", async () => {
+    const { input, provider } = replay(300);
+    const { body, verifier } = liveReplayCases.inflatedProduction300;
+    provider
+      .mockResolvedValueOnce(writer(body))
+      .mockResolvedValueOnce(response("verify_reviewed_wording", verifier))
+      .mockResolvedValueOnce(writer(body))
+      .mockResolvedValueOnce(response("verify_reviewed_wording", verifier));
+    await runReviewedGeneration(input).catch(() => undefined);
+    const rewrite = provider.mock.calls[2]![0];
+    expect(rewrite.userPrompt).toContain("In an internal pilot it cut manual");
+    expect(rewrite.userPrompt).toMatch(
+      /Keep every qualifier the source states/u,
+    );
+  });
+
   // Live replay: the writer called an internal pilot "in production" and the server also tripped
   // an attribution rule. That used to throw a bare CLAIM_SUPPORT with a call still unspent. An
   // adverse note must reach the single rewrite, and must still never release if it is repeated.
