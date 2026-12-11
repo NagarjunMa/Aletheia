@@ -225,9 +225,9 @@ function writesForeignCapital(spanText: string, allowed: ReadonlySet<string>) {
 
 /**
  * Whether a neutral social span may address someone other than the
- * corroborated recipient. The verifier's label is trusted as written text only
- * when the span writes it; an unwritten label is accepted only when it names
- * the recipient and the span writes no other capitalized name.
+ * corroborated recipient. A label naming the recipient is trusted when the
+ * span writes it; any other accepted label (unwritten, or naming no one, such
+ * as "you") requires that the span write no other capitalized name.
  */
 function socialAddresseeConflict(
   spanText: string,
@@ -239,8 +239,9 @@ function socialAddresseeConflict(
   if (!addressee?.trim()) return false;
   if (!recipient) return true;
   const allowed = recipientNames(recipient);
-  if (properNames(addressee).some((word) => !allowed.has(word))) return true;
-  if (containsPhrase(spanText, addressee)) return false;
+  const named = properNames(addressee);
+  if (named.some((word) => !allowed.has(word))) return true;
+  if (named.length && containsPhrase(spanText, addressee)) return false;
   for (const word of properNames(candidateFullName)) allowed.add(word);
   return writesForeignCapital(spanText, allowed);
 }
