@@ -2747,6 +2747,48 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       addressee,
       text,
     });
+    type Span = { text: string };
+    function run(
+      spans: Span[],
+      recipientContext: string | null = chromeProfile,
+    ) {
+      const { input, provider, recheck } = fixture(hp, 300);
+      if (recipientContext === null) {
+        delete input.recipientContext;
+        delete input.recipientFirstName;
+      } else input.recipientContext = recipientContext;
+      const observeCheck = vi.fn();
+      input.observeCheck = observeCheck;
+      const body = spans.map((span) => span.text).join(" ");
+      provider
+        .mockResolvedValueOnce(note(body))
+        .mockResolvedValueOnce(linkedinVerdict(spans));
+      return {
+        body,
+        provider,
+        recheck,
+        observeCheck,
+        result: runReviewedGeneration(input),
+      };
+    }
+    async function expectReleased(spans: Span[]) {
+      const { body, provider, recheck, result } = run(spans);
+      await expect(result).resolves.toMatchObject({ drafts: [{ body }] });
+      expect(provider).toHaveBeenCalledTimes(2);
+      expect(recheck).toHaveBeenCalledTimes(1);
+    }
+    async function expectRejected(
+      spans: Span[],
+      recipientContext?: string | null,
+    ) {
+      const { recheck, observeCheck, result } = run(spans, recipientContext);
+      await expect(result).rejects.toMatchObject({ code: "CLAIM_COVERAGE" });
+      expect(observeCheck).toHaveBeenCalledWith(
+        "addressee_mismatch",
+        "rejected",
+      );
+      expect(recheck).not.toHaveBeenCalled();
+    }
     it.each([
       ["the full name on the greeting", "Cal Carlisle", null],
       ["an honorific and last name on the greeting", "Mr. Carlisle", null],
@@ -2759,25 +2801,13 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       ["a pronoun on the invitation", "Cal", "you"],
     ])(
       "releases an accurate note when the verifier labels %s",
-      async (_case, greetingLabel, invitationLabel) => {
-        const { input, provider, recheck } = fixture(hp, 300);
-        input.recipientContext = chromeProfile;
-        const spans = [
+      (_case, greetingLabel, invitationLabel) =>
+        expectReleased([
           greeting(greetingLabel),
           contribution(1),
           target(hp, hp),
           invitation(invitationLabel),
-        ];
-        const body = spans.map((span) => span.text).join(" ");
-        provider
-          .mockResolvedValueOnce(note(body))
-          .mockResolvedValueOnce(linkedinVerdict(spans));
-        await expect(runReviewedGeneration(input)).resolves.toMatchObject({
-          drafts: [{ body }],
-        });
-        expect(provider).toHaveBeenCalledTimes(2);
-        expect(recheck).toHaveBeenCalledTimes(1);
-      },
+        ]),
     );
     it.each([
       ["a different person", "Alex", "Alex, open to connecting?"],
@@ -2786,24 +2816,13 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
         "Cal Rivera",
         "Cal, is Rivera open to connecting?",
       ],
-    ])("rejects an invitation that names %s", async (_case, label, text) => {
-      const { input, provider, recheck } = fixture(hp, 300);
-      input.recipientContext = chromeProfile;
-      const observeCheck = vi.fn();
-      input.observeCheck = observeCheck;
-      const spans = [contribution(1), target(hp, hp), invitation(label, text)];
-      provider
-        .mockResolvedValueOnce(note(spans.map((span) => span.text).join(" ")))
-        .mockResolvedValueOnce(linkedinVerdict(spans));
-      await expect(runReviewedGeneration(input)).rejects.toMatchObject({
-        code: "CLAIM_COVERAGE",
-      });
-      expect(observeCheck).toHaveBeenCalledWith(
-        "addressee_mismatch",
-        "rejected",
-      );
-      expect(recheck).not.toHaveBeenCalled();
-    });
+    ])("rejects an invitation that names %s", (_case, label, text) =>
+      expectRejected([
+        contribution(1),
+        target(hp, hp),
+        invitation(label, text),
+      ]),
+    );
     const courtesy = (addressee: string | null, text: string) => ({
       scope: "neutral",
       act: "courtesy",
@@ -2887,24 +2906,9 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
           ),
         ],
       ],
-    ])("rejects a span whose text addresses %s", async (_case, social) => {
-      const { input, provider, recheck } = fixture(hp, 300);
-      input.recipientContext = chromeProfile;
-      const observeCheck = vi.fn();
-      input.observeCheck = observeCheck;
-      const spans = [contribution(1), target(hp, hp), ...social];
-      provider
-        .mockResolvedValueOnce(note(spans.map((span) => span.text).join(" ")))
-        .mockResolvedValueOnce(linkedinVerdict(spans));
-      await expect(runReviewedGeneration(input)).rejects.toMatchObject({
-        code: "CLAIM_COVERAGE",
-      });
-      expect(observeCheck).toHaveBeenCalledWith(
-        "addressee_mismatch",
-        "rejected",
-      );
-      expect(recheck).not.toHaveBeenCalled();
-    });
+    ])("rejects a span whose text addresses %s", (_case, social) =>
+      expectRejected([contribution(1), target(hp, hp), ...social]),
+    );
     it.each([
       ["an unnamed courtesy", [invitation(null), courtesy(null, "Thanks!")]],
       [
@@ -2914,6 +2918,18 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       [
         "a known opener and a pronoun label",
         [invitation("you", "Happy to connect if useful!")],
+      ],
+      [
+        "a first-person pronoun mid-sentence",
+        [invitation("you", "Happy to connect if I can help.")],
+      ],
+      [
+        "a second-person opener",
+        [invitation("you", "Your work on agents caught my eye.")],
+      ],
+      [
+        "a LinkedIn mention",
+        [invitation("you", "Would love to connect on LinkedIn.")],
       ],
       [
         "a courtesy to the recipient",
@@ -2928,19 +2944,18 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
           ),
         ],
       ],
-    ])("releases a note with %s", async (_case, social) => {
-      const { input, provider, recheck } = fixture(hp, 300);
-      input.recipientContext = chromeProfile;
-      const spans = [contribution(1), target(hp, hp), ...social];
-      const body = spans.map((span) => span.text).join(" ");
-      provider
-        .mockResolvedValueOnce(note(body))
-        .mockResolvedValueOnce(linkedinVerdict(spans));
-      await expect(runReviewedGeneration(input)).resolves.toMatchObject({
-        drafts: [{ body }],
-      });
-      expect(recheck).toHaveBeenCalledTimes(1);
-    });
+    ])("releases a note with %s", (_case, social) =>
+      expectReleased([contribution(1), target(hp, hp), ...social]),
+    );
+    it("rejects a pronoun label when no recipient is corroborated", () =>
+      expectRejected(
+        [
+          contribution(1),
+          target(hp, hp),
+          invitation("you", "Would you be open to connecting?"),
+        ],
+        null,
+      ));
   });
   it.each(["Hi Alex,", "Hi Cal, we worked together."])(
     "does not exempt unfounded framing: %s",
