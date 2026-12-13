@@ -1367,6 +1367,13 @@ function readParaphraseVerdict(
   // Q3: the reviewed LinkedIn middle may hold one linking sentence, "<candidate clause>,
   // <connective> <post topic>". `previousSpan` is the kind of span read just before this one.
   let linkConnectives = 0;
+  const linkedinFraming =
+    integratedWorkflow && isLinkedin
+      ? reviewedLinkedinFraming(
+          draft.recipient?.firstName,
+          targetSources.recipient,
+        )
+      : [];
   let previousSpan: "candidate" | "target" | "neutral" | "link" | undefined;
   for (const reported of result.data.spans) {
     let span = reported;
@@ -1444,13 +1451,15 @@ function readParaphraseVerdict(
         if (
           social.act === "contains_claim" ||
           carriesSocialAssertion(body.slice(socialStart, end)) ||
-          // The reviewed LinkedIn middle has no framing; its only intent wording is a
-          // listed reaction to the post or the one listed link connective. Anything else is repaired.
+          // The server owns LinkedIn greetings and closings, so the verified middle has no
+          // framing. Its only intent wording is a listed reaction to the post or the one listed
+          // link connective; any other neutral span must be an exact server framing phrase.
+          // Anything else, whatever its act (e.g. an uncited post topic labeled greeting), is repaired.
           (integratedWorkflow &&
             isLinkedin &&
-            social.act === "intent" &&
-            !isReactionPhrase(social.text) &&
-            !linkConnective)
+            !(social.act === "intent"
+              ? isReactionPhrase(social.text) || linkConnective
+              : linkedinFraming.includes(social.text)))
         )
           needsFramingRepair = true;
         if (social.act !== "courtesy") lastSocialAct = social.act;

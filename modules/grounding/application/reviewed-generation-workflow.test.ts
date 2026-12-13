@@ -422,38 +422,37 @@ describe("reviewed conversational wording", () => {
           ? fact
           : "I built an internal review queue for the support team to inspect the original sample cases and their supporting records in a staging environment before approving any action or passing a case along to another reviewer for a closer look at the policy language used in the prototype and the suggested decision.";
       const close = category === "yc_application" ? courtesy : invitation;
+      const linkedin = category === "linkedin_connection";
       const { input, provider, recheck } = workflow({
         category,
         emailMode: "follow_up",
         deadline: performance.now() + 2000,
       });
       input.evidence.facts = [{ ...facts[0], content: text }];
-      const body = text + " " + close;
+      // The server owns LinkedIn framing, so the reviewed LinkedIn middle is the fact alone; an
+      // unlisted writer invitation there is repaired (see the open-vocabulary test below).
+      const body = linkedin ? text : text + " " + close;
       provider
         .mockReset()
         .mockResolvedValueOnce(
           response("return_reviewed_wording", { items: [{ id: "q1", body }] }),
         )
         .mockResolvedValueOnce(
-          (category === "linkedin_connection" ? linkedinVerdict : batchVerdict)(
-            [
-              candidateVerdict(text),
-              {
-                scope: "neutral",
-                act: category === "yc_application" ? "courtesy" : "invitation",
-                addressee: null,
-                text: close,
-              },
-            ],
-          ),
+          linkedin
+            ? linkedinVerdict([candidateVerdict(text)])
+            : batchVerdict([
+                candidateVerdict(text),
+                {
+                  scope: "neutral",
+                  act:
+                    category === "yc_application" ? "courtesy" : "invitation",
+                  addressee: null,
+                  text: close,
+                },
+              ]),
         );
-      // An unlisted writer invitation reaches the verifier and is followed by the server closing.
       await expect(runReviewedGeneration(input)).resolves.toMatchObject({
-        drafts: [
-          {
-            body: category === "linkedin_connection" ? composed(body) : body,
-          },
-        ],
+        drafts: [{ body: linkedin ? composed(body) : body }],
       });
       expect(provider).toHaveBeenCalledTimes(2);
       expect(recheck).toHaveBeenCalledTimes(1);
@@ -463,9 +462,9 @@ describe("reviewed conversational wording", () => {
     "Would it suit you to exchange a few ideas?",
     "Could we build a connection?",
   ])(
-    "releases an open-vocabulary greeting and invitation: %s",
+    "repairs an open-vocabulary greeting and invitation in the LinkedIn middle: %s",
     async (closing) => {
-      const { input, provider } = workflow();
+      const { input, provider, recheck } = workflow();
       const opening = "Morning,";
 
       const body = [opening, fact, closing].join(" ");
@@ -490,12 +489,25 @@ describe("reviewed conversational wording", () => {
               addressee: null,
             },
           ]),
-        );
-      // Unlisted writer framing stays for the verifier; the server closing follows it.
+        )
+        .mockResolvedValueOnce(
+          response("return_reviewed_wording", {
+            items: [{ id: "q1", body: fact }],
+          }),
+        )
+        .mockResolvedValueOnce(linkedinVerdict([candidateVerdict(fact)]));
+      // The server owns LinkedIn framing: unlisted writer framing in the middle is sent to the
+      // framing repair once, and only the factual middle is released inside the server framing.
       await expect(runReviewedGeneration(input)).resolves.toMatchObject({
-        drafts: [{ body: composed(body) }],
+        drafts: [{ body: composed(fact) }],
       });
-      expect(provider).toHaveBeenCalledTimes(2);
+      expect(
+        JSON.parse(provider.mock.calls[2]![0].userPrompt).revision[0].rejected,
+      ).toContain(
+        "Remove the unverified social wording. Use natural wording without presupposing unverified facts. Preserve every qualification in the factual statements.",
+      );
+      expect(provider).toHaveBeenCalledTimes(4);
+      expect(recheck).toHaveBeenCalledOnce();
     },
   );
   it("checks the complete social passage when the verifier fragments a presupposition", async () => {
@@ -2545,6 +2557,7 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
     function run(
       spans: Span[],
       recipientContext: string | null = chromeProfile,
+      rewrite?: Span[],
     ) {
       const { input, provider, recheck } = fixture(hp, 300);
       if (recipientContext === null) {
@@ -2557,6 +2570,12 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       provider
         .mockResolvedValueOnce(note(body))
         .mockResolvedValueOnce(linkedinVerdict(spans));
+      if (rewrite)
+        provider
+          .mockResolvedValueOnce(
+            note(rewrite.map((span) => span.text).join(" ")),
+          )
+          .mockResolvedValueOnce(linkedinVerdict(rewrite));
       return {
         body,
         provider,
@@ -2565,13 +2584,36 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
         result: runReviewedGeneration(input),
       };
     }
-    async function expectReleased(spans: Span[]) {
-      const { body, provider, recheck, result } = run(spans);
-      // Unlisted writer framing is kept and the server framing is added around it.
+    // Q4 fix: the server owns LinkedIn framing, so unlisted writer framing in the middle is
+    // repaired. An accurate addressee label must not be a hard addressee_mismatch: the note takes
+    // the framing repair once and the factual middle is released inside the server framing.
+    async function expectRepairedThenReleased(spans: Span[]) {
+      const factual = [contribution(1), target(hp, hp)];
+      const { provider, recheck, observeCheck, result } = run(
+        spans,
+        chromeProfile,
+        factual,
+      );
       await expect(result).resolves.toMatchObject({
-        drafts: [{ body: toCal(body, ROLE_CLOSING) }],
+        drafts: [
+          {
+            body: toCal(
+              factual.map((span) => span.text).join(" "),
+              ROLE_CLOSING,
+            ),
+          },
+        ],
       });
-      expect(provider).toHaveBeenCalledTimes(2);
+      expect(observeCheck).not.toHaveBeenCalledWith(
+        "addressee_mismatch",
+        "rejected",
+      );
+      expect(
+        JSON.parse(provider.mock.calls[2]![0].userPrompt).revision[0].rejected,
+      ).toContain(
+        "Remove the unverified social wording. Use natural wording without presupposing unverified facts. Preserve every qualification in the factual statements.",
+      );
+      expect(provider).toHaveBeenCalledTimes(4);
       expect(recheck).toHaveBeenCalledTimes(1);
     }
     async function expectRejected(
@@ -2597,9 +2639,9 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       ],
       ["a pronoun on the invitation", "Cal", "you"],
     ])(
-      "releases an accurate note when the verifier labels %s",
+      "accepts the label and repairs the unlisted framing when the verifier labels %s",
       (_case, greetingLabel, invitationLabel) =>
-        expectReleased([
+        expectRepairedThenReleased([
           greeting(greetingLabel),
           contribution(1),
           target(hp, hp),
@@ -2724,10 +2766,6 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
         [invitation("you", "Open to connect if I can help.")],
       ],
       [
-        "a second-person opener",
-        [invitation("you", "Your work on agents caught my eye.")],
-      ],
-      [
         "a LinkedIn mention",
         [invitation("you", "Would love to connect on LinkedIn.")],
       ],
@@ -2744,9 +2782,37 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
           ),
         ],
       ],
-    ])("releases a note with %s", (_case, social) =>
-      expectReleased([contribution(1), target(hp, hp), ...social]),
+    ])(
+      "accepts the label and repairs the unlisted framing in a note with %s",
+      (_case, social) =>
+        expectRepairedThenReleased([
+          contribution(1),
+          target(hp, hp),
+          ...social,
+        ]),
     );
+    // A claim about the recipient's work labeled as an invitation is not framing. Before the Q4
+    // fix it was released; now it is repaired and, if repeated, rejected at span_neutral.
+    it("never releases a second-person claim labeled as an invitation", async () => {
+      const spans = [
+        contribution(1),
+        target(hp, hp),
+        invitation("you", "Your work on agents caught my eye."),
+      ];
+      const { provider, recheck, observeCheck, result } = run(
+        spans,
+        chromeProfile,
+        spans,
+      );
+      await expect(result).rejects.toMatchObject({ code: "CLAIM_COVERAGE" });
+      expect(observeCheck).toHaveBeenCalledWith("span_neutral", "rejected");
+      expect(observeCheck).not.toHaveBeenCalledWith(
+        "addressee_mismatch",
+        "rejected",
+      );
+      expect(provider).toHaveBeenCalledTimes(4);
+      expect(recheck).not.toHaveBeenCalled();
+    });
     it("rejects a pronoun label when no recipient is corroborated", () =>
       expectRejected(
         [
@@ -4163,7 +4229,6 @@ describe("ALE-85 Q4: composed LinkedIn notes (live replay fixtures)", () => {
     ["reference200", invite],
     ["link300", ROLE_CLOSING],
     ["noLink300", ROLE_CLOSING],
-    ["neutralReferenceLink300", ROLE_CLOSING],
   ] as const)(
     "releases the recorded %s note on the first pass",
     async (name, closing) => {
@@ -4185,6 +4250,30 @@ describe("ALE-85 Q4: composed LinkedIn notes (live replay fixtures)", () => {
       expect(recheck).toHaveBeenCalledOnce();
     },
   );
+
+  // Runs 300-3/4/5 labeled the whole reference sentence as one neutral greeting span with no
+  // citation, and the server released it. The middle has no greeting (the server adds it), so the
+  // recorded verdict now goes to the framing repair and, repeated, is rejected at span_neutral.
+  it("never releases the recorded neutralReferenceLink300 verdict as-is", async () => {
+    const recorded = composedNoteReplays.neutralReferenceLink300;
+    const { input, provider, recheck, observeCheck } = replay(recorded.limit);
+    provider
+      .mockResolvedValueOnce(writer(recorded.writer))
+      .mockResolvedValueOnce(verdict(recorded.verifier))
+      .mockResolvedValueOnce(writer(recorded.writer))
+      .mockResolvedValueOnce(verdict(recorded.verifier));
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_COVERAGE",
+    });
+    expect(observeCheck).toHaveBeenCalledWith("span_neutral", "rejected");
+    expect(
+      JSON.parse(provider.mock.calls[2]![0].userPrompt).revision[0].rejected,
+    ).toContain(
+      "Remove the unverified social wording. Use natural wording without presupposing unverified facts. Preserve every qualification in the factual statements.",
+    );
+    expect(provider).toHaveBeenCalledTimes(4);
+    expect(recheck).not.toHaveBeenCalled();
+  });
 
   // Before retune 1 the judge split the candidate clause mid-sentence and merged the link
   // connective into the target span. The recorded verdict rejects at span_clause on the first
@@ -5006,4 +5095,207 @@ describe("one verified link between candidate work and the post (ALE-85 Q3)", ()
         );
     },
   );
+});
+
+// ALE-85 Q4 fix: the server owns LinkedIn greetings and closings, so the verified middle has no
+// social framing. The live judge labeled "Your post about applied AI engineers caught my eye." as
+// one neutral greeting span with no citation, which also released a post topic nobody checked.
+// A neutral span in the middle is accepted only for an exact listed reaction or link connective
+// (act intent) or an exact server framing phrase; anything else goes to framing repair, never release.
+describe("unverified neutral post claims in LinkedIn notes (ALE-85 Q4 fix)", () => {
+  const post =
+    "Our on-call engineers are buried in operational toil every week.";
+  const work = "I built an audit log for the Harbor Audit prototype";
+  const linkSentence = `${work}, relevant to the operational toil you describe.`;
+  const fabricated = "Your post about quantum chemistry caught my eye.";
+  const linkSpans = [
+    candidateVerdict(`${work},`, work),
+    { scope: "neutral", act: "intent", addressee: null, text: "relevant to" },
+    {
+      scope: "target",
+      text: "the operational toil you describe.",
+      verdict: "supported",
+      refs: [{ id: "target:opportunity", excerpt: "operational toil" }],
+    },
+  ];
+  const neutral = (act: string, text: string) => ({
+    scope: "neutral",
+    act,
+    addressee: null,
+    text,
+  });
+  const write = (body: string) =>
+    response("return_reviewed_wording", { items: [{ id: "q1", body }] });
+  function neutralFixture(
+    category: "linkedin_connection" | "cold_email" = "linkedin_connection",
+  ) {
+    const observeCheck = vi.fn();
+    const result = workflow({
+      category,
+      opportunity: post,
+      connectionNoteLimit: 300,
+      deadline: performance.now() + 2_000,
+      observeCheck,
+    });
+    result.provider.mockReset();
+    const log = vi.spyOn(result.input.logger, "info");
+    const decisions = () =>
+      log.mock.calls
+        .map(([fields]) => fields)
+        .filter(
+          (fields) =>
+            typeof fields !== "string" &&
+            fields.event === "reviewed.workflow.decision",
+        );
+    return { ...result, observeCheck, decisions };
+  }
+
+  it.each(["greeting", "courtesy", "invitation", "intent"])(
+    "never releases a fabricated post topic labeled as one neutral %s span",
+    async (act) => {
+      const { input, provider, observeCheck, recheck, decisions } =
+        neutralFixture();
+      const body = `${fabricated} ${linkSentence}`;
+      const verdict = linkedinVerdict([neutral(act, fabricated), ...linkSpans]);
+      provider
+        .mockResolvedValueOnce(write(body))
+        .mockResolvedValueOnce(verdict)
+        .mockResolvedValueOnce(write(body))
+        .mockResolvedValueOnce(verdict);
+      await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+        code: "CLAIM_COVERAGE",
+      });
+      // The linked topic satisfies the post-proof gate, so framing is the only finding.
+      expect(decisions()).toEqual([
+        expect.objectContaining({
+          result: "rewrite",
+          reasonCodes: ["unverified_framing"],
+        }),
+        expect.objectContaining({
+          result: "reject",
+          reasonCodes: ["unverified_framing"],
+        }),
+      ]);
+      expect(observeCheck).toHaveBeenCalledWith("span_neutral", "rejected");
+      expect(provider).toHaveBeenCalledTimes(4);
+      expect(recheck).not.toHaveBeenCalled();
+    },
+  );
+
+  it("sends a neutral greeting post claim to framing repair, then releases a cited reference", async () => {
+    const { input, provider, recheck, decisions } = neutralFixture();
+    const fixed = `Your post about operational toil caught my eye. ${linkSentence}`;
+    provider
+      .mockResolvedValueOnce(write(`${fabricated} ${linkSentence}`))
+      .mockResolvedValueOnce(
+        linkedinVerdict([neutral("greeting", fabricated), ...linkSpans]),
+      )
+      .mockResolvedValueOnce(write(fixed))
+      .mockResolvedValueOnce(
+        linkedinVerdict([
+          {
+            scope: "target",
+            text: "Your post about operational toil",
+            verdict: "supported",
+            refs: [{ id: "target:opportunity", excerpt: "operational toil" }],
+          },
+          neutral("intent", "caught my eye."),
+          ...linkSpans,
+        ]),
+      );
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body: composed(fixed, ROLE_CLOSING) }],
+    });
+    expect(decisions()[0]).toMatchObject({
+      result: "rewrite",
+      reasonCodes: ["unverified_framing"],
+    });
+    const repair = JSON.parse(provider.mock.calls[2]![0].userPrompt);
+    expect(repair.revision[0].rejected).toContain(
+      "Remove the unverified social wording. Use natural wording without presupposing unverified facts. Preserve every qualification in the factual statements.",
+    );
+    expect(provider).toHaveBeenCalledTimes(4);
+    expect(recheck).toHaveBeenCalledOnce();
+  });
+
+  it("never releases a fabricated neutral post claim when no other target is cited", async () => {
+    const { input, provider, observeCheck, recheck, decisions } =
+      neutralFixture();
+    const body = `${fabricated} ${fact}`;
+    const verdict = linkedinVerdict([
+      neutral("greeting", fabricated),
+      candidateVerdict(fact),
+    ]);
+    provider
+      .mockResolvedValueOnce(write(body))
+      .mockResolvedValueOnce(verdict)
+      .mockResolvedValueOnce(write(body))
+      .mockResolvedValueOnce(verdict);
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_COVERAGE",
+    });
+    expect(decisions()[0]).toMatchObject({
+      result: "rewrite",
+      reasonCodes: expect.arrayContaining([
+        "unverified_framing",
+        "missing_opportunity_proof",
+      ]),
+    });
+    expect(observeCheck).toHaveBeenCalledWith("span_neutral", "rejected");
+    expect(recheck).not.toHaveBeenCalled();
+  });
+
+  it.each(["greeting", "courtesy", "invitation"])(
+    "repairs a listed reaction labeled %s instead of intent",
+    async (act) => {
+      const { input, provider, decisions } = neutralFixture();
+      const reference = "Your post about operational toil";
+      const body = `${reference} caught my eye. ${fact}`;
+      const spans = (reactionAct: string) => [
+        {
+          scope: "target",
+          text: reference,
+          verdict: "supported",
+          refs: [{ id: "target:opportunity", excerpt: "operational toil" }],
+        },
+        neutral(reactionAct, "caught my eye."),
+        candidateVerdict(fact),
+      ];
+      provider
+        .mockResolvedValueOnce(write(body))
+        .mockResolvedValueOnce(linkedinVerdict(spans(act)))
+        .mockResolvedValueOnce(write(body))
+        .mockResolvedValueOnce(linkedinVerdict(spans("intent")));
+      await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+        drafts: [{ body: composed(body, ROLE_CLOSING) }],
+      });
+      expect(decisions()[0]).toMatchObject({
+        result: "rewrite",
+        reasonCodes: ["unverified_framing"],
+      });
+      expect(provider).toHaveBeenCalledTimes(4);
+    },
+  );
+
+  it("still releases a cited reference, a listed reaction and the link connective on the first pass", async () => {
+    const { input, provider, recheck } = neutralFixture();
+    const body = `Your post about operational toil caught my eye. ${linkSentence}`;
+    provider.mockResolvedValueOnce(write(body)).mockResolvedValueOnce(
+      linkedinVerdict([
+        {
+          scope: "target",
+          text: "Your post about operational toil",
+          verdict: "supported",
+          refs: [{ id: "target:opportunity", excerpt: "operational toil" }],
+        },
+        neutral("intent", "caught my eye."),
+        ...linkSpans,
+      ]),
+    );
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body: composed(body, ROLE_CLOSING) }],
+    });
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(recheck).toHaveBeenCalledOnce();
+  });
 });

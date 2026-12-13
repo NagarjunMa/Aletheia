@@ -210,7 +210,9 @@ export const liveReplayCases = {
 
 // ALE-85 Q4 final replay (2026-12-13, after commit 1df6152): composed LinkedIn notes. `writer` is the
 // recorded middle, `verifier` the recorded verdict, `released` the note the server sent (greeting +
-// middle + closing). Recorded from runs 200-1, 300-1, 300-2 and 300-3 respectively.
+// middle + closing). Recorded from runs 200-1, 300-1, 300-2 and 300-3 respectively. The 300-3 verdict
+// labels the whole post reference as one uncited neutral greeting span: it was released then, and
+// after the Q4 fix it is replayed as a negative (framing repair, then span_neutral), never released.
 export const composedNoteReplays = {
   reference200: {
     limit: 200,

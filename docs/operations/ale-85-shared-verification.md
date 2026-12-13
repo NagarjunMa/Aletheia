@@ -196,9 +196,11 @@ Every handoff target is met on this replay: first-pass release at least 70% at 3
 
 This is a synthetic replay with one candidate and one post, not production evidence. The production Chrome retest and the deploy remain pending.
 
+**Fact-guarding fix after the final replay.** In runs 300-3, 300-4 and 300-5 the judge labeled the whole sentence "Your post about applied AI engineers caught my eye." as one neutral `greeting` span with no citation, and the server released it. A neutral `greeting`, `courtesy` or `invitation` span was checked only for addressee conflicts and asserted facts, so an uncited, even invented, post topic could be released when another target span satisfied the post-proof gate. The hole already existed on `main` for every act, including `intent`. Q2 closed it for `intent` only. It is now closed on the integrated LinkedIn path: because the server owns the greeting and closing, a neutral span in the verified middle is accepted only if it is an exact listed reaction or a valid link connective (act `intent`), or an exact server framing phrase (other acts). Any other neutral span, whatever its act, takes the existing framing repair (`unverified_framing`, one rewrite) and is rejected at `span_neutral` if it is repeated. This includes unlisted writer greetings, invitations and courtesies in the middle, which v14 used to keep. Email, InMail and application paths are unchanged. The recorded 300-3 verdict is now replayed as a negative test. On the recorded verdicts, first-pass release at 300 falls from 10/10 to 7/10. The replay after the fix is pending a re-run, and the first-pass rate at 300 will be re-measured.
+
 **Known limits.**
 
-- A writer invitation that is not on the fixed lists is not stripped, so the note can carry two asks.
+- A post reference the judge labels as neutral costs a rewrite. If the judge repeats that label after the rewrite, the note is rejected.
 - Commitment stripping removes whole sentences and can drop a sentence that also held a fact.
 - The linking sentence requires the topic phrase to equal a cited post excerpt; a paraphrased topic costs a rewrite.
 - A reaction must end its sentence.
