@@ -78,7 +78,11 @@ the public flag.
    never weakens an exclusion; only approved claim text reaches the model. The
    fixed title of the synthetic résumé-claims record is also scanned.
 3. Suggest and save writes are not atomic, and concurrent suggests can
-   duplicate pending rows (the user's own rows only).
+   duplicate pending rows (the user's own rows only). Suggest inserts new rows
+   before deleting superseded unedited pending rows by id, so a failed insert
+   loses nothing; a failed delete after a successful insert can leave extra
+   pending rows (and more than 24) until the user rejects them. Approved and
+   user-edited pending claims are never replaced by a new suggestion.
 4. The 12-approved and 24-total limits are enforced in the server action, not
    the database.
 5. The shared `scanForInjection` heuristic misses "Ignore all previous
@@ -89,3 +93,13 @@ the public flag.
    user's `evidence_id`. This is harmless to that user because every loader
    filters on `user_id`, but consider a `WITH CHECK` that the referenced source
    belongs to the caller.
+8. Claim verification is limited to the cited span and its numbers. A span must
+   be verbatim and at least 12 characters, or the whole field when the field is
+   shorter; a joined Skills or Metrics field counts as one field. Employer,
+   tool and other entity names in a statement are not checked against the
+   span, so a reviewer must catch an added name. The extraction prompt does not
+   yet state the 12-character minimum, so short spans are simply rejected.
+9. Numbers are compared as digits by value: thousands separators and a trailing
+   percent sign are ignored, so "14%" matches "14 percent". Number words
+   ("fourteen", "a dozen") are not recognized, so a number written as a word
+   in a statement is not checked.
