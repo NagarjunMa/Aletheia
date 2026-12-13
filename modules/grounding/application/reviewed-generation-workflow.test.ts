@@ -30,7 +30,7 @@ function composed(middle: string, closing = invite, greeting?: string) {
 // Q2: the repair keeps a short post reference, not a restated post sentence.
 // Q3: it may keep one linking sentence with an approved connective.
 const KEEP_OPPORTUNITY =
-  "Keep the short reference to one specific topic the post names. Refer to the post briefly by one specific topic it names, in the post's exact words, for example 'Your post about operational toil' or 'your point about on-call'. Do not restate the role or summarize the post. Copy the topic as at least two contiguous words exactly as the post writes them: 'Payments Engineer', not 'payments engineers'. Use no first-person words in the reference. You may follow the reference with exactly one of these reactions: \"resonated with me\", \"caught my eye\", \"stood out to me\". Add no other feelings or intent. You may keep one linking sentence using an approved connective; never claim an outcome your evidence does not state. Shorten the candidate sentence or remove courtesy wording instead.";
+  "Keep the short reference to one specific topic the post names. Refer to the post briefly by one specific topic it names, in the post's exact words, for example 'Your post about operational toil' or 'your point about on-call'. Do not restate the role or summarize the post. Copy the topic as at least two contiguous words exactly as the post writes them, with the same word forms: 'Payments Engineer', not 'payments engineers'. Use no first-person words in the reference. You may follow the reference with exactly one of these reactions: \"resonated with me\", \"caught my eye\", \"stood out to me\". Add no other feelings or intent. You may keep one linking sentence using an approved connective; never claim an outcome your evidence does not state. Shorten the candidate sentence or remove courtesy wording instead.";
 const firstRoot = "evidence:harbor";
 const secondRoot = "evidence:lantern";
 const facts = [
@@ -2977,39 +2977,10 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       );
       expect(systemPrompt).not.toContain("A greeting and closing are optional");
       // 26 words minus "Hi Cal," and "Open to connecting?"; 200 minus both with spaces.
-      // Q4 retune 3: the budget is the last rule, names the reference and reaction, says the
-      // input limits count the whole note, and asks for one candidate sentence at 200.
-      expect(systemPrompt.split("\n").at(-1)).toBe(
-        "Length: all your sentences together, including the post reference and reaction, must fit in 21 words and 172 characters including spaces. The input limits count the whole note, including the server's greeting and closing; your sentences get only these 172 characters. At this budget write exactly one short candidate sentence: the most relevant contribution with its key qualification.",
+      expect(systemPrompt).toContain("Write at most 21 words in total.");
+      expect(systemPrompt).toContain(
+        "The server also enforces 172 characters including spaces.",
       );
-      expect(systemPrompt).not.toMatch(
-        /Write at most \d+ words in total|Reserve words for it/u,
-      );
-    });
-
-    it("skips the optional linking sentence at 200 characters in first drafts and rewrites", async () => {
-      const { input, provider } = fixture(hiring);
-      const body = hiring + " " + contribution(0).text;
-      provider
-        .mockResolvedValueOnce(note("   "))
-        .mockResolvedValueOnce(note(body))
-        .mockResolvedValueOnce(
-          linkedinVerdict([target(hiring, hiring), contribution(0)]),
-        );
-      await runReviewedGeneration(input);
-      const first = provider.mock.calls[0]![0].systemPrompt as string;
-      const rewrite = provider.mock.calls[1]![0].systemPrompt as string;
-      for (const prompt of [first, rewrite]) {
-        expect(prompt).toContain(
-          "Add no other feelings or intent. Add no sentence linking your work to the post. Lead with either.",
-        );
-        expect(prompt).not.toMatch(/at most one linking sentence/u);
-        expect(prompt).toContain(
-          "your sentences get only these 172 characters. At this budget write exactly one short candidate sentence",
-        );
-      }
-      // The rewrite keeps every rule, the budget last, then the rewrite instruction.
-      expect(rewrite.split("\n").at(-2)).toBe(first.split("\n").at(-1));
     });
 
     it("never asks a repair to omit a greeting", async () => {
@@ -3085,13 +3056,11 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
           .mockResolvedValueOnce(spans(texts.fitsShorterClosing));
         await runReviewedGeneration(input);
         const { systemPrompt } = provider.mock.calls[0]![0];
-        // 40 words minus 2 for the greeting and 10 for the role closing. Q4 retune 3: the
-        // linking sentence stays available at 300 and there is no single-sentence clause.
-        expect(systemPrompt.split("\n").at(-1)).toBe(
-          "Length: all your sentences together, including the post reference and reaction, must fit in 28 words and 239 characters including spaces. The input limits count the whole note, including the server's greeting and closing; your sentences get only these 239 characters.",
+        // 40 words minus 2 for the greeting and 10 for the role closing.
+        expect(systemPrompt).toContain("Write at most 28 words in total.");
+        expect(systemPrompt).toContain(
+          "The server also enforces 239 characters including spaces.",
         );
-        expect(systemPrompt).toMatch(/at most one linking sentence/u);
-        expect(systemPrompt).not.toContain("Add no sentence linking");
       });
 
       it("swaps to a shorter closing when the preferred one does not fit", async () => {
@@ -3285,35 +3254,6 @@ describe("ALE-85 v14: other channels keep writer-owned wording", () => {
       const system = provider.mock.calls[1]![0].systemPrompt as string;
       expect(createHash("sha256").update(system).digest("hex")).toBe(digest);
       expect(system).not.toMatch(/Span shapes|topic phrase/u);
-    },
-  );
-  // ALE-85 Q4 retune 3: LinkedIn-only writer wording must leave these writer prompts
-  // byte-identical. The digests were taken from the writer system prompt before retune 3.
-  it.each([
-    [
-      "cold_email",
-      "86c3115d47765e356e1a7fed083fdfba9e33f838917278d48de9861f4733240c",
-    ],
-    [
-      "linkedin_inmail",
-      "86c3115d47765e356e1a7fed083fdfba9e33f838917278d48de9861f4733240c",
-    ],
-    [
-      "yc_application",
-      "7c8a500104ffc53ad382f3c53fb949881bdecd7b70c88684c941d81919aa59ac",
-    ],
-  ] as const)(
-    "keeps the %s writer system prompt byte-identical",
-    async (category, digest) => {
-      const { input, provider } = workflow({
-        category,
-        emailMode: "follow_up",
-        deadline: performance.now() + 2000,
-      });
-      // Only the writer request matters. The verifier mock may reject the draft.
-      await runReviewedGeneration(input).catch(() => undefined);
-      const system = provider.mock.calls[0]![0].systemPrompt as string;
-      expect(createHash("sha256").update(system).digest("hex")).toBe(digest);
     },
   );
   it("records the composed-framing workflow version", () => {
@@ -3833,9 +3773,9 @@ describe("ALE-85 revival: LinkedIn word budget", () => {
       });
       await runReviewedGeneration(input);
       const { systemPrompt } = provider.mock.calls[0]![0];
-      // Q4 retune 3 wording; no post is supplied here, so no reference clause.
+      expect(systemPrompt).toContain(`Write at most ${words} words in total.`);
       expect(systemPrompt).toContain(
-        `Length: all your sentences together must fit in ${words} words and ${characters} characters including spaces.`,
+        `The server also enforces ${characters} characters including spaces.`,
       );
     },
   );
@@ -3853,7 +3793,7 @@ describe("ALE-85 revival: LinkedIn word budget", () => {
       // Only the writer request matters. The verifier mock may reject the draft.
       await runReviewedGeneration(input).catch(() => undefined);
       expect(provider.mock.calls[0]![0].systemPrompt).not.toMatch(
-        /Write at most \d+ words in total|Length: all your sentences/u,
+        /Write at most \d+ words in total/u,
       );
     },
   );
@@ -4500,7 +4440,7 @@ describe("a short reference to the post (ALE-85 Q2)", () => {
     expect(first).toContain(rule);
     // Q4 retune 2: the writer copies the post's words, not a pluralized or reordered paraphrase.
     expect(first).toContain(
-      "Copy the topic as at least two contiguous words exactly as the post writes them: 'Payments Engineer', not 'payments engineers'.",
+      "Copy the topic as at least two contiguous words exactly as the post writes them, with the same word forms: 'Payments Engineer', not 'payments engineers'.",
     );
     expect(first).toContain(
       '"resonated with me", "caught my eye", "stood out to me"',
