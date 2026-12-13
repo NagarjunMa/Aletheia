@@ -1780,13 +1780,16 @@ function readParaphraseVerdict(
   // rewrite, which is itself fully reverified, rather than ending in a bare rejection.
   if (attributionRules.size && !adverse)
     throw new AmbiguousAttribution([...attributionRules]);
-  // An excerpt that was never located must not reach release even if the check above changes.
-  if (claims.some((claim) => unlocatedClaims.has(claim)))
-    throw new AtomicClaimValidationError("CLAIM_SOURCE");
+  // An unlocated excerpt beside an adverse finding is not terminal: the note is ineligible below,
+  // so it can only reach release through the single rewrite and a full reverification.
+  const hasUnlocated = claims.some((claim) => unlocatedClaims.has(claim));
   const usedFacts = evidence.facts.filter(({ id }) => used.has(id));
   if (integratedWorkflow && draft.isEmail && lastSocialAct !== "invitation")
     needsFramingRepair = true;
+  // An unlocated citation of the selected project is not proof that it is missing; the note is
+  // already ineligible and its fresh final verification enforces the selection.
   if (
+    !hasUnlocated &&
     !includesSelectedEvidence(
       evidence.requiredRoots,
       usedFacts.map(({ rootId }) => rootId),
@@ -1824,6 +1827,7 @@ function readParaphraseVerdict(
       !needsFramingRepair &&
       relevance !== "irrelevant" &&
       formattingAnchored &&
+      !hasUnlocated &&
       claims.every(({ verdict }) => verdict === "supported"),
   };
 }

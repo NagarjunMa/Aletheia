@@ -3725,6 +3725,7 @@ describe("ALE-85 recovery: excerpt transcription tolerance", () => {
     return { input, provider, recheck };
   }
   const proofOf = (span: unknown) => linkedinVerdict([span]);
+  const proofOf2 = (spans: unknown[]) => linkedinVerdict(spans);
 
   it("accepts a straight apostrophe for a curly source quote without a retry", async () => {
     const { input, provider, recheck } = run(curly, curly);
@@ -3774,6 +3775,89 @@ describe("ALE-85 recovery: excerpt transcription tolerance", () => {
     });
     expect(provider).toHaveBeenCalledTimes(3);
     expect(recheck).toHaveBeenCalledTimes(1);
+  });
+
+  // Production d7a0fc52: an unlocated excerpt beside another fixable problem ended in a 502 after
+  // two calls. The note must take the single rewrite and a full reverification instead.
+  it("rewrites instead of failing when an unlocated excerpt comes with another fixable problem", async () => {
+    const extra = "I also led a team of 40 engineers.";
+    const { input, provider, recheck } = run(fact, fact + " " + extra);
+    provider
+      .mockResolvedValueOnce(
+        proofOf2([
+          candidateVerdict(fact, "I built a rocket for Harbor."),
+          { scope: "candidate", text: extra, verdict: "unsupported", refs: [] },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        response("return_reviewed_wording", {
+          items: [{ id: "q1", body: fact + " " + invite }],
+        }),
+      )
+      .mockResolvedValueOnce(proofOf(candidateVerdict(fact)));
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body: fact + " " + invite }],
+    });
+    expect(provider).toHaveBeenCalledTimes(4);
+    expect(recheck).toHaveBeenCalledTimes(1);
+    // The rewrite names the unsupported claim, not the real fact whose quote was mistyped.
+    const repair = JSON.stringify(provider.mock.calls[2]![0]);
+    expect(repair).toContain(extra);
+  });
+
+  it("rewrites when the selected project's only citation is unlocated beside another problem", async () => {
+    const extra = "I also led a team of 40 engineers.";
+    const { input, provider, recheck } = run(fact, fact + " " + extra);
+    input.evidence.requiredRoots = [facts[0].rootId];
+    provider
+      .mockResolvedValueOnce(
+        proofOf2([
+          candidateVerdict(fact, "I built a rocket for Harbor."),
+          { scope: "candidate", text: extra, verdict: "unsupported", refs: [] },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        response("return_reviewed_wording", {
+          items: [{ id: "q1", body: fact + " " + invite }],
+        }),
+      )
+      .mockResolvedValueOnce(proofOf(candidateVerdict(fact)));
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body: fact + " " + invite }],
+    });
+    expect(provider).toHaveBeenCalledTimes(4);
+    expect(recheck).toHaveBeenCalledTimes(1);
+  });
+
+  it("still requires the selected project on a clean final verification", async () => {
+    const { input, provider } = run(fact, fact);
+    input.evidence.requiredRoots = ["evidence:not-cited"];
+    provider.mockResolvedValueOnce(proofOf(candidateVerdict(fact)));
+    await expect(runReviewedGeneration(input)).rejects.toBeInstanceOf(
+      AtomicClaimValidationError,
+    );
+  });
+
+  it("never releases an unlocated excerpt with another problem on the final verification", async () => {
+    const extra = "I also led a team of 40 engineers.";
+    const { input, provider, recheck } = run(fact, fact + " " + extra);
+    const bad = proofOf2([
+      candidateVerdict(fact, "I built a rocket for Harbor."),
+      { scope: "candidate", text: extra, verdict: "unsupported", refs: [] },
+    ]);
+    provider
+      .mockResolvedValueOnce(bad)
+      .mockResolvedValueOnce(
+        response("return_reviewed_wording", {
+          items: [{ id: "q1", body: fact + " " + extra + " " + invite }],
+        }),
+      )
+      .mockResolvedValueOnce(bad);
+    await expect(runReviewedGeneration(input)).rejects.toBeInstanceOf(
+      AtomicClaimValidationError,
+    );
+    expect(provider).toHaveBeenCalledTimes(4);
+    expect(recheck).not.toHaveBeenCalled();
   });
 
   it.each([
