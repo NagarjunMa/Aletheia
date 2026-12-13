@@ -45,6 +45,8 @@ import {
 } from "./verify-reviewed-paraphrase";
 
 export const REVIEWED_WORKFLOW_VERSION = "reviewed-writer-verifier-14";
+/** The recipient digest changes the writer's recipient context and may add exact post phrases. */
+export const REVIEWED_WORKFLOW_DIGEST_VERSION = "reviewed-writer-verifier-15";
 export const reviewedWorkflowEnabled = (
   category?: ReviewedChannel["category"],
 ) =>
@@ -187,6 +189,8 @@ export async function runReviewedGeneration(
     recipientContext?: string;
     recipientFirstName?: string;
     intent?: string;
+    /** Exact post phrases from the verified recipient digest. */
+    postPhrases?: readonly string[];
     evidence: ReviewedEvidence;
     userPrompt: string;
     writerTokens: number;
@@ -294,6 +298,11 @@ export async function runReviewedGeneration(
   // A repair must not trade the opportunity detail for room; the relevance gate would then
   // reject the replacement after a paid call.
   const keepOpportunity = hasOpportunity ? [KEEP_OPPORTUNITY_RULE] : [];
+  // Digest phrases are verified verbatim post text, so a reference built from one can be located.
+  const postPhraseRule =
+    hasOpportunity && input.postPhrases?.length
+      ? `When you refer to the post, use one of these exact phrases from it: ${input.postPhrases.map((phrase) => JSON.stringify(phrase)).join(", ")}.`
+      : undefined;
   const email =
     input.category === "cold_email" || input.category === "linkedin_inmail";
   const subject = email
@@ -365,6 +374,7 @@ export async function runReviewedGeneration(
           `Write at most ${wordBudget} words in total. The server also enforces ${writerMaximum} characters including spaces. Keep the key contribution and its qualifications. Write about one reviewed project in a single candidate sentence. Do not append another project to it with plus, and or also; a second project needs its own sentence and its own words. Write complete, connected thoughts that make clear who did what and why you are reaching out. Shorten repetition first. Avoid em dashes.`,
           `${LINKEDIN_FACTS_ONLY_RULE} Include relevant concrete reviewed work. ${hasOpportunity ? `Reference a substantive detail from the supplied opportunity. A copied byline does not count. ${OPPORTUNITY_REFERENCE_RULE} Reserve words for it within the word budget. ${LINK_SENTENCE_RULE}` : "There is no substantive post. A concrete networking introduction is appropriate."} Lead with either. Personalize only from supplied facts. Generic AI usage alone does not demonstrate fit for a specific hiring problem. Never infer that a recruiter owns the hiring company or that the applicant performed the work described in the post.`,
           "When mentioning a founder, state who founded which company using explicit evidence. Standalone calls to apply or make contact do not describe the opportunity.",
+          ...(postPhraseRule ? [postPhraseRule] : []),
         ].join("\n")
       : email
         ? [
@@ -720,6 +730,15 @@ export async function runReviewedGeneration(
           },
         ];
       const item = items[index]!;
+      const phraseHint =
+        postPhraseRule &&
+        reasonCodes(verdict).some(
+          (code) =>
+            code === "excerpt_unlocated" ||
+            code === "inherited_actor_scope_conflict",
+        )
+          ? [postPhraseRule]
+          : [];
       const editing = [
         ...(verdict.unclear
           ? [
@@ -740,6 +759,7 @@ export async function runReviewedGeneration(
                   : "Rewrite to fit the supplied minimum and maximum. Count spaces for character limits. Keep candidate work and opportunity details in separate sentences without a third comparison claim. Preserve qualifications. Do not add unverified details or filler."
                 : "Separate the candidate contribution and opportunity into distinct sentences. Use only reviewed evidence for candidate experience. Describe the opportunity using only its own source. Do not attribute a qualification from the post to the candidate.",
               ...keepOpportunity,
+              ...phraseHint,
             ],
           },
         ];
@@ -753,6 +773,7 @@ export async function runReviewedGeneration(
           rejected: [
             ...editing,
             ...keepOpportunity,
+            ...phraseHint,
             ...(needsFormatting(verdict)
               ? [
                   "Keep separate assertions in separate sentences so every claim can be verified.",

@@ -5512,3 +5512,110 @@ describe("unverified neutral post claims in LinkedIn notes (ALE-85 Q4 fix)", () 
     expect(recheck).toHaveBeenCalledOnce();
   });
 });
+
+// Recipient context digest: exact post phrases from the verified digest steer the writer to
+// quote the post instead of paraphrasing it, so the verifier can locate the reference.
+describe("exact post phrases from the recipient digest", () => {
+  const post =
+    "Our on-call engineers are buried in operational toil every week.";
+  const phrases = ["operational toil", "on-call engineers"];
+  const line =
+    'When you refer to the post, use one of these exact phrases from it: "operational toil", "on-call engineers".';
+  const work = "I built an audit log for the Harbor Audit prototype";
+  const write = (body: string) =>
+    response("return_reviewed_wording", { items: [{ id: "q1", body }] });
+  const target = (text: string, excerpt: string) => ({
+    scope: "target",
+    text,
+    verdict: "supported",
+    refs: [{ id: "target:opportunity", excerpt }],
+  });
+  const intent = (text: string) => ({
+    scope: "neutral",
+    act: "intent",
+    addressee: null,
+    text,
+  });
+  function fixture(postPhrases?: readonly string[], opportunity = post) {
+    const result = workflow({
+      opportunity,
+      connectionNoteLimit: 300,
+      deadline: performance.now() + 2_000,
+      ...(postPhrases ? { postPhrases } : {}),
+    });
+    result.provider.mockReset();
+    return result;
+  }
+
+  it("adds the exact phrases to the LinkedIn writer instructions when supplied", async () => {
+    const { input, provider } = fixture(phrases);
+    provider.mockResolvedValueOnce(write(fact));
+    await runReviewedGeneration(input).catch(() => undefined);
+    expect(provider.mock.calls[0]![0].systemPrompt).toContain(line);
+  });
+
+  it.each([
+    ["absent", undefined],
+    ["empty", []],
+  ] as const)(
+    "leaves the writer instructions unchanged when phrases are %s",
+    async (_case, postPhrases) => {
+      const control = fixture();
+      control.provider.mockResolvedValueOnce(write(fact));
+      await runReviewedGeneration(control.input).catch(() => undefined);
+      const { input, provider } = fixture(postPhrases);
+      provider.mockResolvedValueOnce(write(fact));
+      await runReviewedGeneration(input).catch(() => undefined);
+      const system = provider.mock.calls[0]![0].systemPrompt as string;
+      expect(system).not.toContain("use one of these exact phrases");
+      expect(system).toBe(control.provider.mock.calls[0]![0].systemPrompt);
+    },
+  );
+
+  it("does not add the phrases without a substantive opportunity", async () => {
+    const { input, provider } = fixture(phrases, "");
+    provider.mockResolvedValueOnce(write(fact));
+    await runReviewedGeneration(input).catch(() => undefined);
+    expect(provider.mock.calls[0]![0].systemPrompt).not.toContain(
+      "use one of these exact phrases",
+    );
+  });
+
+  it("repeats the exact phrases in the rewrite for an unlocated or inherited post reference", async () => {
+    const { input, provider } = fixture(phrases);
+    const topic = "the operational toils you describe.";
+    const body = `${work}, which is close to ${topic}`;
+    const spans = [
+      candidateVerdict(`${work},`, work),
+      intent("which is close to"),
+      target(topic, "operational toils"),
+    ];
+    provider
+      .mockResolvedValueOnce(write(body))
+      .mockResolvedValueOnce(linkedinVerdict(spans))
+      .mockResolvedValueOnce(write(body))
+      .mockResolvedValueOnce(linkedinVerdict(spans));
+    await runReviewedGeneration(input).catch(() => undefined);
+    const rewrite = provider.mock.calls[2]![0];
+    expect(rewrite.tool.name).toBe("return_reviewed_wording");
+    const revision = JSON.parse(rewrite.userPrompt).revision;
+    expect(revision[0].rejected).toContain(line);
+  });
+
+  it("does not add the phrases to a rewrite for other reasons", async () => {
+    const { input, provider } = fixture(phrases);
+    provider
+      .mockResolvedValueOnce(write(fact))
+      .mockResolvedValueOnce(
+        linkedinVerdict([candidateVerdict(fact, fact, "unsupported")]),
+      )
+      .mockResolvedValueOnce(write(fact))
+      .mockResolvedValueOnce(linkedinVerdict([candidateVerdict(fact)]));
+    await runReviewedGeneration(input).catch(() => undefined);
+    const rewrite = provider.mock.calls[2]?.[0];
+    if (rewrite)
+      expect(JSON.parse(rewrite.userPrompt).revision[0].rejected).not.toContain(
+        line,
+      );
+  });
+});
