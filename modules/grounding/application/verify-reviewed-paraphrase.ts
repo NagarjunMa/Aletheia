@@ -934,7 +934,10 @@ function foldForExcerpt(value: string) {
 }
 
 /** The exact source passage a transcribed excerpt refers to, or undefined if it is not there. */
-function locateExcerpt(source: string, excerpt: string): string | undefined {
+export function locateExcerpt(
+  source: string,
+  excerpt: string,
+): string | undefined {
   if (source.includes(excerpt)) return excerpt;
   const wanted = foldForExcerpt(excerpt).text.trim();
   if (!wanted) return undefined;
