@@ -5,7 +5,12 @@ import {
   recheckReviewedEvidence,
   safeReviewedDraftInput,
 } from "@/modules/grounding/application/reviewed-draft";
-import { linkedinTargetHasContradiction } from "@/modules/grounding/domain/atomic-claim";
+import {
+  linkedinJobHasRetraction,
+  linkedinJobParagraphs,
+  linkedinTargetHasContradiction,
+} from "@/modules/grounding/domain/atomic-claim";
+import { recipientDigestApplies } from "@/modules/grounding/application/recipient-digest";
 import { SelectedEvidenceUnavailableError } from "@/modules/candidate-context/application/selected-evidence";
 import { createLogger, type SafeLogger } from "@/lib/logger";
 import type { GenerationTiming } from "@/lib/generation-timing";
@@ -71,10 +76,14 @@ export async function prepareOutreachGroundingContext(
           target.conversationContext,
         ].join("\n"),
       ) &&
-      !linkedinTargetHasContradiction(
-        target.profileMarkdown,
-        target.jobDescription,
-      )
+      // With the recipient digest, the profile judgement moves after quota reservation, where
+      // the verified digest (or the same regex gate as a fallback) decides it.
+      !(recipientDigestApplies(target.category)
+        ? linkedinJobHasRetraction(linkedinJobParagraphs(target.jobDescription))
+        : linkedinTargetHasContradiction(
+            target.profileMarkdown,
+            target.jobDescription,
+          ))
         ? collectReviewedEvidence(candidate, input.selectedEvidenceIds)
         : undefined;
     const context: OutreachGroundingContext = reviewedEvidence?.facts.length

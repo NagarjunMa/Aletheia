@@ -2801,6 +2801,391 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
         },
       );
 
+      // Recipient context digest (RECIPIENT_DIGEST_ENABLED): one small call reads the raw
+      // profile and post once; the writer and verifier see only its verified rendering.
+      describe("recipient context digest", () => {
+        const fact = "I built an audit trail for a prototype AI agent.";
+        const claim = "I created an audit trail for an AI agent prototype.";
+        const reference = "I saw your Founding AI Engineer post.";
+        const middle = `${claim} ${reference}`;
+        // A third party's post in the recipient's activity feed. The regex gate reads it as
+        // the recipient's own retraction.
+        const thirdParty =
+          "Activity\n\nAlex Kim\n\nI stopped by a startup building AI agents. They are no longer hiring.";
+        const cleanProfile = "Cal Carlisle\n\n" + sparseProfile;
+        const feedProfile = `${cleanProfile}\n\n${thirdParty}`;
+        const rendered = `# Cal Carlisle\n${sparseProfile}`;
+        const okDigest = {
+          recipient: {
+            firstName: "Cal",
+            fullName: "Cal Carlisle",
+            headline: sparseProfile,
+            currentRole: null,
+            currentCompany: null,
+          },
+          ownStatements: [],
+          hiring: { status: "open", quote: "Hiring! Founding AI Engineer." },
+          postPhrases: ["red team autonomous AI agents"],
+        };
+        const tool = (name: string, input: unknown) => ({
+          stop_reason: "tool_use",
+          usage: { input_tokens: 100, output_tokens: 50 },
+          content: [{ type: "tool_use", name, input }],
+        });
+        const isDigest = (call: { model?: string }) =>
+          call.model === "claude-haiku-5-5";
+        type Step = (_call: any) => Promise<unknown>;
+        const writerStep =
+          (expectContext: (_context: string | undefined) => void): Step =>
+          async (call) => {
+            expect(isDigest(call)).toBe(false);
+            expect(call.tools[0].name).toBe("return_reviewed_wording");
+            expectContext(
+              JSON.parse(call.messages[0].content).recipientContext,
+            );
+            return tool("return_reviewed_wording", {
+              items: [{ id: "q1", body: middle }],
+            });
+          };
+        const verifierStep =
+          (expectContext: (_context: string | undefined) => void): Step =>
+          async (call) => {
+            expect(call.tools[0].name).toBe("verify_reviewed_wording");
+            const prompt = JSON.parse(call.messages[0].content);
+            expectContext(prompt.recipientContext);
+            return tool("verify_reviewed_wording", {
+              items: [
+                {
+                  id: "q1",
+                  readability: "clear",
+                  relevance: "relevant",
+                  spans: [
+                    {
+                      scope: "candidate",
+                      text: claim,
+                      verdict: "supported",
+                      refs: [
+                        { id: prompt.candidateFacts[0].id, excerpt: fact },
+                      ],
+                    },
+                    {
+                      scope: "target",
+                      text: reference,
+                      verdict: "supported",
+                      refs: [
+                        {
+                          id: "target:opportunity",
+                          excerpt: "Hiring! Founding AI Engineer.",
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            });
+          };
+        const digestStep =
+          (result: () => Promise<unknown>): Step =>
+          async (call) => {
+            expect(isDigest(call)).toBe(true);
+            return result();
+          };
+        function useDigestScenario(
+          flag: string | undefined,
+          profileMarkdown: string,
+          steps: Step[],
+          jd = calPostBody,
+        ) {
+          vi.stubEnv("REVIEWED_DRAFTS_ENABLED", "true");
+          vi.stubEnv("REVIEWED_WRITER_VERIFIER_ENABLED", "true");
+          if (flag !== undefined) vi.stubEnv("RECIPIENT_DIGEST_ENABLED", flag);
+          const prepared = useRealPreparation([], [reviewed(fact, [fact], 0)]);
+          return prepared.then(() => request(profileMarkdown, steps, jd));
+        }
+        function request(profileMarkdown: string, steps: Step[], jd: string) {
+          mockAnthropicCreate.mockReset();
+          for (const step of steps)
+            mockAnthropicCreate.mockImplementationOnce(step);
+          return POST(
+            makeRequest({
+              method: "POST",
+              headers: { authorization: "Bearer test" },
+              body: {
+                category: "linkedin_connection",
+                intent: "job_inquiry",
+                recipientFirstName: "Cal",
+                profileMarkdown,
+                jd,
+                connectionNoteLimit: 300,
+              },
+            }),
+          );
+        }
+        const released = `Hi Cal, ${middle} Would love to connect and learn more about the role.`;
+        const digestCalls = () =>
+          mockAnthropicCreate.mock.calls.filter(([call]) => isDigest(call));
+
+        it.each([undefined, "false", "TRUE"])(
+          "keeps today's raw-profile workflow and never calls the digest when the flag is %s",
+          async (flag) => {
+            try {
+              const response = await useDigestScenario(flag, cleanProfile, [
+                writerStep((context) => expect(context).toBe(cleanProfile)),
+                verifierStep((context) => expect(context).toBe(cleanProfile)),
+              ]);
+              expect(response.status).toBe(200);
+              const result = await response.json();
+              expect(result.body).toBe(released);
+              expect(result.evalMetadata.promptVersion).toBe(
+                "reviewed-writer-verifier-14",
+              );
+              expect(digestCalls()).toHaveLength(0);
+              expect(mockAnthropicCreate).toHaveBeenCalledTimes(2);
+              expect(
+                mockAnthropicCreate.mock.calls[0]![0].system,
+              ).not.toContain("use one of these exact phrases");
+            } finally {
+              vi.unstubAllEnvs();
+            }
+          },
+        );
+
+        it("keeps today's profile contradiction gate when the flag is off", async () => {
+          try {
+            const response = await useDigestScenario(
+              undefined,
+              feedProfile,
+              [],
+            );
+            expect(digestCalls()).toHaveLength(0);
+            // Today the regex gate leaves the reviewed workflow; no writer call is made.
+            expect(
+              mockAnthropicCreate.mock.calls.some(
+                ([call]) => call.tools?.[0]?.name === "return_reviewed_wording",
+              ),
+            ).toBe(false);
+            expect(response.status).not.toBe(200);
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        });
+
+        it("gives the writer and verifier the verified rendering, not the raw feed", async () => {
+          try {
+            const notFeed = (context: string | undefined) => {
+              expect(context).toBe(rendered);
+              expect(context).not.toContain("stopped by a startup");
+            };
+            const response = await useDigestScenario("true", feedProfile, [
+              async (call) => {
+                expect(isDigest(call)).toBe(true);
+                expect(call).not.toHaveProperty("temperature");
+                expect(call.tools[0]).toMatchObject({
+                  name: "return_recipient_digest",
+                  strict: true,
+                });
+                expect(call.messages[0].content).toContain("<profile>");
+                expect(call.messages[0].content).toContain(
+                  "stopped by a startup",
+                );
+                return tool("return_recipient_digest", okDigest);
+              },
+              async (call) => {
+                expect(call.system).toContain(
+                  'use one of these exact phrases from it: "red team autonomous AI agents".',
+                );
+                return writerStep(notFeed)(call);
+              },
+              verifierStep(notFeed),
+            ]);
+            expect(response.status).toBe(200);
+            const result = await response.json();
+            expect(result.body).toBe(released);
+            expect(result.evalMetadata.promptVersion).toBe(
+              "reviewed-writer-verifier-15",
+            );
+            expect(mockAnthropicCreate).toHaveBeenCalledTimes(3);
+            expect(digestCalls()).toHaveLength(1);
+            expect(
+              mockRpc.mock.calls.filter(
+                ([name]) => name === "start_generation_attempt",
+              ),
+            ).toHaveLength(1);
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        });
+
+        it("returns the contradiction 422 with compensation for a verified closed opening", async () => {
+          try {
+            const closed = `${cleanProfile}\n\nOur founding team is complete.`;
+            const response = await useDigestScenario("true", closed, [
+              digestStep(async () =>
+                tool("return_recipient_digest", {
+                  ...okDigest,
+                  hiring: {
+                    status: "closed",
+                    quote: "Our founding team is complete.",
+                  },
+                }),
+              ),
+            ]);
+            expect(response.status).toBe(422);
+            const payload = await response.json();
+            expect(payload).toMatchObject({
+              code: "INSUFFICIENT_GROUNDING",
+              reasonCodes: ["TARGET_CONTEXT_CONTRADICTED"],
+              billing: "none",
+              quotaRestoration: "released",
+            });
+            expect(payload).not.toHaveProperty("body");
+            expect(mockAnthropicCreate).toHaveBeenCalledTimes(1);
+            expect(mockRpc.mock.calls.map(([name]) => name)).not.toContain(
+              "start_generation_attempt",
+            );
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        });
+
+        it("ignores a closed status whose quote is not in the sources", async () => {
+          try {
+            const response = await useDigestScenario("true", cleanProfile, [
+              digestStep(async () =>
+                tool("return_recipient_digest", {
+                  ...okDigest,
+                  hiring: { status: "closed", quote: "This role is filled." },
+                }),
+              ),
+              writerStep((context) => expect(context).toBe(rendered)),
+              verifierStep((context) => expect(context).toBe(rendered)),
+            ]);
+            expect(response.status).toBe(200);
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        });
+
+        it.each([
+          [
+            "a provider error",
+            async () => {
+              throw new Error("synthetic digest failure");
+            },
+          ],
+          [
+            "an invalid digest",
+            async () => tool("return_recipient_digest", { recipient: null }),
+          ],
+        ])("falls back to the raw profile after %s", async (_case, failure) => {
+          try {
+            const response = await useDigestScenario("true", cleanProfile, [
+              digestStep(failure),
+              writerStep((context) => expect(context).toBe(cleanProfile)),
+              verifierStep((context) => expect(context).toBe(cleanProfile)),
+            ]);
+            expect(response.status).toBe(200);
+            const result = await response.json();
+            expect(result.body).toBe(released);
+            expect(result.evalMetadata.promptVersion).toBe(
+              "reviewed-writer-verifier-14",
+            );
+            expect(mockAnthropicCreate.mock.calls[1]![0].system).not.toContain(
+              "use one of these exact phrases",
+            );
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        });
+
+        it("falls back to the regex gate after a digest failure", async () => {
+          try {
+            const response = await useDigestScenario("true", feedProfile, [
+              digestStep(async () => {
+                throw new Error("synthetic digest failure");
+              }),
+            ]);
+            expect(response.status).toBe(422);
+            expect(await response.json()).toMatchObject({
+              code: "INSUFFICIENT_GROUNDING",
+              reasonCodes: ["TARGET_CONTEXT_CONTRADICTED"],
+              billing: "none",
+              quotaRestoration: "released",
+            });
+            expect(mockAnthropicCreate).toHaveBeenCalledTimes(1);
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        });
+
+        it("still rejects a retracted job post before any model call", async () => {
+          try {
+            const response = await useDigestScenario(
+              "true",
+              cleanProfile,
+              [],
+              "Update: we are no longer hiring for the Founding AI Engineer role.",
+            );
+            expect(response.status).not.toBe(200);
+            expect(digestCalls()).toHaveLength(0);
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        });
+
+        it.each(["cold_email", "linkedin_inmail"] as const)(
+          "never calls the digest for %s",
+          async (category) => {
+            vi.stubEnv("REVIEWED_DRAFTS_ENABLED", "true");
+            vi.stubEnv("REVIEWED_WRITER_VERIFIER_ENABLED", "true");
+            vi.stubEnv("REVIEWED_EMAIL_VERIFIER_ENABLED", "true");
+            vi.stubEnv("RECIPIENT_DIGEST_ENABLED", "true");
+            try {
+              await useRealPreparation([], [reviewed(fact, [fact], 0)]);
+              mockAnthropicCreate.mockReset();
+              await POST(
+                makeRequest({
+                  method: "POST",
+                  headers: { authorization: "Bearer test" },
+                  body: {
+                    category,
+                    emailMode: "initial_outreach",
+                    profileMarkdown: feedProfile,
+                    jd: calPostBody,
+                  },
+                }),
+              );
+              expect(digestCalls()).toHaveLength(0);
+            } finally {
+              vi.unstubAllEnvs();
+            }
+          },
+        );
+
+        it("never calls the digest for a YC application", async () => {
+          vi.stubEnv("RECIPIENT_DIGEST_ENABLED", "true");
+          try {
+            mockAnthropicCreate.mockReset();
+            await POST(
+              makeRequest({
+                method: "POST",
+                headers: { authorization: "Bearer test" },
+                body: {
+                  category: "yc_application",
+                  question: "What is your company going to make?",
+                },
+              }),
+            );
+            expect(
+              mockGenerateYcApplication.mock.calls.length,
+            ).toBeLessThanOrEqual(1);
+            expect(digestCalls()).toHaveLength(0);
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        });
+      });
+
       it.each([false, true])(
         "sends the substantive Cal post in a single selection call (copied controls and hashtags: %s)",
         async (copied) => {
