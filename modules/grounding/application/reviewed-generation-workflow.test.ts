@@ -5277,6 +5277,21 @@ describe("unverified neutral post claims in LinkedIn notes (ALE-85 Q4 fix)", () 
     },
   );
 
+  it("tells the LinkedIn verifier a post reference is never a greeting, with a wrong shape", async () => {
+    const { input, provider } = neutralFixture();
+    provider
+      .mockResolvedValueOnce(write(fact))
+      .mockResolvedValueOnce(linkedinVerdict([candidateVerdict(fact)]));
+    await runReviewedGeneration(input).catch(() => undefined);
+    const system = provider.mock.calls[1]![0].systemPrompt as string;
+    expect(system).toContain(
+      'The server adds the greeting, so the note has none. A "Your post about" reference is never a greeting, courtesy or invitation; it is a target span plus an optional listed neutral reaction.',
+    );
+    expect(system).toContain(
+      `Wrong: ${JSON.stringify([neutral("greeting", "Your post about topic phrase caught my eye.")])}.`,
+    );
+  });
+
   it("still releases a cited reference, a listed reaction and the link connective on the first pass", async () => {
     const { input, provider, recheck } = neutralFixture();
     const body = `Your post about operational toil caught my eye. ${linkSentence}`;

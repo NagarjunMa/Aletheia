@@ -205,4 +205,4 @@ This is a synthetic replay with one candidate and one post, not production evide
 - The linking sentence requires the topic phrase to equal a cited post excerpt; a paraphrased topic costs a rewrite.
 - A reaction must end its sentence.
 - "caught my eye" is listed in the shared writer rule as stock framing to avoid for profiles, while it is an allowed post reaction.
-- The verifier prompt gained about 118 words on every LinkedIn verification.
+- The verifier prompt gained about 118 words on every LinkedIn verification. A further roughly 40 words after the fix state that a post reference is never a greeting, courtesy or invitation and show that single neutral greeting span as a wrong shape. These are LinkedIn only; the email, InMail and application prompts stay byte-identical.

@@ -1249,7 +1249,16 @@ const LINKEDIN_SPAN_SHAPES = ` Span shapes, with placeholder words: "Your post a
     intentSpan("relevant to"),
     topicSpan("the topic phrase you describe."),
   ],
-)}. "Your point about topic phrase" has the same target shape. Cite a topic span with the topic phrase as its excerpt, not an opportunitySentence. A neutral span never contains the topic phrase or a candidate fact. A target span never contains the connective or the reaction. A candidate span is a whole clause, including any "that" clause describing the work, through the comma before the connective.`;
+)}. "Your point about topic phrase" has the same target shape. Cite a topic span with the topic phrase as its excerpt, not an opportunitySentence. A neutral span never contains the topic phrase or a candidate fact. A target span never contains the connective or the reaction. A candidate span is a whole clause, including any "that" clause describing the work, through the comma before the connective. The server adds the greeting, so the note has none. A "Your post about" reference is never a greeting, courtesy or invitation; it is a target span plus an optional listed neutral reaction. Wrong: ${JSON.stringify(
+  [
+    {
+      scope: "neutral",
+      act: "greeting",
+      addressee: null,
+      text: "Your post about topic phrase caught my eye.",
+    },
+  ],
+)}.`;
 
 // The target half of a linking sentence: an optional "the"/"your", a topic phrase and an optional
 // "you describe"/"you mention", nothing else.
