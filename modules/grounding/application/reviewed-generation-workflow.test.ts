@@ -2965,6 +2965,57 @@ describe("ALE-84 reviewed LinkedIn invitations", () => {
       expect(verifierBody(provider)).toBe(middle);
     });
 
+    // Review finding: a reply made only of greeting, closing or commitment leaves an empty
+    // middle. A note of only server text must never be verified or released.
+    const framingOnly = [
+      "Hi Cal, Thanks!",
+      "Hi Cal, I'd love to connect. Thanks!",
+      "I'll send my resume.",
+      "Hello, Applying now. Open to connecting?",
+      "Hi there, I'd love to join your team.",
+    ];
+    const verifierCalls = (provider: ReturnType<typeof fixture>["provider"]) =>
+      provider.mock.calls.filter(
+        ([request]) => request.tool.name === "verify_reviewed_wording",
+      );
+    it.each(framingOnly)(
+      "rejects the framing-only reply %j after one rewrite without verifying it",
+      async (reply) => {
+        const { input, provider, recheck } = fixture(hp);
+        provider
+          .mockResolvedValueOnce(note(reply))
+          .mockResolvedValueOnce(note(reply))
+          .mockResolvedValueOnce(proof());
+        await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+          code: "CLAIM_COVERAGE",
+        });
+        expect(verifierCalls(provider)).toHaveLength(0);
+        expect(provider).toHaveBeenCalledTimes(2);
+        const { revision } = JSON.parse(provider.mock.calls[1]![0].userPrompt);
+        expect(revision[0].rejected[0]).toContain("minimum and maximum");
+        expect(recheck).not.toHaveBeenCalled();
+      },
+    );
+    it.each(framingOnly)(
+      "releases a factual rewrite of the framing-only reply %j",
+      async (reply) => {
+        const { input, provider } = fixture(hp);
+        provider
+          .mockResolvedValueOnce(note(reply))
+          .mockResolvedValueOnce(note(middle))
+          .mockResolvedValueOnce(proof());
+        const { drafts } = await runReviewedGeneration(input);
+        expect(drafts[0]?.body).toBe(
+          "Hi Cal, " + middle + " Open to connecting?",
+        );
+        const verified = verifierCalls(provider);
+        expect(verified).toHaveLength(1);
+        expect(JSON.parse(verified[0]![0].userPrompt).items[0].body).toBe(
+          middle,
+        );
+      },
+    );
+
     it("tells the writer to return only facts within the framing budget", async () => {
       const { input, provider } = fixture(hp);
       provider

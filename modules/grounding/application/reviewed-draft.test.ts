@@ -1202,6 +1202,35 @@ describe("server-owned LinkedIn framing (ALE-85 v14)", () => {
   ])("leaves unlisted framing in %j for the verifier", (body) => {
     expect(reviewedLinkedinMiddle(body)).toBe(body);
   });
+  // Review finding: the greeting hid an invented commitment from the sentence filter.
+  it.each([
+    ["Hi Cal, Applying now. I built it.", "I built it."],
+    ["Hi Cal, I'll send my resume. I built it.", "I built it."],
+    ["Hello, I'd love to join your team. I built it.", "I built it."],
+    ["Hi there, I'm excited to apply. I built it.", "I built it."],
+    ["Hi Cal, I'd love to join your team.", ""],
+    ["Hi Cal, I'd love to connect. Thanks!", ""],
+    ["Hi Cal, I built it. I'll send my resume. Thanks!", "I built it."],
+  ])("removes a commitment that follows a greeting in %j", (body, expected) => {
+    expect(reviewedLinkedinMiddle(body)).toBe(expected);
+  });
+  it.each([
+    ["Hi Cal, I built it.", "I built it."],
+    [
+      "Hi Cal, I built an audit log for the Harbor Audit prototype.",
+      "I built an audit log for the Harbor Audit prototype.",
+    ],
+    [
+      "Hello, Your post about operational toil resonated with me. I built it.",
+      "Your post about operational toil resonated with me. I built it.",
+    ],
+    [
+      "Hi Cal, I built it, which is close to the operational toil you describe.",
+      "I built it, which is close to the operational toil you describe.",
+    ],
+  ])("keeps the factual sentences after a greeting in %j", (body, expected) => {
+    expect(reviewedLinkedinMiddle(body)).toBe(expected);
+  });
 });
 
 describe("LinkedIn closings stay LinkedIn-only framing (ALE-85 v14 addendum)", () => {

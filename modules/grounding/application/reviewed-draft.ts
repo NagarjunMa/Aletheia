@@ -578,13 +578,17 @@ const linkedinSentences = new Intl.Segmenter("en", { granularity: "sentence" });
  * The factual middle of a writer's LinkedIn note. Removes only a leading greeting, fixed
  * trailing invitations or courtesies, and whole sender-commitment sentences. It never edits
  * words inside a remaining sentence; unlisted social wording stays for the verifier.
+ * Commitments are filtered after each greeting strip, because a greeting shares its
+ * sentence with whatever follows it ("Hi Cal, Applying now.").
  */
 export function reviewedLinkedinMiddle(body: string) {
-  let middle = [...linkedinSentences.segment(body)]
-    .filter(({ segment }) => !isSenderCommitment(segment))
-    .map(({ segment }) => segment)
-    .join("")
-    .trim();
+  const withoutCommitments = (text: string) =>
+    [...linkedinSentences.segment(text)]
+      .filter(({ segment }) => !isSenderCommitment(segment))
+      .map(({ segment }) => segment)
+      .join("")
+      .trim();
+  let middle = withoutCommitments(body);
   for (let changed = true; changed;) {
     changed = false;
     const greeting =
@@ -603,6 +607,7 @@ export function reviewedLinkedinMiddle(body: string) {
       middle = middle.slice(0, -ending.length).trimEnd();
       changed = true;
     }
+    if (changed) middle = withoutCommitments(middle);
   }
   return middle;
 }
