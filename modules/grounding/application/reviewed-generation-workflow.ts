@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import {
   AVG_CHARS_PER_WORD,
+  LINKEDIN_BASIC_CONNECTION_MAX_CHARACTERS,
   LINKEDIN_NOTE_WORD_BUDGET,
   resolveOutputConstraint,
   type LinkedinConnectionNoteLimit,
@@ -170,7 +171,7 @@ function toolInput(
 // Production (v13): restating the recipient's own post back to them read as filler. A short
 // reference by a topic the post names is a verified target span; naming the role is not proof.
 // The only reaction allowed is a listed one, verified as neutral intent wording.
-const OPPORTUNITY_REFERENCE_RULE = `Refer to the post briefly by one specific topic it names, in the post's exact words, for example 'Your post about operational toil' or 'your point about on-call'. Do not restate the role or summarize the post. Copy the topic as at least two contiguous words exactly as the post writes them, with the same word forms: 'Payments Engineer', not 'payments engineers'. Use no first-person words in the reference. You may follow the reference with exactly one of these reactions: ${REACTION_PHRASES.map((phrase) => `"${phrase}"`).join(", ")}. Add no other feelings or intent.`;
+const OPPORTUNITY_REFERENCE_RULE = `Refer to the post briefly by one specific topic it names, in the post's exact words, for example 'Your post about operational toil' or 'your point about on-call'. Do not restate the role or summarize the post. Copy the topic as at least two contiguous words exactly as the post writes them: 'Payments Engineer', not 'payments engineers'. Use no first-person words in the reference. You may follow the reference with exactly one of these reactions: ${REACTION_PHRASES.map((phrase) => `"${phrase}"`).join(", ")}. Add no other feelings or intent.`;
 const LINKEDIN_FACTS_ONLY_RULE =
   "Return only the factual sentences. The server adds the greeting and closing. Never state the sender's intentions or commitments.";
 // Q3: one comparison between reviewed work and a post topic, verified as candidate, neutral
@@ -357,14 +358,28 @@ export async function runReviewedGeneration(
       }
     return undefined;
   }
+  // Q4 retune 3: the input's limits.maximum counts the whole note. Live drafts at 200 wrote up
+  // to it, so the writer's own budget comes last and names that number. A 200-character note
+  // fits only the reference and one candidate sentence, so the optional link is skipped there.
+  const compactNote = noteMaximum === LINKEDIN_BASIC_CONNECTION_MAX_CHARACTERS;
+  const lengthRule = [
+    `Length: all your sentences together${hasOpportunity ? ", including the post reference and reaction," : ""} must fit in ${wordBudget} words and ${writerMaximum} characters including spaces.`,
+    `The input limits count the whole note, including the server's greeting and closing; your sentences get only these ${writerMaximum} characters.`,
+    ...(compactNote
+      ? [
+          "At this budget write exactly one short candidate sentence: the most relevant contribution with its key qualification.",
+        ]
+      : []),
+  ].join(" ");
   const instructions =
     input.category === "linkedin_connection"
       ? [
           ...writerRules,
           projectAttributionRule,
-          `Write at most ${wordBudget} words in total. The server also enforces ${writerMaximum} characters including spaces. Keep the key contribution and its qualifications. Write about one reviewed project in a single candidate sentence. Do not append another project to it with plus, and or also; a second project needs its own sentence and its own words. Write complete, connected thoughts that make clear who did what and why you are reaching out. Shorten repetition first. Avoid em dashes.`,
-          `${LINKEDIN_FACTS_ONLY_RULE} Include relevant concrete reviewed work. ${hasOpportunity ? `Reference a substantive detail from the supplied opportunity. A copied byline does not count. ${OPPORTUNITY_REFERENCE_RULE} Reserve words for it within the word budget. ${LINK_SENTENCE_RULE}` : "There is no substantive post. A concrete networking introduction is appropriate."} Lead with either. Personalize only from supplied facts. Generic AI usage alone does not demonstrate fit for a specific hiring problem. Never infer that a recruiter owns the hiring company or that the applicant performed the work described in the post.`,
+          `Keep the key contribution and its qualifications. Write about one reviewed project in a single candidate sentence. Do not append another project to it with plus, and or also; a second project needs its own sentence and its own words. Write complete, connected thoughts that make clear who did what and why you are reaching out. Shorten repetition first. Avoid em dashes.`,
+          `${LINKEDIN_FACTS_ONLY_RULE} Include relevant concrete reviewed work. ${hasOpportunity ? `Reference a substantive detail from the supplied opportunity. A copied byline does not count. ${OPPORTUNITY_REFERENCE_RULE} ${compactNote ? "Add no sentence linking your work to the post." : LINK_SENTENCE_RULE}` : "There is no substantive post. A concrete networking introduction is appropriate."} Lead with either. Personalize only from supplied facts. Generic AI usage alone does not demonstrate fit for a specific hiring problem. Never infer that a recruiter owns the hiring company or that the applicant performed the work described in the post.`,
           "When mentioning a founder, state who founded which company using explicit evidence. Standalone calls to apply or make contact do not describe the opportunity.",
+          lengthRule,
         ].join("\n")
       : email
         ? [
