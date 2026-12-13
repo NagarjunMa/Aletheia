@@ -16,6 +16,13 @@ export const LINKEDIN_CONNECTION_MAX_CHARACTERS = 300;
 export type LinkedinConnectionNoteLimit =
   | typeof LINKEDIN_BASIC_CONNECTION_MAX_CHARACTERS
   | typeof LINKEDIN_CONNECTION_MAX_CHARACTERS;
+/** Models count characters poorly but follow word counts, so notes get a word budget too. */
+export const LINKEDIN_NOTE_WORD_BUDGET: Record<
+  LinkedinConnectionNoteLimit,
+  number
+> = { 200: 26, 300: 40 };
+/** Average characters per word including the following space, used to size a cut. */
+export const AVG_CHARS_PER_WORD = 6;
 export const EMAIL_SUBJECT_MAX_CHARACTERS = 160;
 export const APPLICATION_ANSWER_MIN_WORDS = 50;
 export const APPLICATION_ANSWER_MAX_WORDS = 150;

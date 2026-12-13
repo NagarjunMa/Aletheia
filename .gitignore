@@ -91,3 +91,6 @@ generated/
 # Local planning and knowledge-graph output (kept on disk, never pushed)
 docs/superpowers/
 graphify-out/
+
+# ALE-85 live replay output (raw model text)
+.replay/
