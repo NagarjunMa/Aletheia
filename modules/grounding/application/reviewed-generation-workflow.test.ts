@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { createLogger } from "@/lib/logger";
@@ -3134,6 +3135,59 @@ describe("ALE-85 v14: other channels keep writer-owned wording", () => {
       );
     },
   );
+  // ALE-85 Q4: LinkedIn-only verifier wording must leave these prompts byte-identical.
+  // The digests were taken from the verifier system prompt before the Q4 retune.
+  it.each([
+    [
+      "cold_email",
+      "f9e89198ca62369b5eab003dfd0b7bb3f92a03be62c59d552432ea91102fbd2e",
+    ],
+    [
+      "linkedin_inmail",
+      "f9e89198ca62369b5eab003dfd0b7bb3f92a03be62c59d552432ea91102fbd2e",
+    ],
+    [
+      "yc_application",
+      "f9e89198ca62369b5eab003dfd0b7bb3f92a03be62c59d552432ea91102fbd2e",
+    ],
+  ] as const)(
+    "keeps the %s verifier system prompt byte-identical",
+    async (category, digest) => {
+      const text =
+        "I built an internal review queue for the support team to inspect the original sample cases and their supporting records in a staging environment before approving any action or passing a case along to another reviewer for a closer look at the policy language used in the prototype and the suggested decision.";
+      const close =
+        category === "yc_application"
+          ? "Thank you for your time!"
+          : "Would you have time for a short chat?";
+      const { input, provider } = workflow({
+        category,
+        emailMode: "follow_up",
+        deadline: performance.now() + 2000,
+      });
+      input.evidence.facts = [{ ...facts[0], content: text }];
+      const body = text + " " + close;
+      provider
+        .mockReset()
+        .mockResolvedValueOnce(
+          response("return_reviewed_wording", { items: [{ id: "q1", body }] }),
+        )
+        .mockResolvedValueOnce(
+          batchVerdict([
+            candidateVerdict(text),
+            {
+              scope: "neutral",
+              act: category === "yc_application" ? "courtesy" : "invitation",
+              addressee: null,
+              text: close,
+            },
+          ]),
+        );
+      await runReviewedGeneration(input);
+      const system = provider.mock.calls[1]![0].systemPrompt as string;
+      expect(createHash("sha256").update(system).digest("hex")).toBe(digest);
+      expect(system).not.toMatch(/Span shapes|topic phrase/u);
+    },
+  );
   it("records the composed-framing workflow version", () => {
     expect(REVIEWED_WORKFLOW_VERSION).toBe("reviewed-writer-verifier-14");
   });
@@ -4481,6 +4535,61 @@ describe("one verified link between candidate work and the post (ALE-85 Q3)", ()
     expect(system).toMatch(/linking sentence[^.]*three spans/u);
     expect(system).toMatch(/Never attach both sets of references/u);
     expect(system).toMatch(/outcome[^.]*is a candidate claim/u);
+  });
+
+  // Q4: the live judge merged the reaction or the connective into the wrong span. The prompt
+  // shows the exact JSON span shapes the server accepts, with placeholder facts.
+  it("shows the LinkedIn verifier the exact span shapes for a reaction and a link", async () => {
+    const { input, provider } = linkFixture();
+    provider
+      .mockResolvedValueOnce(write(fact))
+      .mockResolvedValueOnce(linkedinVerdict([candidateVerdict(fact)]));
+    await runReviewedGeneration(input).catch(() => undefined);
+    const system = provider.mock.calls[1]![0].systemPrompt as string;
+    const topicRef = [{ id: "target:opportunity", excerpt: "topic phrase" }];
+    const intentSpan = (text: string) => ({
+      scope: "neutral",
+      act: "intent",
+      addressee: null,
+      text,
+    });
+    const reactionShape = [
+      {
+        scope: "target",
+        text: "Your post about topic phrase",
+        verdict: "supported",
+        refs: topicRef,
+      },
+      intentSpan("caught my eye."),
+    ];
+    const linkShape = [
+      {
+        scope: "candidate",
+        text: "I built X that did Y,",
+        verdict: "supported",
+        refs: [{ id: "<reviewed fact ID>", excerpt: "<verbatim fact text>" }],
+      },
+      intentSpan("relevant to"),
+      {
+        scope: "target",
+        text: "the topic phrase you describe.",
+        verdict: "supported",
+        refs: topicRef,
+      },
+    ];
+    expect(system).toContain(
+      `"Your post about topic phrase caught my eye." is ${JSON.stringify(reactionShape)}.`,
+    );
+    expect(system).toContain(
+      `"I built X that did Y, relevant to the topic phrase you describe." is ${JSON.stringify(linkShape)}.`,
+    );
+    expect(system).toContain(
+      "Cite a topic span with the topic phrase as its excerpt, not an opportunitySentence.",
+    );
+    expect(system).toContain(
+      "A neutral span never contains the topic phrase or a candidate fact. A target span never contains the connective or the reaction.",
+    );
+    expect(system).toMatch(/A candidate span is a whole clause/u);
   });
 
   it.each([
