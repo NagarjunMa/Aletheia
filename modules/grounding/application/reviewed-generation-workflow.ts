@@ -170,7 +170,7 @@ function toolInput(
 // Production (v13): restating the recipient's own post back to them read as filler. A short
 // reference by a topic the post names is a verified target span; naming the role is not proof.
 // The only reaction allowed is a listed one, verified as neutral intent wording.
-const OPPORTUNITY_REFERENCE_RULE = `Refer to the post briefly by one specific topic it names, in the post's exact words, for example 'Your post about operational toil' or 'your point about on-call'. Do not restate the role or summarize the post. Use at least two of the post's words for the topic and no first-person words in the reference. You may follow the reference with exactly one of these reactions: ${REACTION_PHRASES.map((phrase) => `"${phrase}"`).join(", ")}. Add no other feelings or intent.`;
+const OPPORTUNITY_REFERENCE_RULE = `Refer to the post briefly by one specific topic it names, in the post's exact words, for example 'Your post about operational toil' or 'your point about on-call'. Do not restate the role or summarize the post. Copy the topic as at least two contiguous words exactly as the post writes them, with the same word forms: 'Payments Engineer', not 'payments engineers'. Use no first-person words in the reference. You may follow the reference with exactly one of these reactions: ${REACTION_PHRASES.map((phrase) => `"${phrase}"`).join(", ")}. Add no other feelings or intent.`;
 const LINKEDIN_FACTS_ONLY_RULE =
   "Return only the factual sentences. The server adds the greeting and closing. Never state the sender's intentions or commitments.";
 // Q3: one comparison between reviewed work and a post topic, verified as candidate, neutral

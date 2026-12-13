@@ -30,7 +30,7 @@ function composed(middle: string, closing = invite, greeting?: string) {
 // Q2: the repair keeps a short post reference, not a restated post sentence.
 // Q3: it may keep one linking sentence with an approved connective.
 const KEEP_OPPORTUNITY =
-  "Keep the short reference to one specific topic the post names. Refer to the post briefly by one specific topic it names, in the post's exact words, for example 'Your post about operational toil' or 'your point about on-call'. Do not restate the role or summarize the post. Use at least two of the post's words for the topic and no first-person words in the reference. You may follow the reference with exactly one of these reactions: \"resonated with me\", \"caught my eye\", \"stood out to me\". Add no other feelings or intent. You may keep one linking sentence using an approved connective; never claim an outcome your evidence does not state. Shorten the candidate sentence or remove courtesy wording instead.";
+  "Keep the short reference to one specific topic the post names. Refer to the post briefly by one specific topic it names, in the post's exact words, for example 'Your post about operational toil' or 'your point about on-call'. Do not restate the role or summarize the post. Copy the topic as at least two contiguous words exactly as the post writes them, with the same word forms: 'Payments Engineer', not 'payments engineers'. Use no first-person words in the reference. You may follow the reference with exactly one of these reactions: \"resonated with me\", \"caught my eye\", \"stood out to me\". Add no other feelings or intent. You may keep one linking sentence using an approved connective; never claim an outcome your evidence does not state. Shorten the candidate sentence or remove courtesy wording instead.";
 const firstRoot = "evidence:harbor";
 const secondRoot = "evidence:lantern";
 const facts = [
@@ -4251,6 +4251,62 @@ describe("ALE-85 Q4: composed LinkedIn notes (live replay fixtures)", () => {
     },
   );
 
+  // Q4 retune 2: after 6b50e2f the judge cited the note's own paraphrase "applied AI engineers" as
+  // the post excerpt. Those words are not in the post, so the server never releases the note, on the
+  // first verdict or after the single attribution rewrite repeats it. The post's own words release.
+  const withTopicExcerpt = (excerpt: string) => {
+    const recorded = composedNoteReplays.reference200;
+    const [topic, ...rest] = recorded.verifier.items[0].spans;
+    return {
+      items: [
+        {
+          ...recorded.verifier.items[0],
+          spans: [
+            { ...topic, refs: [{ id: "target:opportunity", excerpt }] },
+            ...rest,
+          ],
+        },
+      ],
+    } as Replay["verifier"];
+  };
+  it("never releases a post reference whose excerpt copies the note instead of the post", async () => {
+    const recorded = composedNoteReplays.reference200;
+    expect(liveReplayPost).not.toContain("applied AI engineers");
+    const { input, provider, recheck, observeCheck } = replay(recorded.limit);
+    const unlocated = withTopicExcerpt("applied AI engineers");
+    // The attribution repair re-verifies the same middle; the judge repeats the citation.
+    provider
+      .mockResolvedValueOnce(writer(recorded.writer))
+      .mockResolvedValueOnce(verdict(unlocated))
+      .mockResolvedValueOnce(verdict(unlocated));
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_SOURCE",
+    });
+    expect(
+      observeCheck.mock.calls.filter(([, outcome]) => outcome === "rejected"),
+    ).toEqual([
+      ["excerpt_mismatch", "rejected"],
+      ["claim_attribution", "rejected"],
+      ["excerpt_mismatch", "rejected"],
+      ["claim_attribution", "rejected"],
+    ]);
+    expect(provider).toHaveBeenCalledTimes(3);
+    expect(recheck).not.toHaveBeenCalled();
+  });
+  it("releases the same note on the first pass when the excerpt is the post's own words", async () => {
+    const recorded = composedNoteReplays.reference200;
+    const { input, provider, recheck } = replay(recorded.limit);
+    provider
+      .mockResolvedValueOnce(writer(recorded.writer))
+      .mockResolvedValueOnce(
+        verdict(withTopicExcerpt("AI Engineer, Applied AI")),
+      );
+    const { drafts } = await runReviewedGeneration(input);
+    expect(drafts[0]?.body).toBe(recorded.released);
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(recheck).toHaveBeenCalledOnce();
+  });
+
   // Runs 300-3/4/5 labeled the whole reference sentence as one neutral greeting span with no
   // citation, and the server released it. The middle has no greeting (the server adds it), so the
   // recorded verdict now goes to the framing repair and, repeated, is rejected at span_neutral.
@@ -4382,6 +4438,10 @@ describe("a short reference to the post (ALE-85 Q2)", () => {
       "Refer to the post briefly by one specific topic it names, in the post's exact words, for example 'Your post about operational toil' or 'your point about on-call'. Do not restate the role or summarize the post.";
     const first = provider.mock.calls[0]![0].systemPrompt as string;
     expect(first).toContain(rule);
+    // Q4 retune 2: the writer copies the post's words, not a pluralized or reordered paraphrase.
+    expect(first).toContain(
+      "Copy the topic as at least two contiguous words exactly as the post writes them, with the same word forms: 'Payments Engineer', not 'payments engineers'.",
+    );
     expect(first).toContain(
       '"resonated with me", "caught my eye", "stood out to me"',
     );
@@ -4754,7 +4814,7 @@ describe("one verified link between candidate work and the post (ALE-85 Q3)", ()
         scope: "target",
         text: "Your post about topic phrase",
         verdict: "supported",
-        refs: topicRef,
+        refs: [{ id: "target:opportunity", excerpt: "<the post's own words>" }],
       },
       intentSpan("caught my eye."),
     ];
@@ -4780,7 +4840,10 @@ describe("one verified link between candidate work and the post (ALE-85 Q3)", ()
       `"I built X that did Y, relevant to the topic phrase you describe." is ${JSON.stringify(linkShape)}.`,
     );
     expect(system).toContain(
-      "Cite a topic span with the topic phrase as its excerpt, not an opportunitySentence.",
+      "Copy each topic excerpt character for character from the opportunity, never from the note or by opportunitySentence. If the note words the topic differently, cite the nearest phrase of two or more words the opportunity contains, such as a title. In a linking sentence, cite the topic phrase itself.",
+    );
+    expect(system).toContain(
+      "cite as its excerpt the post's own words for that topic, copied verbatim from the opportunity, at least two words.",
     );
     expect(system).toContain(
       "A neutral span never contains the topic phrase or a candidate fact. A target span never contains the connective or the reaction.",

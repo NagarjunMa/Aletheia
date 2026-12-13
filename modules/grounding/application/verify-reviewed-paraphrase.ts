@@ -1224,11 +1224,11 @@ function judgeSources(
 
 // Q4: worked JSON span shapes with placeholder facts. The live judge merged the reaction or the
 // connective into the topic span, or split a candidate clause, so show exactly what the server accepts.
-const topicSpan = (text: string) => ({
+const topicSpan = (text: string, excerpt = "topic phrase") => ({
   scope: "target",
   text,
   verdict: "supported",
-  refs: [{ id: OPPORTUNITY_ID, excerpt: "topic phrase" }],
+  refs: [{ id: OPPORTUNITY_ID, excerpt }],
 });
 const intentSpan = (text: string) => ({
   scope: "neutral",
@@ -1237,7 +1237,10 @@ const intentSpan = (text: string) => ({
   text,
 });
 const LINKEDIN_SPAN_SHAPES = ` Span shapes, with placeholder words: "Your post about topic phrase caught my eye." is ${JSON.stringify(
-  [topicSpan("Your post about topic phrase"), intentSpan("caught my eye.")],
+  [
+    topicSpan("Your post about topic phrase", "<the post's own words>"),
+    intentSpan("caught my eye."),
+  ],
 )}. "I built X that did Y, relevant to the topic phrase you describe." is ${JSON.stringify(
   [
     {
@@ -1249,7 +1252,7 @@ const LINKEDIN_SPAN_SHAPES = ` Span shapes, with placeholder words: "Your post a
     intentSpan("relevant to"),
     topicSpan("the topic phrase you describe."),
   ],
-)}. "Your point about topic phrase" has the same target shape. Cite a topic span with the topic phrase as its excerpt, not an opportunitySentence. A neutral span never contains the topic phrase or a candidate fact. A target span never contains the connective or the reaction. A candidate span is a whole clause, including any "that" clause describing the work, through the comma before the connective. The server adds the greeting, so the note has none. A "Your post about" reference is never a greeting, courtesy or invitation; it is a target span plus an optional listed neutral reaction. Wrong: ${JSON.stringify(
+)}. "Your point about topic phrase" has the same target shape. Copy each topic excerpt character for character from the opportunity, never from the note or by opportunitySentence. If the note words the topic differently, cite the nearest phrase of two or more words the opportunity contains, such as a title. In a linking sentence, cite the topic phrase itself. A neutral span never contains the topic phrase or a candidate fact. A target span never contains the connective or the reaction. A candidate span is a whole clause, including any "that" clause describing the work, through the comma before the connective. The server adds the greeting, so the note has none. A "Your post about" reference is never a greeting, courtesy or invitation; it is a target span plus an optional listed neutral reaction. Wrong: ${JSON.stringify(
   [
     {
       scope: "neutral",
@@ -2063,7 +2066,7 @@ export async function verifyReviewedParaphraseBatch(
   const linkedinRelevance =
     input.category === "linkedin_connection"
       ? citationRule +
-        ` With a substantive post, require a supported, specific detail about the opportunity as well as a relevant reviewed contribution. A short reference to the post by a topic it names, such as 'Your post about operational toil', is a target span: cite as its excerpt the topic phrase copied verbatim from the opportunity, at least two words. A sender reaction that follows the reference and is exactly one of ${REACTION_PHRASES.map((phrase) => `"${phrase}"`).join(", ")} is a separate neutral span with act intent and a null addressee, even inside the same sentence; it is not a claim. Any other reaction or feeling is a claim.` +
+        ` With a substantive post, require a supported, specific detail about the opportunity as well as a relevant reviewed contribution. A short reference to the post by a topic it names, such as 'Your post about operational toil', is a target span: cite as its excerpt the post's own words for that topic, copied verbatim from the opportunity, at least two words. A sender reaction that follows the reference and is exactly one of ${REACTION_PHRASES.map((phrase) => `"${phrase}"`).join(", ")} is a separate neutral span with act intent and a null addressee, even inside the same sentence; it is not a claim. Any other reaction or feeling is a claim.` +
         ` A linking sentence "<candidate contribution>, <connective> <post topic>" that uses exactly one of ${LINK_CONNECTIVES.map((phrase) => `"${phrase}"`).join(", ")} is three spans: a candidate span for the contribution citing reviewed candidate facts, a separate neutral span with act intent and a null addressee containing only the connective, and a target span containing only the topic phrase (with "you describe" or "you mention" if present) citing that topic phrase copied verbatim from the opportunity, at least two words. Never attach both sets of references to one of those spans. Any outcome the sentence claims for the recipient's problem, such as removed, solved or reduced, is a candidate claim that needs reviewed evidence.` +
         LINKEDIN_SPAN_SHAPES +
         " A hashtag, author name, or generic shared AI usage alone is insufficient. A recruiter posting a job does not establish that the recruiter founded the company. Social framing is optional. Assess readability independently of relevance and factual support. Mark unclear only if the recipient must guess who did what, what the phrases mean together, or why the sender is reaching out. A coherent concise introduction can be clear without a greeting, an explicit question, or a job posting. Judge the facts using the reviewed sources alone. Technical terms, contractions and ordinary conversational fragments are fine. A list of disconnected keywords is unclear."
