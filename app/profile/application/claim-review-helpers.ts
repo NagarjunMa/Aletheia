@@ -26,3 +26,16 @@ export function claimWarningMessages(
       : [];
   });
 }
+
+/**
+ * Unsaved cards that are blank or rejected have nothing to store, so they are
+ * left out instead of failing validation for the whole batch.
+ */
+export function submittableClaimCards<
+  T extends { id?: string; statement: string; action: string },
+>(cards: readonly T[]): T[] {
+  return cards.filter(
+    (card) =>
+      Boolean(card.id) || (card.statement.trim() && card.action !== "reject"),
+  );
+}

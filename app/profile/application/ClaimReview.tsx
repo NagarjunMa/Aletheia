@@ -16,7 +16,10 @@ import {
   type ClaimSourceKind,
   type ClaimView,
 } from "./claim-actions";
-import { claimWarningMessages } from "./claim-review-helpers";
+import {
+  claimWarningMessages,
+  submittableClaimCards,
+} from "./claim-review-helpers";
 
 const control =
   "w-full rounded-lg border border-accent/20 bg-background/55 px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-accent";
@@ -147,7 +150,7 @@ export default function ClaimReview({
   const save = () =>
     run(async () => {
       setWarnings([]);
-      const decisions = cards.map((card) => ({
+      const decisions = submittableClaimCards(cards).map((card) => ({
         ...(card.id ? { id: card.id } : {}),
         statement: card.statement.trim(),
         shortStatement: card.shortStatement.trim(),
@@ -175,6 +178,10 @@ export default function ClaimReview({
     setCards((current) =>
       current.map((card) => (card.key === key ? { ...card, ...change } : card)),
     );
+  }
+
+  function remove(key: string) {
+    setCards((current) => current.filter((card) => card.key !== key));
   }
 
   function edit(key: string, change: Partial<Card>) {
@@ -318,6 +325,15 @@ export default function ClaimReview({
                   {label}
                 </button>
               ))}
+              {!card.id && (
+                <button
+                  type="button"
+                  onClick={() => remove(card.key)}
+                  className="rounded-lg border border-accent/20 px-3 py-2 text-xs font-semibold text-accent focus-visible:outline-2 focus-visible:outline-accent"
+                >
+                  Remove
+                </button>
+              )}
             </div>
           </div>
         ))}
