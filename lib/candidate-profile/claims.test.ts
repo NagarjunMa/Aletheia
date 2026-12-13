@@ -54,6 +54,37 @@ describe("claim drafts", () => {
       verifyClaimDraft({ ...draft, sourceField: "context" }, fields),
     ).toEqual({ ok: false, reason: "SPAN_NOT_FOUND" });
   });
+  it("rejects a span shorter than 12 characters unless it is the whole field", () => {
+    expect(verifyClaimDraft({ ...draft, sourceSpan: "C" }, fields)).toEqual({
+      ok: false,
+      reason: "SPAN_TOO_SHORT",
+    });
+    expect(
+      verifyClaimDraft({ ...draft, sourceSpan: "Cut p95 lat" }, fields),
+    ).toEqual({ ok: false, reason: "SPAN_TOO_SHORT" });
+    expect(
+      verifyClaimDraft(
+        {
+          ...draft,
+          statement: "I cut p95 latency for cached reads.",
+          sourceSpan: "Cut p95 late",
+        },
+        fields,
+      ).ok,
+    ).toBe(true);
+    // A field shorter than 12 characters may be cited whole.
+    expect(
+      verifyClaimDraft(
+        {
+          statement: "I used Redis for the cache layer.",
+          kind: "technology",
+          sourceField: "skills",
+          sourceSpan: "Redis",
+        },
+        fields,
+      ),
+    ).toEqual({ ok: true, start: 0, end: 5 });
+  });
   it("rejects a number that is not in the span, including in the short form", () => {
     expect(
       verifyClaimDraft({ ...draft, statement: "I cut latency 45%." }, fields),

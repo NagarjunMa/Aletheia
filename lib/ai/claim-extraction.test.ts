@@ -62,12 +62,19 @@ describe("extractClaims", () => {
             good,
             { ...good, source_span: "Cut p95 latency 45%" },
             { ...good, statement: "I cut latency 90% for cached reads." },
+            // Number-free, so only the one-character span rejects it.
+            {
+              ...good,
+              statement: "I made cached reads faster for users.",
+              short_statement: "Made cached reads faster.",
+              source_span: "C",
+            },
           ]),
         ) as never,
       },
     );
     expect(out.claims).toHaveLength(1);
-    expect(out.rejected).toBe(2);
+    expect(out.rejected).toBe(3);
   });
 
   it("drops claims that fail the wire or draft schema", async () => {

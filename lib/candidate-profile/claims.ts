@@ -14,6 +14,8 @@ export const MAX_CLAIM_STATEMENT = 200;
 export const MAX_SHORT_STATEMENT = 90;
 export const MAX_APPROVED_CLAIMS_PER_SOURCE = 12;
 export const MAX_CLAIMS_PER_SOURCE = 24;
+/** Shortest cited span, unless the whole field is shorter. */
+export const MIN_SOURCE_SPAN = 12;
 export const CLAIM_SOURCE_FIELDS = [
   "title",
   "context",
@@ -84,16 +86,25 @@ const numbersIn = (text: string) =>
 
 export type ClaimVerification =
   | { ok: true; start: number; end: number }
-  | { ok: false; reason: "SPAN_NOT_FOUND" | "NUMBER_NOT_IN_SPAN" };
+  | {
+      ok: false;
+      reason: "SPAN_NOT_FOUND" | "SPAN_TOO_SHORT" | "NUMBER_NOT_IN_SPAN";
+    };
 
-/** Span must be verbatim in its field and every number must come from it. */
+/**
+ * Span must be verbatim in its field, long enough to tie the claim to real
+ * text, and every number must come from it.
+ */
 export function verifyClaimDraft(
   draft: ClaimDraft,
   fields: Record<string, string>,
 ): ClaimVerification {
   const field = fields[draft.sourceField];
   const start = field === undefined ? -1 : field.indexOf(draft.sourceSpan);
-  if (start < 0) return { ok: false, reason: "SPAN_NOT_FOUND" };
+  if (field === undefined || start < 0)
+    return { ok: false, reason: "SPAN_NOT_FOUND" };
+  if (draft.sourceSpan.length < Math.min(MIN_SOURCE_SPAN, field.length))
+    return { ok: false, reason: "SPAN_TOO_SHORT" };
   const allowed = numbersIn(draft.sourceSpan);
   for (const text of [draft.statement, draft.shortStatement ?? ""]) {
     for (const n of numbersIn(text))
