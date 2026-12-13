@@ -24,8 +24,9 @@ const ROLE_CLOSING = "Would love to connect and learn more about the role.";
 function composed(middle: string, closing = invite, greeting?: string) {
   return [greeting, middle, closing].filter(Boolean).join(" ");
 }
+// Q2: the repair keeps a short post reference, not a restated post sentence.
 const KEEP_OPPORTUNITY =
-  'Keep one separate sentence stating a specific supported detail from the opportunity. Give the post its own sentence about the post, with no first-person words (I, my, me, we, our), stating one specific detail in the post\'s own terms, for example "The team is building an agent platform used by hundreds of people." Naming the role alone does not count. Do not add feelings or intent to that sentence. Shorten the candidate sentence or remove courtesy wording instead.';
+  "Keep the short reference to one specific topic the post names. Refer to the post briefly by one specific topic it names, in the post's exact words, for example 'Your post about operational toil' or 'your point about on-call'. Do not restate the role or summarize the post. Use at least two of the post's words for the topic and no first-person words in the reference. You may follow the reference with exactly one of these reactions: \"resonated with me\", \"caught my eye\", \"stood out to me\". Add no other feelings or intent. Shorten the candidate sentence or remove courtesy wording instead.";
 const firstRoot = "evidence:harbor";
 const secondRoot = "evidence:lantern";
 const facts = [
@@ -3933,7 +3934,7 @@ describe("ALE-85 revival: real verifier outputs (live replay fixtures)", () => {
     expect(prompt).toMatch(/Never describe the candidate's work with words/u);
   });
 
-  it("asks for one first-person-free sentence about the post, in the first draft and the rewrite", async () => {
+  it("asks for a first-person-free reference to the post, in the first draft and the rewrite", async () => {
     const { input, provider } = replay(300);
     const { body, verifier } = liveReplayCases.inflatedProduction300;
     provider
@@ -3942,7 +3943,8 @@ describe("ALE-85 revival: real verifier outputs (live replay fixtures)", () => {
       .mockResolvedValueOnce(writer(body))
       .mockResolvedValueOnce(recorded(verifier));
     await runReviewedGeneration(input).catch(() => undefined);
-    const rule = /own sentence about the post[^.]*no first-person words/u;
+    const rule =
+      /Refer to the post briefly by one specific topic it names[^"]*no first-person words in the reference/u;
     expect(provider.mock.calls[0]![0].systemPrompt).toMatch(rule);
     expect(provider.mock.calls[2]![0].userPrompt).toMatch(rule);
   });
@@ -4068,4 +4070,317 @@ describe("ALE-85 revival: real verifier outputs (live replay fixtures)", () => {
     expect(provider).toHaveBeenCalledTimes(4);
     expect(recheck).not.toHaveBeenCalled();
   });
+});
+
+// ALE-85 Q2: a LinkedIn note refers to the post briefly by a topic it names instead of
+// restating it. A fixed sender reaction may follow; any other reaction is not released as-is.
+describe("a short reference to the post (ALE-85 Q2)", () => {
+  const post =
+    "Our on-call engineers are buried in operational toil every week.";
+  const reference = "Your post about operational toil";
+  const topic = target(reference, "operational toil");
+  function target(text: string, excerpt: string) {
+    return {
+      scope: "target",
+      text,
+      verdict: "supported",
+      refs: [{ id: "target:opportunity", excerpt }],
+    };
+  }
+  const reaction = (text: string) => ({
+    scope: "neutral",
+    act: "intent",
+    addressee: null,
+    text,
+  });
+  const write = (body: string) =>
+    response("return_reviewed_wording", { items: [{ id: "q1", body }] });
+  function referenceFixture(category = "linkedin_connection" as const) {
+    const observeCheck = vi.fn();
+    const result = workflow({
+      category,
+      opportunity: post,
+      connectionNoteLimit: 300,
+      deadline: performance.now() + 2_000,
+      observeCheck,
+    });
+    result.provider.mockReset();
+    const log = vi.spyOn(result.input.logger, "info");
+    const decisions = () =>
+      log.mock.calls
+        .map(([fields]) => fields)
+        .filter(
+          (fields) =>
+            typeof fields !== "string" &&
+            fields.event === "reviewed.workflow.decision",
+        );
+    return { ...result, observeCheck, decisions };
+  }
+  const middle = (reactionText: string) =>
+    `${reference} ${reactionText} ${fact}`;
+
+  it("tells the writer to refer to one post topic instead of restating the post", async () => {
+    const { input, provider } = referenceFixture();
+    provider
+      .mockResolvedValueOnce(write(fact))
+      .mockResolvedValueOnce(linkedinVerdict([candidateVerdict(fact)]))
+      .mockResolvedValueOnce(write(fact))
+      .mockResolvedValueOnce(linkedinVerdict([candidateVerdict(fact)]));
+    await runReviewedGeneration(input).catch(() => undefined);
+    const rule =
+      "Refer to the post briefly by one specific topic it names, in the post's exact words, for example 'Your post about operational toil' or 'your point about on-call'. Do not restate the role or summarize the post.";
+    const first = provider.mock.calls[0]![0].systemPrompt as string;
+    expect(first).toContain(rule);
+    expect(first).toContain(
+      '"resonated with me", "caught my eye", "stood out to me"',
+    );
+    expect(first).not.toMatch(/own sentence about the post/u);
+    // The single rewrite (missing post proof) carries the same rule.
+    expect(provider.mock.calls[2]![0].userPrompt).toContain(rule);
+    expect(provider.mock.calls[2]![0].userPrompt).not.toMatch(
+      /own sentence about the post/u,
+    );
+  });
+
+  it("tells the LinkedIn verifier how to map a post reference and a listed reaction", async () => {
+    const { input, provider } = referenceFixture();
+    provider
+      .mockResolvedValueOnce(write(fact))
+      .mockResolvedValueOnce(linkedinVerdict([candidateVerdict(fact)]));
+    await runReviewedGeneration(input).catch(() => undefined);
+    const system = provider.mock.calls[1]![0].systemPrompt as string;
+    expect(system).toMatch(/short reference to the post[^.]*is a target span/u);
+    expect(system).toContain(
+      '"resonated with me", "caught my eye", "stood out to me"',
+    );
+    expect(system).toMatch(/neutral span with act intent/u);
+    expect(system).toMatch(/Any other reaction or feeling is a claim/u);
+  });
+
+  it.each(["resonated with me.", "caught my eye.", "stood out to me."])(
+    "releases a topic reference followed by %j on the first pass",
+    async (reactionText) => {
+      const { input, provider, recheck } = referenceFixture();
+      const body = middle(reactionText);
+      provider
+        .mockResolvedValueOnce(write(body))
+        .mockResolvedValueOnce(
+          linkedinVerdict([
+            topic,
+            reaction(reactionText),
+            candidateVerdict(fact),
+          ]),
+        );
+      await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+        drafts: [
+          {
+            body: composed(body, ROLE_CLOSING),
+            claims: [
+              {
+                text: reference,
+                source_id: "target:opportunity",
+                supporting_excerpt: "operational toil",
+              },
+              expect.objectContaining({ text: fact }),
+            ],
+          },
+        ],
+      });
+      // The reaction stays in the verified middle; the server does not strip it.
+      expect(
+        JSON.parse(provider.mock.calls[1]![0].userPrompt).items[0].body,
+      ).toBe(body);
+      expect(provider).toHaveBeenCalledTimes(2);
+      expect(recheck).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("releases a reference without any reaction", async () => {
+    const { input, provider } = referenceFixture();
+    const body = `${reference}. ${fact}`;
+    provider
+      .mockResolvedValueOnce(write(body))
+      .mockResolvedValueOnce(
+        linkedinVerdict([
+          { ...topic, text: `${reference}.` },
+          candidateVerdict(fact),
+        ]),
+      );
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body: composed(body, ROLE_CLOSING) }],
+    });
+    expect(provider).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [
+      "the verifier cites nothing",
+      { ...topic, verdict: "unsupported", refs: [] },
+    ],
+    ["the verifier finds no support", { ...topic, verdict: "unsupported" }],
+    ["the excerpt is a single word", target(reference, "toil")],
+  ])(
+    "requests a rewrite for missing post proof when %s, then releases a valid reference",
+    async (_case, unproven) => {
+      const { input, provider, decisions, recheck } = referenceFixture();
+      const first = `${reference} resonated with me. ${fact}`;
+      provider
+        .mockResolvedValueOnce(write(first))
+        .mockResolvedValueOnce(
+          linkedinVerdict([
+            unproven,
+            reaction("resonated with me."),
+            candidateVerdict(fact),
+          ]),
+        )
+        .mockResolvedValueOnce(write(first))
+        .mockResolvedValueOnce(
+          linkedinVerdict([
+            topic,
+            reaction("resonated with me."),
+            candidateVerdict(fact),
+          ]),
+        );
+      await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+        drafts: [{ body: composed(first, ROLE_CLOSING) }],
+      });
+      expect(decisions()[0]).toMatchObject({
+        result: "rewrite",
+        phase: "verifier",
+        reasonCodes: expect.arrayContaining(["missing_opportunity_proof"]),
+      });
+      expect(provider).toHaveBeenCalledTimes(4);
+      expect(recheck).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("sends an unlisted reaction to framing repair, then releases the corrected note", async () => {
+    const { input, provider, decisions, recheck } = referenceFixture();
+    const unlisted = middle("hit home for me.");
+    const fixed = middle("resonated with me.");
+    provider
+      .mockResolvedValueOnce(write(unlisted))
+      .mockResolvedValueOnce(
+        linkedinVerdict([
+          topic,
+          reaction("hit home for me."),
+          candidateVerdict(fact),
+        ]),
+      )
+      .mockResolvedValueOnce(write(fixed))
+      .mockResolvedValueOnce(
+        linkedinVerdict([
+          topic,
+          reaction("resonated with me."),
+          candidateVerdict(fact),
+        ]),
+      );
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body: composed(fixed, ROLE_CLOSING) }],
+    });
+    expect(decisions()[0]).toMatchObject({
+      result: "rewrite",
+      reasonCodes: ["unverified_framing"],
+    });
+    const repair = JSON.parse(provider.mock.calls[2]![0].userPrompt);
+    expect(repair.revision[0].rejected).toContain(
+      "Remove the unverified social wording. Use natural wording without presupposing unverified facts. Preserve every qualification in the factual statements.",
+    );
+    expect(provider).toHaveBeenCalledTimes(4);
+    expect(recheck).toHaveBeenCalledOnce();
+  });
+
+  it("never releases an unlisted reaction that the rewrite repeats", async () => {
+    const { input, provider, observeCheck, recheck } = referenceFixture();
+    const unlisted = middle("really resonated with me.");
+    const verdict = linkedinVerdict([
+      topic,
+      reaction("really resonated with me."),
+      candidateVerdict(fact),
+    ]);
+    provider
+      .mockResolvedValueOnce(write(unlisted))
+      .mockResolvedValueOnce(verdict)
+      .mockResolvedValueOnce(write(unlisted))
+      .mockResolvedValueOnce(verdict);
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_COVERAGE",
+    });
+    expect(observeCheck).toHaveBeenCalledWith("span_neutral", "rejected");
+    expect(provider).toHaveBeenCalledTimes(4);
+    expect(recheck).not.toHaveBeenCalled();
+  });
+
+  it("rejects a reaction that carries a second clause", async () => {
+    const { input, provider, observeCheck, recheck, decisions } =
+      referenceFixture();
+    provider
+      .mockResolvedValueOnce(write(middle("hit home and I solved it.")))
+      .mockResolvedValueOnce(
+        linkedinVerdict([
+          topic,
+          reaction("hit home and I solved it."),
+          candidateVerdict(fact),
+        ]),
+      );
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_COVERAGE",
+    });
+    expect(observeCheck).toHaveBeenCalledWith("span_boundary", "rejected");
+    // A hard boundary rejection, not a formatting verdict that could be retried.
+    expect(decisions()).toEqual([]);
+    expect(recheck).not.toHaveBeenCalled();
+  });
+
+  it("never lets a neutral reaction span cross a sentence boundary", async () => {
+    const { input, provider, observeCheck, recheck, decisions } =
+      referenceFixture();
+    const body = middle("resonated with me.");
+    provider
+      .mockResolvedValueOnce(write(body))
+      .mockResolvedValueOnce(
+        linkedinVerdict([topic, reaction(`resonated with me. ${fact}`)]),
+      );
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_COVERAGE",
+    });
+    expect(observeCheck).toHaveBeenCalledWith("span_boundary", "rejected");
+    expect(decisions()).toEqual([]);
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(recheck).not.toHaveBeenCalled();
+  });
+
+  it.each(["cold_email", "linkedin_inmail"] as const)(
+    "leaves %s intent wording and prompts unchanged",
+    async (category) => {
+      const { input, provider } = referenceFixture(
+        category as "linkedin_connection",
+      );
+      input.emailMode = "follow_up";
+      // Email bodies have a word minimum, so use a long reviewed fact.
+      const text =
+        "I built an internal review queue for the support team to inspect the original sample cases and their supporting records in a staging environment before approving any action or passing a case along to another reviewer for a closer look at the policy language used in the prototype and the suggested decision.";
+      input.evidence.facts = [{ ...facts[0], content: text }];
+      const intent = "I wanted to reach out.";
+      const invitation = "Would you have time for a short chat?";
+      const body = [intent, text, invitation].join(" ");
+      provider
+        .mockResolvedValueOnce(write(body))
+        .mockResolvedValueOnce(
+          batchVerdict([
+            reaction(intent),
+            candidateVerdict(text),
+            { ...reaction(invitation), act: "invitation" },
+          ]),
+        );
+      await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+        drafts: [{ body }],
+      });
+      expect(provider).toHaveBeenCalledTimes(2);
+      for (const index of [0, 1])
+        expect(provider.mock.calls[index]![0].systemPrompt).not.toMatch(
+          /resonated with me|Refer to the post briefly/u,
+        );
+    },
+  );
 });

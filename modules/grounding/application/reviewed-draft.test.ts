@@ -13,6 +13,8 @@ import {
   linkedinGreeting,
   reviewedLinkedinFraming,
   reviewedLinkedinMiddle,
+  REACTION_PHRASES,
+  isReactionPhrase,
 } from "./reviewed-draft";
 import { NEUTRAL_FRAMING } from "../domain/atomic-claim";
 import {
@@ -1272,4 +1274,66 @@ describe("LinkedIn closings stay LinkedIn-only framing (ALE-85 v14 addendum)", (
       content + " Open to connecting?",
     );
   });
+});
+
+describe("LinkedIn sender reactions (ALE-85 Q2)", () => {
+  it("keeps the fixed reaction list", () => {
+    expect(REACTION_PHRASES).toEqual([
+      "resonated with me",
+      "caught my eye",
+      "stood out to me",
+    ]);
+  });
+  it.each([
+    "resonated with me",
+    "resonated with me.",
+    "Caught my eye.",
+    "STOOD OUT TO ME",
+    "  stood out to me.  ",
+  ])("accepts the listed reaction %j", (text) => {
+    expect(isReactionPhrase(text)).toBe(true);
+  });
+  it.each([
+    "really resonated with me.",
+    "resonated with me!",
+    "resonated with me,",
+    "resonated with me..",
+    "hit home and I solved it.",
+    "hit home for me.",
+    "caught my eye because I built it.",
+    "",
+  ])("treats the unlisted reaction %j as unverified", (text) => {
+    expect(isReactionPhrase(text)).toBe(false);
+  });
+  it("keeps reactions out of every framing list the server strips or appends", () => {
+    for (const phrase of REACTION_PHRASES) {
+      for (const list of [
+        LINKEDIN_CLOSINGS as readonly string[],
+        NEUTRAL_FRAMING,
+        reviewedLinkedinFraming("Cal", "# Cal Carlisle"),
+      ])
+        expect(list.some((entry) => entry.toLowerCase().includes(phrase))).toBe(
+          false,
+        );
+    }
+  });
+  it.each(REACTION_PHRASES.map((phrase) => [phrase] as const))(
+    "never strips the reaction %j as a commitment or trailing framing",
+    (phrase) => {
+      const reference = `Your post about operational toil ${phrase}.`;
+      const fact = "I automated BIOS setup on enterprise devices.";
+      expect(isSenderCommitment(reference)).toBe(false);
+      for (const body of [
+        `${reference} ${fact}`,
+        `${fact} ${reference}`,
+        `Hi Cal, ${reference} ${fact} Open to connecting?`,
+      ])
+        expect(reviewedLinkedinMiddle(body)).toBe(
+          body.startsWith("Hi Cal, ") ? `${reference} ${fact}` : body,
+        );
+      // A reaction written as its own sentence is left for the verifier, not stripped.
+      const standalone = `${fact} ${phrase[0]!.toUpperCase()}${phrase.slice(1)}.`;
+      expect(reviewedLinkedinMiddle(standalone)).toBe(standalone);
+    },
+  );
 });

@@ -22,6 +22,7 @@ import {
   composeLinkedinNote,
   linkedinClosingOptions,
   linkedinGreeting,
+  REACTION_PHRASES,
   reviewedLinkedinMiddle,
   reviewedLinkedinRecipientState,
   type RecipientCorroboration,
@@ -165,13 +166,13 @@ function toolInput(
   return block.input;
 }
 
-// Live replay: naming the role is not proof, and a post sentence containing "I" or "my" is read as a
-// candidate claim. One plain sentence in the post's own terms is verified and released.
-const OPPORTUNITY_SENTENCE_RULE =
-  'Give the post its own sentence about the post, with no first-person words (I, my, me, we, our), stating one specific detail in the post\'s own terms, for example "The team is building an agent platform used by hundreds of people." Naming the role alone does not count. Do not add feelings or intent to that sentence.';
+// Production (v13): restating the recipient's own post back to them read as filler. A short
+// reference by a topic the post names is a verified target span; naming the role is not proof.
+// The only reaction allowed is a listed one, verified as neutral intent wording.
+const OPPORTUNITY_REFERENCE_RULE = `Refer to the post briefly by one specific topic it names, in the post's exact words, for example 'Your post about operational toil' or 'your point about on-call'. Do not restate the role or summarize the post. Use at least two of the post's words for the topic and no first-person words in the reference. You may follow the reference with exactly one of these reactions: ${REACTION_PHRASES.map((phrase) => `"${phrase}"`).join(", ")}. Add no other feelings or intent.`;
 const LINKEDIN_FACTS_ONLY_RULE =
   "Return only the factual sentences. The server adds the greeting and closing. Never state the sender's intentions or commitments.";
-const KEEP_OPPORTUNITY_RULE = `Keep one separate sentence stating a specific supported detail from the opportunity. ${OPPORTUNITY_SENTENCE_RULE} Shorten the candidate sentence or remove courtesy wording instead.`;
+const KEEP_OPPORTUNITY_RULE = `Keep the short reference to one specific topic the post names. ${OPPORTUNITY_REFERENCE_RULE} Shorten the candidate sentence or remove courtesy wording instead.`;
 
 export async function runReviewedGeneration(
   input: ReviewedChannel & {
@@ -356,7 +357,7 @@ export async function runReviewedGeneration(
           ...writerRules,
           projectAttributionRule,
           `Write at most ${wordBudget} words in total. The server also enforces ${writerMaximum} characters including spaces. Keep the key contribution and its qualifications. Write about one reviewed project in a single candidate sentence. Do not append another project to it with plus, and or also; a second project needs its own sentence and its own words. Write complete, connected thoughts that make clear who did what and why you are reaching out. Shorten repetition first. Avoid em dashes.`,
-          `${LINKEDIN_FACTS_ONLY_RULE} Include relevant concrete reviewed work. ${hasOpportunity ? `Reference a substantive detail from the supplied opportunity. A copied byline does not count. ${OPPORTUNITY_SENTENCE_RULE} Reserve words for it within the word budget.` : "There is no substantive post. A concrete networking introduction is appropriate."} Lead with either. Personalize only from supplied facts. Generic AI usage alone does not demonstrate fit for a specific hiring problem. Never infer that a recruiter owns the hiring company or that the applicant performed the work described in the post.`,
+          `${LINKEDIN_FACTS_ONLY_RULE} Include relevant concrete reviewed work. ${hasOpportunity ? `Reference a substantive detail from the supplied opportunity. A copied byline does not count. ${OPPORTUNITY_REFERENCE_RULE} Reserve words for it within the word budget.` : "There is no substantive post. A concrete networking introduction is appropriate."} Lead with either. Personalize only from supplied facts. Generic AI usage alone does not demonstrate fit for a specific hiring problem. Never infer that a recruiter owns the hiring company or that the applicant performed the work described in the post.`,
           "When mentioning a founder, state who founded which company using explicit evidence. Standalone calls to apply or make contact do not describe the opportunity.",
         ].join("\n")
       : email

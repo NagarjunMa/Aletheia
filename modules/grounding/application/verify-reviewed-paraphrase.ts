@@ -33,6 +33,8 @@ import {
 } from "./finalize-grounded-output";
 import {
   collectReviewedEvidence,
+  isReactionPhrase,
+  REACTION_PHRASES,
   recheckReviewedEvidence,
   reviewedInvitationStart,
   reviewedLinkedinFraming,
@@ -1358,7 +1360,13 @@ function readParaphraseVerdict(
         // A social verdict cannot hide a concrete contribution, commitment or past interaction.
         if (
           social.act === "contains_claim" ||
-          carriesSocialAssertion(body.slice(socialStart, end))
+          carriesSocialAssertion(body.slice(socialStart, end)) ||
+          // The reviewed LinkedIn middle has no framing; its only intent wording is a
+          // listed reaction to the post. Any other reaction or intent is repaired.
+          (integratedWorkflow &&
+            isLinkedin &&
+            social.act === "intent" &&
+            !isReactionPhrase(social.text))
         )
           needsFramingRepair = true;
         if (social.act !== "courtesy") lastSocialAct = social.act;
@@ -1943,7 +1951,8 @@ export async function verifyReviewedParaphraseBatch(
   const linkedinRelevance =
     input.category === "linkedin_connection"
       ? citationRule +
-        " With a substantive post, require a supported, specific detail about the opportunity as well as a relevant reviewed contribution. A hashtag, author name, or generic shared AI usage alone is insufficient. A recruiter posting a job does not establish that the recruiter founded the company. Social framing is optional. Assess readability independently of relevance and factual support. Mark unclear only if the recipient must guess who did what, what the phrases mean together, or why the sender is reaching out. A coherent concise introduction can be clear without a greeting, an explicit question, or a job posting. Judge the facts using the reviewed sources alone. Technical terms, contractions and ordinary conversational fragments are fine. A list of disconnected keywords is unclear."
+        ` With a substantive post, require a supported, specific detail about the opportunity as well as a relevant reviewed contribution. A short reference to the post by a topic it names, such as 'Your post about operational toil', is a target span: cite as its excerpt the topic phrase copied verbatim from the opportunity, at least two words. A sender reaction that follows the reference and is exactly one of ${REACTION_PHRASES.map((phrase) => `"${phrase}"`).join(", ")} is a separate neutral span with act intent and a null addressee, even inside the same sentence; it is not a claim. Any other reaction or feeling is a claim.` +
+        " A hashtag, author name, or generic shared AI usage alone is insufficient. A recruiter posting a job does not establish that the recruiter founded the company. Social framing is optional. Assess readability independently of relevance and factual support. Mark unclear only if the recipient must guess who did what, what the phrases mean together, or why the sender is reaching out. A coherent concise introduction can be clear without a greeting, an explicit question, or a job posting. Judge the facts using the reviewed sources alone. Technical terms, contractions and ordinary conversational fragments are fine. A list of disconnected keywords is unclear."
       : "";
   const [responseSchema, toolSchema] = hasGaps
     ? ([batchWithGapsSchema, gapJudgeSchema] as const)

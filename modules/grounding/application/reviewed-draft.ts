@@ -483,6 +483,24 @@ export const LINKEDIN_CLOSINGS = [
 ] as const;
 export type LinkedinClosing = (typeof LINKEDIN_CLOSINGS)[number];
 
+/**
+ * The only sender reactions a reviewed LinkedIn note may attach to its post reference
+ * ("Your post about operational toil resonated with me."). They are the sender's opinion, not
+ * facts, and are verified as neutral intent spans. They are deliberately absent from
+ * NEUTRAL_FRAMING, LINKEDIN_CLOSINGS and the trailing framing the server strips.
+ */
+export const REACTION_PHRASES = [
+  "resonated with me",
+  "caught my eye",
+  "stood out to me",
+] as const;
+
+/** Exactly one listed reaction, ignoring case, outer whitespace and one trailing period. */
+export function isReactionPhrase(text: string) {
+  const phrase = text.trim().replace(/\.$/u, "").toLowerCase();
+  return (REACTION_PHRASES as readonly string[]).includes(phrase);
+}
+
 /** Closings for the intent, preferred first, then shorter fallbacks. A 200-character note uses the shortest. */
 export function linkedinClosingOptions(input: {
   intent?: string | undefined;
