@@ -10,6 +10,8 @@ import {
 import { LINKEDIN_CLOSINGS } from "./reviewed-draft";
 import { AtomicClaimValidationError } from "./validate-atomic-claims";
 import {
+  composedNoteReplays,
+  mergedConnectiveReplay,
   liveReplayCases,
   liveReplayFacts,
   liveReplayPost,
@@ -4122,6 +4124,111 @@ describe("ALE-85 revival: real verifier outputs (live replay fixtures)", () => {
     await expect(runReviewedGeneration(input)).rejects.toMatchObject({
       code: "CLAIM_SUPPORT",
     });
+    expect(provider).toHaveBeenCalledTimes(4);
+    expect(recheck).not.toHaveBeenCalled();
+  });
+});
+
+// ALE-85 Q4: recorded writer and verifier outputs from the final live replay, replayed through
+// the real server workflow with the replay script's synthetic recipient, post and evidence.
+describe("ALE-85 Q4: composed LinkedIn notes (live replay fixtures)", () => {
+  type Replay = (typeof composedNoteReplays)[keyof typeof composedNoteReplays];
+  function replay(limit: 200 | 300) {
+    const observeCheck = vi.fn();
+    const run = workflow({
+      opportunity: liveReplayPost,
+      connectionNoteLimit: limit,
+      recipientContext:
+        "Background image\n\nCal Carlisle\n\nAI Search Partner\n\nAbout\n\nI help teams hire applied AI engineers.",
+      recipientFirstName: "Cal",
+      deadline: performance.now() + 2_000,
+      observeCheck,
+    });
+    run.input.evidence = {
+      ...run.input.evidence,
+      facts: liveReplayFacts.map((fact) => ({ ...fact })) as never,
+      projectTitles: new Map(
+        liveReplayFacts.map(({ rootId, title }) => [rootId, title]),
+      ),
+    };
+    run.provider.mockReset();
+    return { ...run, observeCheck };
+  }
+  const writer = (body: string) =>
+    response("return_reviewed_wording", { items: [{ id: "q1", body }] });
+  const verdict = (recorded: Replay["verifier"]) =>
+    response("verify_reviewed_wording", recorded);
+
+  it.each([
+    ["reference200", invite],
+    ["link300", ROLE_CLOSING],
+    ["noLink300", ROLE_CLOSING],
+    ["neutralReferenceLink300", ROLE_CLOSING],
+  ] as const)(
+    "releases the recorded %s note on the first pass",
+    async (name, closing) => {
+      const recorded = composedNoteReplays[name];
+      const { input, provider, recheck } = replay(recorded.limit);
+      provider
+        .mockResolvedValueOnce(writer(recorded.writer))
+        .mockResolvedValueOnce(verdict(recorded.verifier));
+      const { drafts } = await runReviewedGeneration(input);
+      expect(drafts[0]?.body).toBe(
+        composed(recorded.writer, closing, "Hi Cal,"),
+      );
+      expect(drafts[0]?.body).toBe(recorded.released);
+      expect(provider).toHaveBeenCalledTimes(2);
+      // The verifier sees only the factual middle, never the server's greeting or closing.
+      expect(
+        JSON.parse(provider.mock.calls[1]![0].userPrompt).items[0].body,
+      ).toBe(recorded.writer);
+      expect(recheck).toHaveBeenCalledOnce();
+    },
+  );
+
+  // Before retune 1 the judge split the candidate clause mid-sentence and merged the link
+  // connective into the target span. The recorded verdict rejects at span_clause on the first
+  // verification, without a rewrite, and releases nothing.
+  it("rejects the recorded pre-retune link verdict with CLAIM_COVERAGE at span_clause", async () => {
+    const recorded = mergedConnectiveReplay;
+    const { input, provider, recheck, observeCheck } = replay(300);
+    provider
+      .mockResolvedValueOnce(writer(recorded.writer))
+      .mockResolvedValueOnce(verdict(recorded.verifier as never));
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_COVERAGE",
+    });
+    expect(observeCheck).toHaveBeenCalledWith("span_clause", "rejected");
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(recheck).not.toHaveBeenCalled();
+  });
+
+  // The same final-replay note with only the connective merged into the topic span: the
+  // server cannot attribute the target span and never releases it, even after the rewrite.
+  it("never releases the recorded link note when the connective is merged into the target span", async () => {
+    const recorded = composedNoteReplays.link300;
+    const spans = recorded.verifier.items[0].spans;
+    const merged = {
+      items: [
+        {
+          ...recorded.verifier.items[0],
+          spans: [
+            ...spans.slice(0, 3),
+            { ...spans[4], text: `${spans[3].text} ${spans[4].text}` },
+          ],
+        },
+      ],
+    } as never;
+    const { input, provider, recheck, observeCheck } = replay(300);
+    provider
+      .mockResolvedValueOnce(writer(recorded.writer))
+      .mockResolvedValueOnce(verdict(merged))
+      .mockResolvedValueOnce(writer(recorded.writer))
+      .mockResolvedValueOnce(verdict(merged));
+    await expect(runReviewedGeneration(input)).rejects.toBeInstanceOf(
+      AtomicClaimValidationError,
+    );
+    expect(observeCheck).toHaveBeenCalledWith("claim_attribution", "rejected");
     expect(provider).toHaveBeenCalledTimes(4);
     expect(recheck).not.toHaveBeenCalled();
   });

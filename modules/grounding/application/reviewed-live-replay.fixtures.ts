@@ -207,3 +207,317 @@ export const liveReplayCases = {
     },
   },
 } as const;
+
+// ALE-85 Q4 final replay (2026-12-13, after commit 1df6152): composed LinkedIn notes. `writer` is the
+// recorded middle, `verifier` the recorded verdict, `released` the note the server sent (greeting +
+// middle + closing). Recorded from runs 200-1, 300-1, 300-2 and 300-3 respectively.
+export const composedNoteReplays = {
+  reference200: {
+    limit: 200,
+    writer:
+      "Your post about applied AI engineers resonated with me. I built a refund review agent that, in an internal pilot, cut manual triage time by 35% on a sample of 200 requests.",
+    verifier: {
+      items: [
+        {
+          id: "q1",
+          spans: [
+            {
+              text: "Your post about applied AI engineers",
+              scope: "target",
+              verdict: "supported",
+              refs: [
+                {
+                  id: "target:opportunity",
+                  excerpt: "AI Engineer, Applied AI",
+                },
+              ],
+            },
+            {
+              text: "resonated with me.",
+              scope: "neutral",
+              act: "intent",
+              addressee: null,
+            },
+            {
+              text: "I built a refund review agent that, in an internal pilot, cut manual triage time by 35% on a sample of 200 requests.",
+              scope: "candidate",
+              verdict: "supported",
+              refs: [
+                {
+                  id: "evidence:ae550000-0000-4000-8000-000000000001.fact.11111111-1111-4111-8111-111111111100",
+                  excerpt:
+                    "I built a refund review agent that checks refund requests against policy and routes unclear cases to a human reviewer.",
+                },
+                {
+                  id: "evidence:ae550000-0000-4000-8000-000000000001.fact.11111111-1111-4111-8111-111111111101",
+                  excerpt:
+                    "In an internal pilot it cut manual triage time by 35% on a sample of 200 requests.",
+                },
+              ],
+            },
+          ],
+          relevance: "relevant",
+          readability: "clear",
+        },
+      ],
+    },
+    released:
+      "Hi Cal, Your post about applied AI engineers resonated with me. I built a refund review agent that, in an internal pilot, cut manual triage time by 35% on a sample of 200 requests. Open to connecting?",
+  },
+  link300: {
+    limit: 300,
+    writer:
+      "Your post about applied AI engineers caught my eye. I built a refund review agent with human-in-the-loop routing that cut manual triage time by 35% in an internal pilot on 200 requests, relevant to the agentic platform you describe.",
+    verifier: {
+      items: [
+        {
+          id: "q1",
+          spans: [
+            {
+              text: "Your post about applied AI engineers",
+              scope: "target",
+              verdict: "supported",
+              refs: [
+                {
+                  id: "target:opportunity",
+                  excerpt: "AI Engineer, Applied AI",
+                },
+              ],
+            },
+            {
+              text: "caught my eye.",
+              scope: "neutral",
+              act: "intent",
+              addressee: null,
+            },
+            {
+              text: "I built a refund review agent with human-in-the-loop routing that cut manual triage time by 35% in an internal pilot on 200 requests,",
+              scope: "candidate",
+              verdict: "supported",
+              refs: [
+                {
+                  id: "evidence:ae550000-0000-4000-8000-000000000001.fact.11111111-1111-4111-8111-111111111100",
+                  excerpt:
+                    "I built a refund review agent that checks refund requests against policy and routes unclear cases to a human reviewer.",
+                },
+                {
+                  id: "evidence:ae550000-0000-4000-8000-000000000001.fact.11111111-1111-4111-8111-111111111101",
+                  excerpt:
+                    "In an internal pilot it cut manual triage time by 35% on a sample of 200 requests.",
+                },
+              ],
+            },
+            {
+              text: "relevant to",
+              scope: "neutral",
+              act: "intent",
+              addressee: null,
+            },
+            {
+              text: "the agentic platform you describe.",
+              scope: "target",
+              verdict: "supported",
+              refs: [
+                {
+                  id: "target:opportunity",
+                  excerpt: "agentic platform",
+                },
+              ],
+            },
+          ],
+          relevance: "relevant",
+          readability: "clear",
+        },
+      ],
+    },
+    released:
+      "Hi Cal, Your post about applied AI engineers caught my eye. I built a refund review agent with human-in-the-loop routing that cut manual triage time by 35% in an internal pilot on 200 requests, relevant to the agentic platform you describe. Would love to connect and learn more about the role.",
+  },
+  noLink300: {
+    limit: 300,
+    writer:
+      "Your post about applied AI engineers caught my eye. I built a refund review agent with human-in-the-loop routing; in an internal pilot it cut manual triage time by 35% on a sample of 200 requests.",
+    verifier: {
+      items: [
+        {
+          id: "q1",
+          spans: [
+            {
+              text: "Your post about applied AI engineers",
+              scope: "target",
+              verdict: "supported",
+              refs: [
+                {
+                  id: "target:opportunity",
+                  excerpt: "AI Engineer, Applied AI",
+                },
+              ],
+            },
+            {
+              text: "caught my eye.",
+              scope: "neutral",
+              act: "intent",
+              addressee: null,
+            },
+            {
+              text: "I built a refund review agent with human-in-the-loop routing;",
+              scope: "candidate",
+              verdict: "supported",
+              refs: [
+                {
+                  id: "evidence:ae550000-0000-4000-8000-000000000001.fact.11111111-1111-4111-8111-111111111100",
+                  excerpt:
+                    "I built a refund review agent that checks refund requests against policy and routes unclear cases to a human reviewer.",
+                },
+              ],
+            },
+            {
+              text: "in an internal pilot it cut manual triage time by 35% on a sample of 200 requests.",
+              scope: "candidate",
+              verdict: "supported",
+              refs: [
+                {
+                  id: "evidence:ae550000-0000-4000-8000-000000000001.fact.11111111-1111-4111-8111-111111111101",
+                  excerpt:
+                    "In an internal pilot it cut manual triage time by 35% on a sample of 200 requests.",
+                },
+              ],
+            },
+          ],
+          relevance: "relevant",
+          readability: "clear",
+        },
+      ],
+    },
+    released:
+      "Hi Cal, Your post about applied AI engineers caught my eye. I built a refund review agent with human-in-the-loop routing; in an internal pilot it cut manual triage time by 35% on a sample of 200 requests. Would love to connect and learn more about the role.",
+  },
+  neutralReferenceLink300: {
+    limit: 300,
+    writer:
+      "Your post about applied AI engineers caught my eye. I built a refund review agent with human-in-the-loop routing that cut manual triage time by 35% on an internal pilot of 200 requests, relevant to the agentic platform you describe.",
+    verifier: {
+      items: [
+        {
+          id: "q1",
+          spans: [
+            {
+              text: "Your post about applied AI engineers caught my eye.",
+              scope: "neutral",
+              act: "greeting",
+              addressee: null,
+            },
+            {
+              text: "I built a refund review agent with human-in-the-loop routing that cut manual triage time by 35% on an internal pilot of 200 requests,",
+              scope: "candidate",
+              verdict: "supported",
+              refs: [
+                {
+                  id: "evidence:ae550000-0000-4000-8000-000000000001.fact.11111111-1111-4111-8111-111111111100",
+                  excerpt:
+                    "I built a refund review agent that checks refund requests against policy and routes unclear cases to a human reviewer.",
+                },
+                {
+                  id: "evidence:ae550000-0000-4000-8000-000000000001.fact.11111111-1111-4111-8111-111111111101",
+                  excerpt:
+                    "In an internal pilot it cut manual triage time by 35% on a sample of 200 requests.",
+                },
+              ],
+            },
+            {
+              text: "relevant to",
+              scope: "neutral",
+              act: "intent",
+              addressee: null,
+            },
+            {
+              text: "the agentic platform you describe.",
+              scope: "target",
+              verdict: "supported",
+              refs: [
+                {
+                  id: "target:opportunity",
+                  excerpt: "agentic platform",
+                },
+              ],
+            },
+          ],
+          relevance: "relevant",
+          readability: "clear",
+        },
+      ],
+    },
+    released:
+      "Hi Cal, Your post about applied AI engineers caught my eye. I built a refund review agent with human-in-the-loop routing that cut manual triage time by 35% on an internal pilot of 200 requests, relevant to the agentic platform you describe. Would love to connect and learn more about the role.",
+  },
+} as const;
+
+// ALE-85 Q4 replay before retune 1 (2026-12-13, run 300-1, after commit b899255): the judge split the
+// candidate clause mid-sentence and merged the link connective into the target span. The server
+// rejected it with CLAIM_COVERAGE at span_clause on the first verification and released nothing.
+export const mergedConnectiveReplay = {
+  limit: 300,
+  writer:
+    "Your post about applied AI engineers caught my eye. I built a refund review agent with human-in-the-loop routing that cut manual triage time by 35% in an internal pilot on 200 requests, relevant to the agentic platform you describe.",
+  verifier: {
+    items: [
+      {
+        id: "q1",
+        spans: [
+          {
+            text: "Your post about applied AI engineers",
+            scope: "target",
+            verdict: "supported",
+            refs: [
+              {
+                opportunitySentence: 1,
+              },
+            ],
+          },
+          {
+            text: "caught my eye.",
+            scope: "neutral",
+            act: "intent",
+            addressee: null,
+          },
+          {
+            text: "I built a refund review agent with human-in-the-loop routing",
+            scope: "candidate",
+            verdict: "supported",
+            refs: [
+              {
+                id: "evidence:ae550000-0000-4000-8000-000000000001.fact.11111111-1111-4111-8111-111111111100",
+                excerpt:
+                  "I built a refund review agent that checks refund requests against policy and routes unclear cases to a human reviewer.",
+              },
+            ],
+          },
+          {
+            text: "that cut manual triage time by 35% in an internal pilot on 200 requests,",
+            scope: "candidate",
+            verdict: "supported",
+            refs: [
+              {
+                id: "evidence:ae550000-0000-4000-8000-000000000001.fact.11111111-1111-4111-8111-111111111101",
+                excerpt:
+                  "In an internal pilot it cut manual triage time by 35% on a sample of 200 requests.",
+              },
+            ],
+          },
+          {
+            text: "relevant to the agentic platform you describe.",
+            scope: "target",
+            verdict: "supported",
+            refs: [
+              {
+                opportunitySentence: 3,
+              },
+            ],
+          },
+        ],
+        relevance: "relevant",
+        readability: "clear",
+      },
+    ],
+  },
+} as const;
