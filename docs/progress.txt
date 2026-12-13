@@ -1,3 +1,15 @@
+## 2026-12-14 — ALE-85 recipient context digest
+
+Implemented on feat/recipient-context-digest from main 33b0e0a. Critical risk:
+a new provider call after quota reservation on the reviewed LinkedIn path.
+Server flag RECIPIENT_DIGEST_ENABLED defaults off; flag-off behavior is
+unchanged. A Haiku digest is verified verbatim against the profile and post,
+replaces the raw profile for the writer and verifier, and supplies exact post
+phrases; failures fall back to the raw profile and the existing regex gate.
+Contract, cost, privacy and rollback: docs/operations/ale-85-shared-verification.md.
+Passed locally with mocked providers only. No live API call was made.
+Independent review and production acceptance are pending.
+
 ## 2026-12-01 — ALE-83 verifier contract corrections
 
 Continued on fix/ale-83-verifier-contract at 8503cc3 with the existing
