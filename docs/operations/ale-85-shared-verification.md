@@ -228,3 +228,17 @@ This is a small synthetic sample (one candidate, one post), and results vary fro
 - `inspectGroundedText` runs on the composed note on every `presented()` call, including each approval refresh, so style-fingerprint telemetry can repeat within one request.
 - The 200-character acceptance gate stays open: 0/10 first pass, and about 20% of the sample was rejected. These notes usually need one server length-repair rewrite (3 calls instead of 2).
 - The verifier's span labeling is stochastic: a note can be rejected at `span_clause` or `claim_attribution` and the user retries. Rollback is `REVIEWED_WRITER_VERIFIER_ENABLED=false`.
+
+## Recipient context digest
+
+The reviewed LinkedIn path used to give the writer and verifier the recipient's raw page text (up to 8,000 characters of `<main>`, including other people's feed posts and sidebars), judged by regex gates. That caused `addressee_mismatch` and a false "contradicts the role" from a third-party post. Writer paraphrases of the post were also cited as unlocated excerpts.
+
+- **Flag.** Server-only `RECIPIENT_DIGEST_ENABLED` (default `false`). It applies only to `linkedin_connection` on the reviewed writer/verifier workflow (`REVIEWED_DRAFTS_ENABLED` and `REVIEWED_WRITER_VERIFIER_ENABLED`). Email, InMail, YC and the legacy LinkedIn path never call it. With the flag off, requests are unchanged (`reviewed-writer-verifier-14`).
+- **Call.** After the daily slot and credit reservation, one `claude-haiku-5-5` call (`DIGEST_MODEL`, strict forced tool, 1,500 output tokens, no sampling overrides, at most 15 s of the request deadline) reads the escaped profile and post. The server keeps only recipient fields, own statements, the hiring quote and 2-6 word post phrases it finds verbatim in their source with the verifier's excerpt matcher, and drops instruction-like text.
+- **Use.** A closed opening with a verified quote returns the existing `TARGET_CONTEXT_CONTRADICTED` 422 with full compensation and no writer call. Otherwise the writer and verifier get a short rendering (`# Full Name`, headline/role/company, current own statements), where every line is verbatim profile text, plus the exact post phrases (`reviewed-writer-verifier-15`). With the flag on, the early grounding gate checks only the job post; the profile judgement moves to the digest.
+- **Fallback.** Any digest failure (provider error, timeout, schema or non-tool output) uses today's raw profile and runs the existing `linkedinTargetHasContradiction` gate, which keeps the same 422 and compensation.
+- **Cost.** About 2.5k input and at most 1.5k output tokens at $0.10/$0.50 per MTok, under $0.001 per request, bounded by the daily limit.
+- **Privacy.** The `recipient_digest` log event has only outcome, duration, error code, kept/dropped counts and hiring status. No profile, post or digest text is logged.
+- **Rollback.** Set `RECIPIENT_DIGEST_ENABLED=false`.
+
+Known limits: the digest call runs before the generation-attempt admission (burst, in-flight and work budget), so a request denied there still paid one digest call. "Own statement" attribution is the model's judgement; the server proves only that the quote is on the page. Production acceptance (live digest quality and the Chrome check) is pending.
