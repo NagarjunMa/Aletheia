@@ -592,6 +592,11 @@ export async function saveClaimReview(
           user_edited: row.user_edited || changed,
           approved_at: approve ? now : null,
           ...(approve ? { source_hash: source.hash } : {}),
+          // A span from an older revision may not index the current text, so
+          // later edits are checked against the whole source instead.
+          ...(approve && row.source_hash !== source.hash
+            ? { source_field: "manual", source_start: 0, source_end: 0 }
+            : {}),
         })
         .eq("id", row.id)
         .eq("user_id", userId)

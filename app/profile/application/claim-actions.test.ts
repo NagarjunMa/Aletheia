@@ -583,6 +583,9 @@ describe("claim actions", () => {
       expect(typeof payload.approved_at).toBe("string");
       expect(payload).not.toHaveProperty("user_id");
       expect(payload).not.toHaveProperty("evidence_id");
+      // A current claim keeps its verified span.
+      expect(payload).not.toHaveProperty("source_field");
+      expect(payload).not.toHaveProperty("source_start");
       expect(opArgs(upd, "eq")).toEqual(
         expect.arrayContaining([
           ["id", claimA],
@@ -591,6 +594,30 @@ describe("claim actions", () => {
         ]),
       );
       expect(revalidatePath).toHaveBeenCalled();
+    });
+
+    it("re-approving a stale claim drops its old span so later edits check the whole source", async () => {
+      const db = fakeDb({
+        claims: [claimRow({ source_hash: "f".repeat(64), source_start: 2 })],
+      });
+      await saveClaimReview({
+        ...base,
+        decisions: [
+          {
+            id: claimA,
+            statement: pending.statement,
+            kind: "action",
+            action: "approve",
+          },
+        ],
+      });
+      const upd = db.claimCalls().find((c) => hasOp(c, "update"))!;
+      expect(opArgs(upd, "update")[0]![0]).toMatchObject({
+        source_hash: evidenceHash,
+        source_field: "manual",
+        source_start: 0,
+        source_end: 0,
+      });
     });
 
     it("keep leaves a claim pending", async () => {
