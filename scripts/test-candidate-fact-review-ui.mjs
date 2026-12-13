@@ -26,6 +26,7 @@ const output = await build({
   format: "esm",
   jsx: "automatic",
   platform: "browser",
+  define: { "process.env.NEXT_PUBLIC_CLAIM_INGESTION_ENABLED": '"false"' },
   outfile: "bundle.js",
   stdin: {
     resolveDir: process.cwd(),
@@ -68,6 +69,14 @@ const output = await build({
             ? { path: "action", namespace: "mock" }
             : undefined,
         );
+        api.onResolve({ filter: /^\.\/claim-actions$/ }, () => ({
+          path: "claim-actions",
+          namespace: "mock",
+        }));
+        api.onLoad({ filter: /^claim-actions$/, namespace: "mock" }, () => ({
+          contents:
+            "export async function suggestClaims(){throw new Error('Action outside test scope')};export async function loadClaims(){throw new Error('Action outside test scope')};export async function saveClaimReview(){throw new Error('Action outside test scope')}",
+        }));
         api.onResolve({ filter: /^next\/navigation$/ }, () => ({
           path: "router",
           namespace: "mock",

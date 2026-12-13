@@ -1,5 +1,10 @@
 import { z } from "zod";
 import type { CandidateEvidenceInput } from "./schema";
+import {
+  approvedClaimFacts,
+  approvedClaimStatements,
+  type ApprovedClaim,
+} from "./claims";
 
 export const CANDIDATE_FACT_KINDS = [
   "role",
@@ -38,6 +43,8 @@ const reviewSchema = z
   })
   .strict();
 export type CandidateFact = z.infer<typeof candidateFactSchema>;
+/** Approved current claims attached by a server loader; absent means v1. */
+export type ClaimBearing = { approvedClaims?: ApprovedClaim[] };
 export type CandidateFactReview = z.infer<typeof reviewSchema>;
 
 /** Fixed field order; binds qualifications and links as well as the quoted field. */
@@ -103,8 +110,19 @@ export function evidenceFactSources(evidence: CandidateEvidenceInput): Array<{
   return sources.filter(({ text }) => Boolean(text));
 }
 
-export function evidenceFactFields(evidence: CandidateEvidenceInput): string[] {
-  return evidenceFactSources(evidence).map(({ text }) => text);
+/**
+ * Texts that exclusion and safety checks scan, and that reviewed facts must
+ * match. With claims, raw fields stay included so an excluded topic in any
+ * project field still removes the record; only readFactReview facts are sent.
+ */
+export function evidenceFactFields(
+  evidence: CandidateEvidenceInput & ClaimBearing,
+): string[] {
+  const raw = evidenceFactSources(evidence).map(({ text }) => text);
+  if (!evidence.approvedClaims?.length) return raw;
+  return [
+    ...new Set([...raw, ...approvedClaimStatements(evidence.approvedClaims)]),
+  ];
 }
 
 /** Bind new approvals to a whole entry, including qualifications on later lines. */
@@ -143,8 +161,8 @@ export function prepareFactReview(
     (parsed.success &&
       parsed.data.some(
         (fact) =>
-          !evidenceFactFields(evidence).some((field) =>
-            field.includes(fact.excerpt),
+          !evidenceFactSources(evidence).some(({ text }) =>
+            text.includes(fact.excerpt),
           ),
       ))
   ) {
@@ -155,9 +173,14 @@ export function prepareFactReview(
 
 /** Malformed, old or stale private storage is never promoted to model evidence. */
 export function readFactReview(
-  evidence: CandidateEvidenceInput,
+  evidence: CandidateEvidenceInput & ClaimBearing,
   input: unknown,
 ): CandidateFact[] {
+  // Claims are reviewed rewrites, not substrings, so they skip prepareFactReview.
+  if (evidence.approvedClaims?.length)
+    return evidence.confirmed
+      ? approvedClaimFacts(evidence.approvedClaims)
+      : [];
   const parsed = reviewSchema.safeParse(input);
   if (
     !evidence.confirmed ||
@@ -170,4 +193,13 @@ export function readFactReview(
   } catch {
     return [];
   }
+}
+
+/** The v1 editor's own saved facts, ignoring any attached approved claims. */
+export function readV1FactReview(
+  evidence: CandidateEvidenceInput & ClaimBearing,
+  input: unknown,
+): CandidateFact[] {
+  const { approvedClaims: _claims, ...v1 } = evidence;
+  return readFactReview(v1, input);
 }

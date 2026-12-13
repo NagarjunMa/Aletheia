@@ -8,11 +8,15 @@ import {
   MAX_REVIEWED_FACTS,
   evidenceFactSources,
   findCompleteFactSource,
-  readFactReview,
+  readV1FactReview,
   suggestFactExcerpts,
   type CandidateFact,
 } from "@/lib/candidate-profile/fact-review";
 import { saveCandidateFactReview } from "./actions";
+import ClaimReview from "./ClaimReview";
+
+const claimsEnabled =
+  process.env.NEXT_PUBLIC_CLAIM_INGESTION_ENABLED === "true";
 
 const control =
   "w-full rounded-lg border border-accent/20 bg-background/55 px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-accent";
@@ -30,7 +34,8 @@ export default function FactReview({
   onEdit?: () => void;
   onReload?: () => void;
 }) {
-  const existing = readFactReview(evidence, evidence.factReview);
+  // Claims are reviewed in ClaimReview; this editor saves only v1 facts.
+  const existing = readV1FactReview(evidence, evidence.factReview);
   const sources = evidenceFactSources(evidence);
   const tooLong = (
     [
@@ -68,6 +73,7 @@ export default function FactReview({
   const [editing, setEditing] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [stale, setStale] = useState(false);
+  const [claimsOpen, setClaimsOpen] = useState(false);
   const [pending, startTransition] = useTransition();
 
   useEffect(() => {
@@ -400,6 +406,26 @@ export default function FactReview({
           {facts.length} of {MAX_REVIEWED_FACTS} facts selected.
         </p>
       </div>
+      {claimsEnabled && (
+        <div>
+          <button
+            type="button"
+            aria-expanded={claimsOpen}
+            disabled={pending}
+            onClick={() => setClaimsOpen((open) => !open)}
+            className="rounded-lg border border-accent/25 px-3 py-2 text-sm font-medium text-accent focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
+          >
+            {claimsOpen ? "Close claims" : "Review claims"}
+          </button>
+          {claimsOpen && (
+            <ClaimReview
+              sourceKind="evidence"
+              sourceId={evidence.id}
+              onClose={() => setClaimsOpen(false)}
+            />
+          )}
+        </div>
+      )}
     </section>
   );
 }

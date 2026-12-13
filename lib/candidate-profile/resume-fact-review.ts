@@ -11,6 +11,7 @@ import {
   type CandidateFact,
 } from "./fact-review";
 import type { CandidateEvidenceRecord } from "./service";
+import type { ApprovedClaim } from "./claims";
 
 const bullet = /^[ \t]*(?:[•●▪◦*–—-]|\d+[.)])[ \t]+/u;
 const workStatement =
@@ -197,4 +198,27 @@ export function reviewedResumeEvidence(
     };
     return { ...evidence, factReview: prepareFactReview(evidence, [fact]) };
   });
+}
+
+/** Approved résumé claims as one pseudo-record; replaces v1 résumé facts when present. */
+export function reviewedResumeClaimEvidence(
+  claims: ApprovedClaim[],
+): CandidateEvidenceRecord[] {
+  if (!claims.length) return [];
+  return [
+    {
+      id: "resume-claims",
+      kind: "achievement",
+      title: "Reviewed résumé claims",
+      actions: "",
+      context: "",
+      outcome: "",
+      metrics: [],
+      skills: [],
+      links: [],
+      confirmed: true,
+      sortOrder: 0,
+      approvedClaims: claims,
+    },
+  ];
 }

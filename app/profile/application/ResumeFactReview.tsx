@@ -4,6 +4,10 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { CANDIDATE_FACT_KINDS } from "@/lib/candidate-profile/fact-review";
 import type { ResumeReviewChoice } from "@/lib/candidate-profile/resume-fact-review";
 import { loadResumeFactReview, saveResumeFactReview } from "./actions";
+import ClaimReview from "./ClaimReview";
+
+const claimsEnabled =
+  process.env.NEXT_PUBLIC_CLAIM_INGESTION_ENABLED === "true";
 
 type Review = Extract<
   Awaited<ReturnType<typeof loadResumeFactReview>>,
@@ -13,12 +17,13 @@ type Entry = ResumeReviewChoice & { source: string; selected: boolean };
 const button =
   "rounded-lg border border-accent/25 px-3 py-2 text-sm font-medium text-accent hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50";
 
-export default function ResumeFactReview() {
+export default function ResumeFactReview({ resumeId }: { resumeId: string }) {
   const id = useId();
   const [review, setReview] = useState<Review | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [editing, setEditing] = useState<number | null>(null);
   const [stale, setStale] = useState(false);
+  const [claimsOpen, setClaimsOpen] = useState(false);
   const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
   const [pending, startTransition] = useTransition();
   const editInput = useRef<HTMLTextAreaElement>(null);
@@ -282,6 +287,26 @@ export default function ResumeFactReview() {
         <p role="status" className="text-sm text-muted-foreground">
           Working…
         </p>
+      )}
+      {claimsEnabled && (
+        <div>
+          <button
+            type="button"
+            className={button}
+            aria-expanded={claimsOpen}
+            disabled={pending}
+            onClick={() => setClaimsOpen((open) => !open)}
+          >
+            {claimsOpen ? "Close claims" : "Review claims"}
+          </button>
+          {claimsOpen && (
+            <ClaimReview
+              sourceKind="resume"
+              sourceId={resumeId}
+              onClose={() => setClaimsOpen(false)}
+            />
+          )}
+        </div>
       )}
       {notice && (
         <p role={notice.error ? "alert" : "status"} className="text-sm">

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { candidateProfileInputSchema } from "./schema";
-import { readFactReview } from "./fact-review";
+import { evidenceFactFields, readFactReview } from "./fact-review";
 import {
   prepareResumeFactReview,
+  reviewedResumeClaimEvidence,
   reviewedResumeEvidence,
   suggestResumeFactExcerpts,
 } from "./resume-fact-review";
@@ -206,5 +207,34 @@ describe("reviewing exact resume evidence", () => {
     expect(build([missed], reviewed).questions?.[0]?.reviewedFactIds).toEqual(
       [],
     );
+  });
+});
+
+describe("approved résumé claims", () => {
+  const resumeClaim = {
+    id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    shortId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    statement: "I migrated order data from MySQL to PostgreSQL.",
+    kind: "action" as const,
+  };
+  it("returns no record without claims", () => {
+    expect(reviewedResumeClaimEvidence([])).toEqual([]);
+  });
+  it("delivers each claim as a confirmed fact on one record", () => {
+    const [record] = reviewedResumeClaimEvidence([resumeClaim]);
+    expect(record).toBeDefined();
+    expect(readFactReview(record!, undefined)).toEqual([
+      {
+        id: resumeClaim.id,
+        kind: "action",
+        excerpt: resumeClaim.statement,
+        confirmed: true,
+      },
+    ]);
+    // The fixed record title is scanned with the claims by exclusion checks.
+    expect(evidenceFactFields(record!)).toEqual([
+      record!.title,
+      resumeClaim.statement,
+    ]);
   });
 });

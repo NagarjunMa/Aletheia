@@ -26,6 +26,7 @@ import {
 } from "@/lib/candidate-profile/fact-review";
 import FactReview from "./FactReview";
 import ResumeFactReview from "./ResumeFactReview";
+import { evidenceEditorInput } from "@/lib/candidate-profile/evidence-editor-input";
 import {
   deleteCandidateEvidence,
   saveCandidateEvidence,
@@ -180,7 +181,7 @@ export default function ApplicationProfileEditor({
   };
 
   function editEvidence(item: CandidateEvidenceRecord) {
-    const { factReview: _review, updatedAt: _revision, ...input } = item;
+    const input = evidenceEditorInput(item);
     setReviewId(null);
     setEvidenceNotice(null);
     setEditor(input);
@@ -528,7 +529,10 @@ export default function ApplicationProfileEditor({
             </div>
 
             {uploadedPrimaryResumeId && (
-              <ResumeFactReview key={uploadedPrimaryResumeId} />
+              <ResumeFactReview
+                key={uploadedPrimaryResumeId}
+                resumeId={uploadedPrimaryResumeId}
+              />
             )}
 
             {editor && (
