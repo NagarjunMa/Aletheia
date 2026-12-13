@@ -12,18 +12,30 @@ import type { SafeLogger } from "@/lib/logger";
 import type { ObserveReviewedCheck } from "@/lib/generation-timing";
 import { outputWorkUnits } from "@/modules/outreach/domain/generation-admission";
 import type { AttemptAdmissionResult } from "@/modules/outreach/domain/extension-generate.types";
-import { prepareGroundedText } from "./finalize-grounded-output";
+import { inspectGroundedText } from "@/lib/ai/sanitizer";
+import {
+  assertGroundedBodyLimit,
+  prepareGroundedText,
+} from "./finalize-grounded-output";
 import {
   ReviewedDraftGap,
-  reviewedLinkedinFraming,
+  composeLinkedinNote,
+  linkedinClosingOptions,
+  linkedinGreeting,
+  LINK_CONNECTIVES,
+  REACTION_PHRASES,
+  reviewedLinkedinMiddle,
   reviewedLinkedinRecipientState,
-  withoutUncorroboratedGreeting,
   type RecipientCorroboration,
   reviewedLinkedinOpportunity,
   reviewedDraftsEnabled,
+  safeReviewedDraftInput,
   type ReviewedEvidence,
 } from "./reviewed-draft";
-import { AtomicClaimValidationError } from "./validate-atomic-claims";
+import {
+  AtomicClaimValidationError,
+  claimExclusionCheck,
+} from "./validate-atomic-claims";
 import {
   verifyReviewedParaphraseBatch,
   type AttributionRule,
@@ -32,7 +44,7 @@ import {
   displayedReviewedBody,
 } from "./verify-reviewed-paraphrase";
 
-export const REVIEWED_WORKFLOW_VERSION = "reviewed-writer-verifier-13";
+export const REVIEWED_WORKFLOW_VERSION = "reviewed-writer-verifier-14";
 export const reviewedWorkflowEnabled = (
   category?: ReviewedChannel["category"],
 ) =>
@@ -155,11 +167,18 @@ function toolInput(
   return block.input;
 }
 
-// Live replay: naming the role is not proof, and a post sentence containing "I" or "my" is read as a
-// candidate claim. One plain sentence in the post's own terms is verified and released.
-const OPPORTUNITY_SENTENCE_RULE =
-  'Give the post its own sentence about the post, with no first-person words (I, my, me, we, our), stating one specific detail in the post\'s own terms, for example "The team is building an agent platform used by hundreds of people." Naming the role alone does not count. Do not add feelings or intent to that sentence.';
-const KEEP_OPPORTUNITY_RULE = `Keep one separate sentence stating a specific supported detail from the opportunity. ${OPPORTUNITY_SENTENCE_RULE} Shorten the candidate sentence or remove courtesy wording instead.`;
+// Production (v13): restating the recipient's own post back to them read as filler. A short
+// reference by a topic the post names is a verified target span; naming the role is not proof.
+// The only reaction allowed is a listed one, verified as neutral intent wording.
+const OPPORTUNITY_REFERENCE_RULE = `Refer to the post briefly by one specific topic it names, in the post's exact words, for example 'Your post about operational toil' or 'your point about on-call'. Do not restate the role or summarize the post. Copy the topic as at least two contiguous words exactly as the post writes them, with the same word forms: 'Payments Engineer', not 'payments engineers'. Use no first-person words in the reference. You may follow the reference with exactly one of these reactions: ${REACTION_PHRASES.map((phrase) => `"${phrase}"`).join(", ")}. Add no other feelings or intent.`;
+const LINKEDIN_FACTS_ONLY_RULE =
+  "Return only the factual sentences. The server adds the greeting and closing. Never state the sender's intentions or commitments.";
+// Q3: one comparison between reviewed work and a post topic, verified as candidate, neutral
+// connective and target spans. A comparison is never an outcome for the recipient's problem.
+const LINK_OUTCOME_RULE =
+  "You may keep one linking sentence using an approved connective; never claim an outcome your evidence does not state.";
+const LINK_SENTENCE_RULE = `You may add at most one linking sentence of the form "<your reviewed contribution>, <connective> <a topic the post names, in its exact words> you describe." using exactly one approved connective: ${LINK_CONNECTIVES.map((phrase) => `"${phrase}"`).join(", ")}. Never say your work removed, solved or reduced the post's problem; never claim an outcome your evidence does not state.`;
+const KEEP_OPPORTUNITY_RULE = `Keep the short reference to one specific topic the post names. ${OPPORTUNITY_REFERENCE_RULE} ${LINK_OUTCOME_RULE} Shorten the candidate sentence or remove courtesy wording instead.`;
 
 export async function runReviewedGeneration(
   input: ReviewedChannel & {
@@ -286,20 +305,65 @@ export async function runReviewedGeneration(
     input.category === "linkedin_connection"
       ? (resolveOutputConstraint(input).maximum as LinkedinConnectionNoteLimit)
       : undefined;
-  const wordBudget = noteMaximum && LINKEDIN_NOTE_WORD_BUDGET[noteMaximum];
-  const wordCut = (actual: number) =>
-    wordBudget && noteMaximum
+  // LinkedIn framing is server text: the writer returns only the factual middle, and its
+  // budgets leave room for the greeting and the preferred closing.
+  const greeting =
+    input.category === "linkedin_connection"
+      ? linkedinGreeting(input.recipientFirstName, input.recipientContext)
+      : undefined;
+  const closings = noteMaximum
+    ? linkedinClosingOptions({
+        intent: input.intent,
+        substantiveOpportunity: hasOpportunity,
+        limit: noteMaximum,
+      })
+    : [];
+  const wordsIn = (text = "") => text.split(/\s+/u).filter(Boolean).length;
+  const framingChars = (closing: string) =>
+    (greeting ? greeting.length + 1 : 0) + closing.length + 1;
+  const preferredClosing = closings[0] ?? "";
+  const shortestClosing = closings.at(-1) ?? "";
+  const writerMaximum =
+    noteMaximum && noteMaximum - framingChars(preferredClosing);
+  const wordBudget =
+    noteMaximum &&
+    LINKEDIN_NOTE_WORD_BUDGET[noteMaximum] -
+      wordsIn(greeting) -
+      wordsIn(preferredClosing);
+  // A length repair keeps the greeting and plans for the shortest closing.
+  const middleMaximum =
+    noteMaximum && noteMaximum - framingChars(shortestClosing);
+  const repairWordBudget =
+    noteMaximum &&
+    LINKEDIN_NOTE_WORD_BUDGET[noteMaximum] -
+      wordsIn(greeting) -
+      wordsIn(shortestClosing);
+  const wordCut = (reduction: number) =>
+    repairWordBudget
       ? [
-          `Remove at least ${Math.max(1, Math.ceil((actual - noteMaximum) / AVG_CHARS_PER_WORD))} words; the result must be at most ${wordBudget} words.`,
+          `Remove at least ${Math.max(1, Math.ceil(reduction / AVG_CHARS_PER_WORD))} words; the result must be at most ${repairWordBudget} words.`,
         ]
       : [];
+  /** The final note: the greeting, the verified middle and the longest closing that fits. */
+  function frame(middle: string, allowDroppingGreeting: boolean) {
+    for (const keepGreeting of allowDroppingGreeting ? [true, false] : [true])
+      for (const closing of closings) {
+        const text = composeLinkedinNote(
+          middle,
+          keepGreeting ? greeting : undefined,
+          closing,
+        );
+        if (text.length <= noteMaximum!) return text;
+      }
+    return undefined;
+  }
   const instructions =
     input.category === "linkedin_connection"
       ? [
           ...writerRules,
           projectAttributionRule,
-          `Write at most ${wordBudget} words in total, including any greeting and invitation. The server also enforces ${noteMaximum} characters including spaces. Keep the key contribution and its qualifications. Write about one reviewed project in a single candidate sentence. Do not append another project to it with plus, and or also; a second project needs its own sentence and its own words. Write complete, connected thoughts that make clear who did what and why you are reaching out. Shorten repetition and optional courtesies first. Avoid em dashes.`,
-          `Write a short invitation for the stated intent. Include relevant concrete reviewed work. ${hasOpportunity ? `Reference a substantive detail from the supplied opportunity. A copied byline does not count. ${OPPORTUNITY_SENTENCE_RULE} Reserve words for it within the word budget.` : "There is no substantive post. A concrete networking introduction is appropriate."} Lead with either. Express interest naturally. Personalize only from supplied facts. Generic AI usage alone does not demonstrate fit for a specific hiring problem. A greeting and closing are optional. Keep any invitation or courtesy in a separate sentence without factual claims. Never infer that a recruiter owns the hiring company or that the applicant performed the work described in the post.`,
+          `Write at most ${wordBudget} words in total. The server also enforces ${writerMaximum} characters including spaces. Keep the key contribution and its qualifications. Write about one reviewed project in a single candidate sentence. Do not append another project to it with plus, and or also; a second project needs its own sentence and its own words. Write complete, connected thoughts that make clear who did what and why you are reaching out. Shorten repetition first. Avoid em dashes.`,
+          `${LINKEDIN_FACTS_ONLY_RULE} Include relevant concrete reviewed work. ${hasOpportunity ? `Reference a substantive detail from the supplied opportunity. A copied byline does not count. ${OPPORTUNITY_REFERENCE_RULE} Reserve words for it within the word budget. ${LINK_SENTENCE_RULE}` : "There is no substantive post. A concrete networking introduction is appropriate."} Lead with either. Personalize only from supplied facts. Generic AI usage alone does not demonstrate fit for a specific hiring problem. Never infer that a recruiter owns the hiring company or that the applicant performed the work described in the post.`,
           "When mentioning a founder, state who founded which company using explicit evidence. Standalone calls to apply or make contact do not describe the opportunity.",
         ].join("\n")
       : email
@@ -357,26 +421,9 @@ export async function runReviewedGeneration(
             input.recipientContext,
           ),
         );
-        // An uncorroborated name is a server-fixable framing defect, not a draft defect.
-        body = withoutUncorroboratedGreeting(
-          body,
-          input.recipientFirstName,
-          input.recipientContext,
-        );
-        const { maximum } = resolveOutputConstraint(input);
-        if (body.length > maximum) {
-          // Save the single rewrite for factual issues if optional framing alone fits.
-          const greeting = reviewedLinkedinFraming(
-            input.recipientFirstName,
-            input.recipientContext,
-          ).find(
-            (phrase) =>
-              /^(?:Hi|Hello|Hey|Dear)\b.*[,!]$/u.test(phrase) &&
-              body.startsWith(phrase + " "),
-          );
-          if (greeting && body.length - greeting.length - 1 <= maximum)
-            body = body.slice(greeting.length).trimStart();
-        }
+        // Framing is server text. Leftover greetings, fixed closings and invented sender
+        // commitments are removed whole so the verifier judges only the factual middle.
+        body = reviewedLinkedinMiddle(body);
       }
       input.assertFraming?.(body);
       // References are private even if a verifier were to label them as ordinary text.
@@ -424,13 +471,26 @@ export async function runReviewedGeneration(
           : [],
       ),
     );
+  const constraint = resolveOutputConstraint(input);
+  const excludedFinal = claimExclusionCheck(input.evidence.excludedClaims);
+  /** The text the recipient receives. A composed LinkedIn note is checked again as a whole. */
+  function presented(body: string) {
+    if (input.category !== "linkedin_connection")
+      return displayedReviewedBody(input, body);
+    const note = frame(body, true);
+    if (note === undefined) throw new ReviewedNoteLimitError(noteMaximum!);
+    inspectGroundedText(note, "linkedin");
+    if (!safeReviewedDraftInput(note))
+      throw new AtomicClaimValidationError("CLAIM_SOURCE");
+    assertGroundedBodyLimit(note, constraint);
+    if (excludedFinal(note))
+      throw new AtomicClaimValidationError("CLAIM_EXCLUDED");
+    return note;
+  }
   const presentedBodies = (items: readonly ReviewedVerifierItem[]) =>
     items.flatMap((item) =>
       "body" in item
-        ? [
-            displayedReviewedBody(input, item.body),
-            ...(subject ? [subject] : []),
-          ]
+        ? [presented(item.body), ...(subject ? [subject] : [])]
         : [],
     );
   async function refresh(
@@ -451,13 +511,24 @@ export async function runReviewedGeneration(
   let items = await write(input.questions.map(({ id }) => id));
   // Models miscount characters, so measure on the server and spend one length-only repair
   // before the expensive verifier ever sees an overlong note.
-  const overLimit = (list: readonly ReviewedVerifierItem[]) =>
+  // A note is over the cap when no closing fits. The measured length is the middle with the
+  // greeting and the shortest closing, which is what the recipient would at least receive.
+  const overLimit = (
+    list: readonly ReviewedVerifierItem[],
+    allowDroppingGreeting = true,
+  ) =>
     noteMaximum
-      ? list.flatMap((item) => {
-          const actual =
-            "body" in item ? displayedReviewedBody(input, item.body).length : 0;
-          return actual > noteMaximum ? [{ item, actual }] : [];
-        })
+      ? list.flatMap((item) =>
+          "body" in item && !frame(item.body, allowDroppingGreeting)
+            ? [
+                {
+                  item,
+                  actual: item.body.length + framingChars(shortestClosing),
+                  middle: item.body.length,
+                },
+              ]
+            : [],
+        )
       : [];
   const limitFacts = (over: ReturnType<typeof overLimit>) =>
     over.map(({ item, actual }) => ({
@@ -472,20 +543,21 @@ export async function runReviewedGeneration(
     throw new ReviewedNoteLimitError(noteMaximum!);
   };
   let lengthRepaired = false;
-  const tooLong = overLimit(items);
+  // The greeting stays through the first length check; it is dropped only as the last resort.
+  const tooLong = overLimit(items, false);
   if (tooLong.length) {
     emitDecision("rewrite", ["channel_limit"], limitFacts(tooLong));
-    const revision = tooLong.map<DraftRevision>(({ item, actual }) => ({
+    const revision = tooLong.map<DraftRevision>(({ item, middle }) => ({
       id: item.id,
       ...("body" in item ? { body: item.body } : {}),
       length: {
-        actual,
-        maximum: noteMaximum!,
-        minimumReduction: actual - noteMaximum!,
+        actual: middle,
+        maximum: middleMaximum!,
+        minimumReduction: middle - middleMaximum!,
       },
       rejected: [
         "Fit the selected cap by removing at least minimumReduction characters, including spaces. Remove an optional thought whole, then rephrase complete thoughts. Retain only supported details. Preserve their actor, ownership, metrics, negation and qualifications.",
-        ...wordCut(actual),
+        ...wordCut(middle - middleMaximum!),
         ...keepOpportunity,
       ],
     }));
@@ -662,7 +734,10 @@ export async function runReviewedGeneration(
             rejected: [
               ...editing,
               verdict.repair === "limit"
-                ? "Rewrite to fit the supplied minimum and maximum. Count spaces for character limits. Omit optional greetings first. Keep candidate work and opportunity details in separate sentences without a third comparison claim. Preserve qualifications. Do not add unverified details or filler."
+                ? input.category === "linkedin_connection"
+                  ? // Q3: LinkedIn may keep its one verified linking sentence (in keepOpportunity).
+                    "Rewrite to fit the supplied minimum and maximum. Count spaces for character limits. Preserve qualifications. Do not add unverified details or filler."
+                  : "Rewrite to fit the supplied minimum and maximum. Count spaces for character limits. Keep candidate work and opportunity details in separate sentences without a third comparison claim. Preserve qualifications. Do not add unverified details or filler."
                 : "Separate the candidate contribution and opportunity into distinct sentences. Use only reviewed evidence for candidate experience. Describe the opportunity using only its own source. Do not attribute a qualification from the post to the candidate.",
               ...keepOpportunity,
             ],
@@ -793,7 +868,7 @@ export async function runReviewedGeneration(
     const verdict = proofs[index]!;
     return {
       id,
-      body: displayedReviewedBody(input, body),
+      body: presented(body),
       subject,
       usedSources: verdict.usedFacts,
       fingerprintPatternCount: verdict.fingerprintPatternCount,

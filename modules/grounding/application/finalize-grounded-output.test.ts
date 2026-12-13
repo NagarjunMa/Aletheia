@@ -4,6 +4,8 @@ import {
   finalizeGroundedOutput,
   prepareGroundedText,
 } from "./finalize-grounded-output";
+import { LINKEDIN_CLOSINGS } from "./reviewed-draft";
+import { NEUTRAL_FRAMING } from "../domain/atomic-claim";
 
 const fact = "I built tools.";
 const source = {
@@ -180,5 +182,36 @@ describe("exact final grounded output", () => {
     expect(prepareGroundedText(original).length).toBe(expected.length);
     const unicode = "I built ﬃ tools.";
     expect(prepareGroundedText(unicode).length).toBe(unicode.length + 2);
+  });
+});
+
+describe("LinkedIn-only closings stay out of other channels (ALE-85 v14)", () => {
+  const linkedinOnly = LINKEDIN_CLOSINGS.filter(
+    (closing) => !(NEUTRAL_FRAMING as readonly string[]).includes(closing),
+  );
+  const channels = ["cold_email", "linkedin_inmail", "yc_application"] as const;
+  const finalize = (category: (typeof channels)[number], ending: string) => {
+    const bodyConstraint = resolveOutputConstraint({
+      category,
+      emailMode: "initial_outreach",
+    });
+    return finalizeGroundedOutput({
+      ...defaults,
+      platform: category === "yc_application" ? "general" : "email",
+      bodyConstraint,
+      body: `${words(bodyConstraint.minimum)} ${ending}`,
+    });
+  };
+  it.each(channels)("still accepts a shared invitation for %s", (category) => {
+    expect(() => finalize(category, "Open to connecting?")).not.toThrow();
+  });
+  it.each(
+    channels.flatMap((category) =>
+      linkedinOnly.map((closing) => [category, closing] as const),
+    ),
+  )("rejects the LinkedIn closing for %s: %j", (category, closing) => {
+    expect(() => finalize(category, closing)).toThrow(
+      expect.objectContaining({ code: "CLAIM_COVERAGE" }),
+    );
   });
 });

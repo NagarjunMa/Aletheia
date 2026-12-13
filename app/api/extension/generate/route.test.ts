@@ -2613,6 +2613,15 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
               limit === 200
                 ? `Hi Cal, ${reference} ${claim}`
                 : `${claim} ${reference}`;
+            // v14: the verifier sees only the factual middle, and the server composes the
+            // corroborated greeting and the intent's closing around it.
+            const middle =
+              limit === 200 ? `${reference} ${claim}` : `${claim} ${reference}`;
+            const released = `Hi Cal, ${middle} ${
+              limit === 200
+                ? "Open to connecting?"
+                : "Would love to connect and learn more about the role."
+            }`;
             await useRealPreparation([], [reviewed(fact, [fact], 0)]);
             const tool = (name: string, items: unknown[]) => ({
               stop_reason: "tool_use",
@@ -2638,7 +2647,10 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
               })
               .mockImplementationOnce(async (call) => {
                 const prompt = JSON.parse(call.messages[0].content);
-                expect(prompt.items[0]).toMatchObject({ id: "q1", body });
+                expect(prompt.items[0]).toMatchObject({
+                  id: "q1",
+                  body: middle,
+                });
                 expect(prompt.opportunity).toContain(calPostBody);
                 expect(prompt.opportunity).not.toContain("#ai");
                 expect(prompt.intent).toBe("job_inquiry");
@@ -2663,17 +2675,7 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                     readability: "clear",
                     relevance: "relevant",
                     spans: [
-                      ...(limit === 200
-                        ? [
-                            {
-                              scope: "neutral",
-                              act: "greeting",
-                              addressee: "Cal",
-                              text: "Hi Cal,",
-                            },
-                            target,
-                          ]
-                        : []),
+                      ...(limit === 200 ? [target] : []),
                       {
                         scope: "candidate",
                         text: claim,
@@ -2704,8 +2706,8 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
             expect(response.status).toBe(200);
             const result = await response.json();
             expect(result).toMatchObject({
-              body,
-              character_count: body.length,
+              body: released,
+              character_count: released.length,
             });
             expect(JSON.stringify(result)).not.toContain("evidence:");
             expect(mockAnthropicCreate).toHaveBeenCalledTimes(2);
