@@ -16,6 +16,7 @@ import {
   type ClaimSourceKind,
   type ClaimView,
 } from "./claim-actions";
+import { claimWarningMessages } from "./claim-review-helpers";
 
 const control =
   "w-full rounded-lg border border-accent/20 bg-background/55 px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-accent";
@@ -81,7 +82,7 @@ export default function ClaimReview({
   const [loaded, setLoaded] = useState(false);
   const [pending, setPending] = useState(true);
   const [message, setMessage] = useState<{ text: string; error: boolean }>();
-  const [warnings, setWarnings] = useState<number[]>([]);
+  const [warnings, setWarnings] = useState<string[]>([]);
 
   useEffect(() => {
     heading.current?.focus();
@@ -145,17 +146,19 @@ export default function ClaimReview({
 
   const save = () =>
     run(async () => {
+      setWarnings([]);
+      const decisions = cards.map((card) => ({
+        ...(card.id ? { id: card.id } : {}),
+        statement: card.statement.trim(),
+        shortStatement: card.shortStatement.trim(),
+        kind: card.kind,
+        action: card.action,
+      }));
       const result = await saveClaimReview({
         sourceKind,
         sourceId,
         expectedHash: hash.current,
-        decisions: cards.map((card) => ({
-          ...(card.id ? { id: card.id } : {}),
-          statement: card.statement.trim(),
-          shortStatement: card.shortStatement.trim(),
-          kind: card.kind,
-          action: card.action,
-        })),
+        decisions,
       });
       if (!result.ok) {
         setMessage({ text: MESSAGES[result.code], error: true });
@@ -163,7 +166,8 @@ export default function ClaimReview({
       }
       hash.current = result.sourceHash;
       setCards(toCards(result.claims));
-      setWarnings(result.warnings.map(({ index }) => index));
+      // Warning indexes refer to the submitted decisions, not the new list.
+      setWarnings(claimWarningMessages(decisions, result.warnings));
       setMessage({ text: "Claim review saved.", error: false });
     });
 
@@ -179,9 +183,6 @@ export default function ClaimReview({
   }
 
   const approved = cards.filter(({ action }) => action === "approve").length;
-  const warned = new Set(
-    warnings.map((index) => cards[index]?.key).filter(Boolean),
-  );
 
   return (
     <section
@@ -256,11 +257,6 @@ export default function ClaimReview({
             <p className="text-xs text-muted-foreground">
               {card.statement.length} of {MAX_CLAIM_STATEMENT} characters
             </p>
-            {warned.has(card.key) && (
-              <p role="status" className="text-sm text-amber-200">
-                A number in your edit is not in the source text. Check it.
-              </p>
-            )}
             <label
               className="block text-sm"
               htmlFor={`${formId}-short-${index}`}
@@ -326,6 +322,13 @@ export default function ClaimReview({
           </div>
         ))}
       </fieldset>
+      {warnings.length > 0 && (
+        <ul role="status" className="space-y-1 text-sm text-amber-200">
+          {warnings.map((warning, index) => (
+            <li key={index}>{warning}</li>
+          ))}
+        </ul>
+      )}
       {message && (
         <p
           role={message.error ? "alert" : "status"}
