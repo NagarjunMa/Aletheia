@@ -77,10 +77,14 @@ export function claimSourceFields(evidence: {
 }
 
 const numberPattern = /\d[\d,]*(?:\.\d+)?%?/gu;
+/**
+ * Digits only, compared by value: separators and a trailing percent sign are
+ * dropped, so "14%" and "14 percent" match. Number words are not recognized.
+ */
 const numbersIn = (text: string) =>
   new Set(
     (text.match(numberPattern) ?? []).map((n) =>
-      n.replace(/,/gu, "").replace(/[.]$/u, ""),
+      n.replace(/,/gu, "").replace(/%$/u, ""),
     ),
   );
 

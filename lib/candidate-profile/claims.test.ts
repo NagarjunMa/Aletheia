@@ -93,6 +93,39 @@ describe("claim drafts", () => {
       verifyClaimDraft({ ...draft, shortStatement: "Cut latency 90%" }, fields),
     ).toEqual({ ok: false, reason: "NUMBER_NOT_IN_SPAN" });
   });
+  it("compares numbers by value whether or not a percent sign is written", () => {
+    const f = claimSourceFields({
+      ...evidence,
+      outcome: "Citation errors fell 14% over the quarter.",
+    });
+    const base = {
+      kind: "outcome" as const,
+      sourceField: "outcome" as const,
+      sourceSpan: "Citation errors fell 14% over the quarter.",
+    };
+    expect(
+      verifyClaimDraft(
+        { ...base, statement: "I cut citation errors 14 percent." },
+        f,
+      ).ok,
+    ).toBe(true);
+    expect(
+      verifyClaimDraft(
+        {
+          ...base,
+          statement: "I cut citation errors 14%.",
+          sourceSpan: "Citation errors fell 14 percent",
+        },
+        claimSourceFields({
+          ...evidence,
+          outcome: "Citation errors fell 14 percent.",
+        }),
+      ).ok,
+    ).toBe(true);
+    expect(
+      verifyClaimDraft({ ...base, statement: "I cut citation errors 41%." }, f),
+    ).toEqual({ ok: false, reason: "NUMBER_NOT_IN_SPAN" });
+  });
   it("accepts thousands separators and percent signs consistently", () => {
     const f = claimSourceFields({
       ...evidence,
