@@ -39,6 +39,9 @@ import {
 } from "../domain/outreach-draft.types";
 
 export const CLAUDE_MODEL = "claude-sonnet-4-6";
+/** Recipient context digest only (RECIPIENT_DIGEST_ENABLED). */
+export const DIGEST_MODEL = "claude-haiku-5-5";
+const DIGEST_MAX_TOKENS = 1_500;
 export const OUTREACH_GENERATION_SETTINGS = {
   temperature: 0.8,
 } as const;
@@ -273,6 +276,31 @@ export async function createReviewedWorkflowMessage(
     },
     { timeout: input.timeout, signal: input.signal },
   );
+}
+
+/** One recipient digest request. The digest model rejects non-default sampling, so none is sent. */
+export async function createRecipientDigestMessage(input: {
+  system: string;
+  userPrompt: string;
+  tool: Anthropic.Messages.Tool & { strict?: boolean };
+  signal: AbortSignal;
+  timeout: number;
+  logger: SafeLogger;
+}) {
+  const params = {
+    model: DIGEST_MODEL,
+    max_tokens: DIGEST_MAX_TOKENS,
+    system: input.system,
+    messages: [{ role: "user" as const, content: input.userPrompt }],
+    tools: [{ ...input.tool, strict: true }],
+    tool_choice: { type: "tool" as const, name: input.tool.name },
+    // The installed SDK types predate this field.
+    thinking: { type: "disabled" },
+  } as unknown as Anthropic.Messages.MessageCreateParamsNonStreaming;
+  return getAnthropic(input.logger).messages.create(params, {
+    timeout: input.timeout,
+    signal: input.signal,
+  });
 }
 
 export async function createOutreachDraftMessage(input: {
