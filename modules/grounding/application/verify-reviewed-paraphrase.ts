@@ -33,7 +33,9 @@ import {
 } from "./finalize-grounded-output";
 import {
   collectReviewedEvidence,
+  isLinkConnective,
   isReactionPhrase,
+  LINK_CONNECTIVES,
   REACTION_PHRASES,
   recheckReviewedEvidence,
   reviewedInvitationStart,
@@ -1220,6 +1222,28 @@ function judgeSources(
   };
 }
 
+// The target half of a linking sentence: an optional "the"/"your", a topic phrase and an optional
+// "you describe"/"you mention", nothing else.
+const linkTopicShape =
+  /^(?:(?:the|your)\s+)?(?<topic>\S.*?)(?:\s+you\s+(?:describe|described|mention|mentioned))?[.,]?$/iu;
+
+/** A target span that only names a verbatim post topic (two or more words) that it cites. */
+function isLinkTopic(
+  text: string,
+  refs: readonly { id: string; excerpt: string }[],
+  substantiveText: string,
+) {
+  const topic = linkTopicShape.exec(text)?.groups?.topic;
+  return Boolean(
+    topic &&
+    (topic.match(/[\p{L}\p{N}]+/gu)?.length ?? 0) >= 2 &&
+    refs.length > 0 &&
+    refs.every(({ id }) => id === OPPORTUNITY_ID) &&
+    refs.some(({ excerpt }) => samePhrase(excerpt, topic)) &&
+    containsPhrase(substantiveText, topic),
+  );
+}
+
 // Only these source conflicts can request clearer wording. They are never proof.
 export type AttributionRule =
   | "inherited_actor_scope_conflict"
@@ -1308,8 +1332,18 @@ function readParaphraseVerdict(
   const attributionRules = new Set<AttributionRule>();
   const unlocatedClaims = new Set<object>();
   let referenceChars = 0;
+  const substantiveText = draft.substantiveOpportunity
+    .join(" ")
+    .replace(/\s+/gu, " ");
+  // Q3: the reviewed LinkedIn middle may hold one linking sentence, "<candidate clause>,
+  // <connective> <post topic>". `previousSpan` is the kind of span read just before this one.
+  let linkConnectives = 0;
+  let previousSpan: "candidate" | "target" | "neutral" | "link" | undefined;
   for (const reported of result.data.spans) {
     let span = reported;
+    // A connective must be followed directly by the post topic it links to.
+    if (previousSpan === "link" && reported.scope !== "target")
+      needsFramingRepair = true;
     if (cursor === 0 && integratedWorkflow && draft.uncorroboratedAddress)
       rejectCoverage("greeting_uncorroborated");
     const prefix = draft.corroboratedGreeting;
@@ -1345,6 +1379,7 @@ function readParaphraseVerdict(
     formattingFailure ||= merged;
     cursor = end;
     if (span.scope === "neutral") {
+      let linkConnective = false;
       if ("act" in span) {
         const social = socialSpan.parse(span);
         socialStart ??= start;
@@ -1357,22 +1392,43 @@ function readParaphraseVerdict(
           )
         )
           rejectCoverage("addressee_mismatch");
+        linkConnective =
+          integratedWorkflow &&
+          isLinkedin &&
+          social.act === "intent" &&
+          isLinkConnective(social.text);
+        if (linkConnective) {
+          linkConnectives++;
+          const prior = previousClaim;
+          // Exactly one connective per note, directly after a candidate clause in its sentence.
+          if (
+            linkConnectives > 1 ||
+            previousSpan !== "candidate" ||
+            !prior ||
+            sentenceBoundaries.some(
+              (boundary) => prior.start < boundary && boundary <= start,
+            )
+          )
+            needsFramingRepair = true;
+        }
         // A social verdict cannot hide a concrete contribution, commitment or past interaction.
         if (
           social.act === "contains_claim" ||
           carriesSocialAssertion(body.slice(socialStart, end)) ||
           // The reviewed LinkedIn middle has no framing; its only intent wording is a
-          // listed reaction to the post. Any other reaction or intent is repaired.
+          // listed reaction to the post or the one listed link connective. Anything else is repaired.
           (integratedWorkflow &&
             isLinkedin &&
             social.act === "intent" &&
-            !isReactionPhrase(social.text))
+            !isReactionPhrase(social.text) &&
+            !linkConnective)
         )
           needsFramingRepair = true;
         if (social.act !== "courtesy") lastSocialAct = social.act;
       } else if (!NEUTRAL_FRAMING.some((phrase) => phrase === span.text))
         rejectCoverage("span_neutral");
       previousNeutral = true;
+      previousSpan = linkConnective ? "link" : "neutral";
       continue;
     }
     socialStart = undefined;
@@ -1402,8 +1458,18 @@ function readParaphraseVerdict(
           clause,
         )) &&
       !/\n\s*\n/u.test(body.slice(prior.end, start));
+    // Q3: only a target that is nothing but the verbatim post topic, directly after the note's
+    // single connective, starts its own actor scope. Every other subjectless clause inherits.
+    const linkTopic =
+      previousSpan === "link" &&
+      linkConnectives === 1 &&
+      span.scope === "target" &&
+      isLinkTopic(span.text, span.refs, substantiveText);
     const sharesActor =
-      sameSentence && !namesCandidate && !independentSubject.test(clause);
+      sameSentence &&
+      !namesCandidate &&
+      !independentSubject.test(clause) &&
+      !linkTopic;
     const inheritedScope = refersToPreviousSubject
       ? prior.scope
       : sharesActor
@@ -1644,7 +1710,9 @@ function readParaphraseVerdict(
       actorScope: inheritedScope ?? (namesCandidate ? "candidate" : span.scope),
       projectRoots: attributedRoots.size ? attributedRoots : roots,
     };
+    previousSpan = span.scope;
   }
+  if (previousSpan === "link") needsFramingRepair = true;
   if (
     body.slice(cursor).trim() ||
     claims.length > MAX_ATOMIC_CLAIMS ||
@@ -1676,9 +1744,6 @@ function readParaphraseVerdict(
   )
     throw new AtomicClaimValidationError("CLAIM_SOURCE");
   // A profile citation or a true but unrelated candidate fact cannot explain why this post prompted the note.
-  const substantiveText = draft.substantiveOpportunity
-    .join(" ")
-    .replace(/\s+/gu, " ");
   const missingOpportunity =
     integratedWorkflow &&
     isLinkedin &&
@@ -1952,6 +2017,7 @@ export async function verifyReviewedParaphraseBatch(
     input.category === "linkedin_connection"
       ? citationRule +
         ` With a substantive post, require a supported, specific detail about the opportunity as well as a relevant reviewed contribution. A short reference to the post by a topic it names, such as 'Your post about operational toil', is a target span: cite as its excerpt the topic phrase copied verbatim from the opportunity, at least two words. A sender reaction that follows the reference and is exactly one of ${REACTION_PHRASES.map((phrase) => `"${phrase}"`).join(", ")} is a separate neutral span with act intent and a null addressee, even inside the same sentence; it is not a claim. Any other reaction or feeling is a claim.` +
+        ` A linking sentence "<candidate contribution>, <connective> <post topic>" that uses exactly one of ${LINK_CONNECTIVES.map((phrase) => `"${phrase}"`).join(", ")} is three spans: a candidate span for the contribution citing reviewed candidate facts, a separate neutral span with act intent and a null addressee containing only the connective, and a target span containing only the topic phrase (with "you describe" or "you mention" if present) citing that topic phrase copied verbatim from the opportunity, at least two words. Never attach both sets of references to one of those spans. Any outcome the sentence claims for the recipient's problem, such as removed, solved or reduced, is a candidate claim that needs reviewed evidence.` +
         " A hashtag, author name, or generic shared AI usage alone is insufficient. A recruiter posting a job does not establish that the recruiter founded the company. Social framing is optional. Assess readability independently of relevance and factual support. Mark unclear only if the recipient must guess who did what, what the phrases mean together, or why the sender is reaching out. A coherent concise introduction can be clear without a greeting, an explicit question, or a job posting. Judge the facts using the reviewed sources alone. Technical terms, contractions and ordinary conversational fragments are fine. A list of disconnected keywords is unclear."
       : "";
   const [responseSchema, toolSchema] = hasGaps

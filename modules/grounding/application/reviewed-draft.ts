@@ -501,6 +501,26 @@ export function isReactionPhrase(text: string) {
   return (REACTION_PHRASES as readonly string[]).includes(phrase);
 }
 
+/**
+ * The only connectives a reviewed LinkedIn note may use in its single linking sentence
+ * ("<candidate contribution>, which is close to the operational toil you describe."). They
+ * compare, never claim an outcome, and are verified as a neutral intent span between a
+ * candidate span and a target span. Like reactions they stay out of NEUTRAL_FRAMING,
+ * LINKEDIN_CLOSINGS and the trailing framing the server strips.
+ */
+export const LINK_CONNECTIVES = [
+  "which is close to",
+  "which relates to",
+  "relevant to",
+  "the same kind of",
+] as const;
+
+/** Exactly one listed connective, ignoring case, outer whitespace and one trailing period. */
+export function isLinkConnective(text: string) {
+  const phrase = text.trim().replace(/\.$/u, "").toLowerCase();
+  return (LINK_CONNECTIVES as readonly string[]).includes(phrase);
+}
+
 /** Closings for the intent, preferred first, then shorter fallbacks. A 200-character note uses the shortest. */
 export function linkedinClosingOptions(input: {
   intent?: string | undefined;

@@ -22,6 +22,7 @@ import {
   composeLinkedinNote,
   linkedinClosingOptions,
   linkedinGreeting,
+  LINK_CONNECTIVES,
   REACTION_PHRASES,
   reviewedLinkedinMiddle,
   reviewedLinkedinRecipientState,
@@ -172,7 +173,12 @@ function toolInput(
 const OPPORTUNITY_REFERENCE_RULE = `Refer to the post briefly by one specific topic it names, in the post's exact words, for example 'Your post about operational toil' or 'your point about on-call'. Do not restate the role or summarize the post. Use at least two of the post's words for the topic and no first-person words in the reference. You may follow the reference with exactly one of these reactions: ${REACTION_PHRASES.map((phrase) => `"${phrase}"`).join(", ")}. Add no other feelings or intent.`;
 const LINKEDIN_FACTS_ONLY_RULE =
   "Return only the factual sentences. The server adds the greeting and closing. Never state the sender's intentions or commitments.";
-const KEEP_OPPORTUNITY_RULE = `Keep the short reference to one specific topic the post names. ${OPPORTUNITY_REFERENCE_RULE} Shorten the candidate sentence or remove courtesy wording instead.`;
+// Q3: one comparison between reviewed work and a post topic, verified as candidate, neutral
+// connective and target spans. A comparison is never an outcome for the recipient's problem.
+const LINK_OUTCOME_RULE =
+  "You may keep one linking sentence using an approved connective; never claim an outcome your evidence does not state.";
+const LINK_SENTENCE_RULE = `You may add at most one linking sentence of the form "<your reviewed contribution>, <connective> <a topic the post names, in its exact words> you describe." using exactly one approved connective: ${LINK_CONNECTIVES.map((phrase) => `"${phrase}"`).join(", ")}. Never say your work removed, solved or reduced the post's problem; never claim an outcome your evidence does not state.`;
+const KEEP_OPPORTUNITY_RULE = `Keep the short reference to one specific topic the post names. ${OPPORTUNITY_REFERENCE_RULE} ${LINK_OUTCOME_RULE} Shorten the candidate sentence or remove courtesy wording instead.`;
 
 export async function runReviewedGeneration(
   input: ReviewedChannel & {
@@ -357,7 +363,7 @@ export async function runReviewedGeneration(
           ...writerRules,
           projectAttributionRule,
           `Write at most ${wordBudget} words in total. The server also enforces ${writerMaximum} characters including spaces. Keep the key contribution and its qualifications. Write about one reviewed project in a single candidate sentence. Do not append another project to it with plus, and or also; a second project needs its own sentence and its own words. Write complete, connected thoughts that make clear who did what and why you are reaching out. Shorten repetition first. Avoid em dashes.`,
-          `${LINKEDIN_FACTS_ONLY_RULE} Include relevant concrete reviewed work. ${hasOpportunity ? `Reference a substantive detail from the supplied opportunity. A copied byline does not count. ${OPPORTUNITY_REFERENCE_RULE} Reserve words for it within the word budget.` : "There is no substantive post. A concrete networking introduction is appropriate."} Lead with either. Personalize only from supplied facts. Generic AI usage alone does not demonstrate fit for a specific hiring problem. Never infer that a recruiter owns the hiring company or that the applicant performed the work described in the post.`,
+          `${LINKEDIN_FACTS_ONLY_RULE} Include relevant concrete reviewed work. ${hasOpportunity ? `Reference a substantive detail from the supplied opportunity. A copied byline does not count. ${OPPORTUNITY_REFERENCE_RULE} Reserve words for it within the word budget. ${LINK_SENTENCE_RULE}` : "There is no substantive post. A concrete networking introduction is appropriate."} Lead with either. Personalize only from supplied facts. Generic AI usage alone does not demonstrate fit for a specific hiring problem. Never infer that a recruiter owns the hiring company or that the applicant performed the work described in the post.`,
           "When mentioning a founder, state who founded which company using explicit evidence. Standalone calls to apply or make contact do not describe the opportunity.",
         ].join("\n")
       : email
@@ -728,7 +734,10 @@ export async function runReviewedGeneration(
             rejected: [
               ...editing,
               verdict.repair === "limit"
-                ? "Rewrite to fit the supplied minimum and maximum. Count spaces for character limits. Keep candidate work and opportunity details in separate sentences without a third comparison claim. Preserve qualifications. Do not add unverified details or filler."
+                ? input.category === "linkedin_connection"
+                  ? // Q3: LinkedIn may keep its one verified linking sentence (in keepOpportunity).
+                    "Rewrite to fit the supplied minimum and maximum. Count spaces for character limits. Preserve qualifications. Do not add unverified details or filler."
+                  : "Rewrite to fit the supplied minimum and maximum. Count spaces for character limits. Keep candidate work and opportunity details in separate sentences without a third comparison claim. Preserve qualifications. Do not add unverified details or filler."
                 : "Separate the candidate contribution and opportunity into distinct sentences. Use only reviewed evidence for candidate experience. Describe the opportunity using only its own source. Do not attribute a qualification from the post to the candidate.",
               ...keepOpportunity,
             ],

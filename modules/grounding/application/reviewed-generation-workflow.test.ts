@@ -25,8 +25,9 @@ function composed(middle: string, closing = invite, greeting?: string) {
   return [greeting, middle, closing].filter(Boolean).join(" ");
 }
 // Q2: the repair keeps a short post reference, not a restated post sentence.
+// Q3: it may keep one linking sentence with an approved connective.
 const KEEP_OPPORTUNITY =
-  "Keep the short reference to one specific topic the post names. Refer to the post briefly by one specific topic it names, in the post's exact words, for example 'Your post about operational toil' or 'your point about on-call'. Do not restate the role or summarize the post. Use at least two of the post's words for the topic and no first-person words in the reference. You may follow the reference with exactly one of these reactions: \"resonated with me\", \"caught my eye\", \"stood out to me\". Add no other feelings or intent. Shorten the candidate sentence or remove courtesy wording instead.";
+  "Keep the short reference to one specific topic the post names. Refer to the post briefly by one specific topic it names, in the post's exact words, for example 'Your post about operational toil' or 'your point about on-call'. Do not restate the role or summarize the post. Use at least two of the post's words for the topic and no first-person words in the reference. You may follow the reference with exactly one of these reactions: \"resonated with me\", \"caught my eye\", \"stood out to me\". Add no other feelings or intent. You may keep one linking sentence using an approved connective; never claim an outcome your evidence does not state. Shorten the candidate sentence or remove courtesy wording instead.";
 const firstRoot = "evidence:harbor";
 const secondRoot = "evidence:lantern";
 const facts = [
@@ -4380,6 +4381,412 @@ describe("a short reference to the post (ALE-85 Q2)", () => {
       for (const index of [0, 1])
         expect(provider.mock.calls[index]![0].systemPrompt).not.toMatch(
           /resonated with me|Refer to the post briefly/u,
+        );
+    },
+  );
+});
+
+// ALE-85 Q3: at most one linking sentence "<candidate contribution>, <connective> <post topic>".
+// The verifier splits it into a candidate span, a neutral connective span from LINK_CONNECTIVES
+// and a target span that is only the post's topic phrase. No span carries both sets of refs.
+describe("one verified link between candidate work and the post (ALE-85 Q3)", () => {
+  const post =
+    "Our on-call engineers are buried in operational toil every week.";
+  const reference = "Your post about operational toil";
+  const work = "I built an audit log for the Harbor Audit prototype";
+  const topicText = "the operational toil you describe.";
+  const link = (connective = "which is close to", topic = topicText) =>
+    `${work}, ${connective} ${topic}`;
+  function target(text: string, excerpt: string) {
+    return {
+      scope: "target",
+      text,
+      verdict: "supported",
+      refs: [{ id: "target:opportunity", excerpt }],
+    };
+  }
+  const intent = (text: string) => ({
+    scope: "neutral",
+    act: "intent",
+    addressee: null,
+    text,
+  });
+  const candidateClause = candidateVerdict(`${work},`, work);
+  const linkSpans = (
+    connective = "which is close to",
+    topic = target(topicText, "operational toil"),
+  ) => [candidateClause, intent(connective), topic];
+  const referenceSpans = [
+    target(reference, "operational toil"),
+    intent("resonated with me."),
+  ];
+  const write = (body: string) =>
+    response("return_reviewed_wording", { items: [{ id: "q1", body }] });
+  function linkFixture(category = "linkedin_connection" as const) {
+    const observeCheck = vi.fn();
+    const result = workflow({
+      category,
+      opportunity: post,
+      connectionNoteLimit: 300,
+      deadline: performance.now() + 2_000,
+      observeCheck,
+    });
+    result.provider.mockReset();
+    const log = vi.spyOn(result.input.logger, "info");
+    const decisions = () =>
+      log.mock.calls
+        .map(([fields]) => fields)
+        .filter(
+          (fields) =>
+            typeof fields !== "string" &&
+            fields.event === "reviewed.workflow.decision",
+        );
+    return { ...result, observeCheck, decisions };
+  }
+  const NEW_RULE =
+    "You may keep one linking sentence using an approved connective; never claim an outcome your evidence does not state.";
+
+  it("tells the writer about the one linking sentence and the approved connectives", async () => {
+    const { input, provider } = linkFixture();
+    provider
+      .mockResolvedValueOnce(write(fact))
+      .mockResolvedValueOnce(linkedinVerdict([candidateVerdict(fact)]))
+      .mockResolvedValueOnce(write(fact))
+      .mockResolvedValueOnce(linkedinVerdict([candidateVerdict(fact)]));
+    await runReviewedGeneration(input).catch(() => undefined);
+    const first = provider.mock.calls[0]![0].systemPrompt as string;
+    expect(first).toContain(
+      '"which is close to", "which relates to", "relevant to", "the same kind of"',
+    );
+    expect(first).toMatch(/at most one linking sentence/u);
+    expect(first).toContain(
+      "never claim an outcome your evidence does not state.",
+    );
+    expect(first).not.toMatch(/third comparison claim/u);
+    const repair = provider.mock.calls[2]![0].userPrompt as string;
+    expect(repair).toContain(NEW_RULE);
+    expect(repair).not.toMatch(/third comparison claim/u);
+  });
+
+  it("tells the LinkedIn verifier to split a linking sentence into three spans", async () => {
+    const { input, provider } = linkFixture();
+    provider
+      .mockResolvedValueOnce(write(fact))
+      .mockResolvedValueOnce(linkedinVerdict([candidateVerdict(fact)]));
+    await runReviewedGeneration(input).catch(() => undefined);
+    const system = provider.mock.calls[1]![0].systemPrompt as string;
+    expect(system).toContain(
+      '"which is close to", "which relates to", "relevant to", "the same kind of"',
+    );
+    expect(system).toMatch(/linking sentence[^.]*three spans/u);
+    expect(system).toMatch(/Never attach both sets of references/u);
+    expect(system).toMatch(/outcome[^.]*is a candidate claim/u);
+  });
+
+  it.each([
+    "which is close to",
+    "which relates to",
+    "relevant to",
+    "the same kind of",
+  ])(
+    "releases a linking sentence using %j on the first pass",
+    async (connective) => {
+      const { input, provider, recheck } = linkFixture();
+      const topic =
+        connective === "the same kind of"
+          ? "operational toil you describe."
+          : topicText;
+      const body = link(connective, topic);
+      provider
+        .mockResolvedValueOnce(write(body))
+        .mockResolvedValueOnce(
+          linkedinVerdict(
+            linkSpans(connective, target(topic, "operational toil")),
+          ),
+        );
+      await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+        drafts: [
+          {
+            body: composed(body, ROLE_CLOSING),
+            claims: [
+              expect.objectContaining({ text: `${work},` }),
+              {
+                text: topic,
+                source_id: "target:opportunity",
+                supporting_excerpt: "operational toil",
+              },
+            ],
+          },
+        ],
+      });
+      // The connective stays in the verified middle; the server never strips it.
+      expect(
+        JSON.parse(provider.mock.calls[1]![0].userPrompt).items[0].body,
+      ).toBe(body);
+      expect(provider).toHaveBeenCalledTimes(2);
+      expect(recheck).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("releases a post reference, a reaction and a linking sentence together", async () => {
+    const { input, provider, decisions } = linkFixture();
+    const body = `${reference} resonated with me. ${link()}`;
+    provider
+      .mockResolvedValueOnce(write(body))
+      .mockResolvedValueOnce(
+        linkedinVerdict([...referenceSpans, ...linkSpans()]),
+      );
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body: composed(body, ROLE_CLOSING) }],
+    });
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(decisions()).toEqual([
+      expect.objectContaining({ result: "release", reasonCodes: [] }),
+    ]);
+  });
+
+  it("keeps the mixed-reference path when the verifier puts both refs on one span", async () => {
+    const { input, provider, recheck, decisions } = linkFixture();
+    const body = link();
+    const mixed = {
+      scope: "candidate",
+      text: body,
+      verdict: "supported",
+      refs: [
+        { id: facts[0].id, excerpt: work },
+        { id: "target:opportunity", excerpt: "operational toil" },
+      ],
+    };
+    provider
+      .mockResolvedValueOnce(write(body))
+      .mockResolvedValueOnce(linkedinVerdict([mixed]))
+      .mockResolvedValueOnce(linkedinVerdict([mixed]));
+    await expect(runReviewedGeneration(input)).rejects.toMatchObject({
+      code: "CLAIM_SOURCE",
+    });
+    expect(decisions()).toEqual([
+      expect.objectContaining({
+        result: "reverify",
+        reasonCodes: ["mixed_candidate_target_refs"],
+      }),
+      expect.objectContaining({
+        result: "reject",
+        reasonCodes: ["mixed_candidate_target_refs"],
+      }),
+    ]);
+    expect(provider).toHaveBeenCalledTimes(3);
+    expect(recheck).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "the verifier rates the outcome supported as one candidate span",
+      [candidateVerdict(link("which removed"), work)],
+      "claim_contradicted",
+    ],
+    [
+      "the verifier finds the outcome unsupported",
+      [candidateVerdict(link("which removed"), work, "unsupported")],
+      // The server's borrowed-target-work check also fires, which is stronger.
+      "claim_contradicted",
+    ],
+    [
+      "the verifier splits the outcome verb off as intent",
+      linkSpans("which removed"),
+      "unverified_framing",
+    ],
+  ])(
+    "repairs an unsupported outcome claim when %s",
+    async (_case, spans, reason) => {
+      const { input, provider, recheck, decisions } = linkFixture();
+      const outcome = link("which removed");
+      const fixed = link();
+      provider
+        .mockResolvedValueOnce(write(outcome))
+        .mockResolvedValueOnce(linkedinVerdict(spans))
+        .mockResolvedValueOnce(write(fixed))
+        .mockResolvedValueOnce(linkedinVerdict(linkSpans()));
+      await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+        drafts: [{ body: composed(fixed, ROLE_CLOSING) }],
+      });
+      expect(decisions()[0]).toMatchObject({
+        result: "rewrite",
+        reasonCodes: expect.arrayContaining([reason]),
+      });
+      expect(provider).toHaveBeenCalledTimes(4);
+      expect(recheck).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("never releases an outcome hidden in the target span after a listed connective", async () => {
+    const { input, provider, recheck, decisions } = linkFixture();
+    const topic = "removing the operational toil you describe.";
+    const body = link("which is close to", topic);
+    const spans = linkSpans(
+      "which is close to",
+      target(topic, "operational toil"),
+    );
+    provider
+      .mockResolvedValueOnce(write(body))
+      .mockResolvedValueOnce(linkedinVerdict(spans))
+      .mockResolvedValueOnce(write(body))
+      .mockResolvedValueOnce(linkedinVerdict(spans));
+    await expect(runReviewedGeneration(input)).rejects.toBeInstanceOf(
+      AtomicClaimValidationError,
+    );
+    // Not a verbatim post topic, so the target still inherits the candidate's actor.
+    expect(decisions()[0]).toMatchObject({
+      result: "rewrite",
+      reasonCodes: ["inherited_actor_scope_conflict"],
+    });
+    expect(recheck).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "two linking sentences",
+      `${link()} ${second.slice(0, -1)}, relevant to ${topicText}`,
+      [
+        ...linkSpans(),
+        {
+          scope: "candidate",
+          text: `${second.slice(0, -1)},`,
+          verdict: "supported",
+          refs: [{ id: facts[1].id, excerpt: second.slice(0, -1) }],
+        },
+        intent("relevant to"),
+        target(topicText, "operational toil"),
+      ],
+    ],
+    [
+      "a connective outside the list",
+      link("which is similar to"),
+      linkSpans("which is similar to"),
+    ],
+    [
+      "a connective with no candidate clause before it",
+      `Relevant to ${topicText} ${fact}`,
+      [
+        intent("Relevant to"),
+        target(topicText, "operational toil"),
+        candidateVerdict(fact),
+      ],
+    ],
+    [
+      "a connective after a target clause",
+      `${reference}, relevant to the on-call engineers you describe. ${fact}`,
+      [
+        target(`${reference},`, "operational toil"),
+        intent("relevant to"),
+        target("the on-call engineers you describe.", "on-call engineers"),
+        candidateVerdict(fact),
+      ],
+    ],
+    [
+      "a connective that starts a new sentence after the candidate clause",
+      `${fact} Relevant to ${topicText}`,
+      [
+        candidateVerdict(fact),
+        intent("Relevant to"),
+        target(topicText, "operational toil"),
+      ],
+    ],
+    [
+      "a connective followed by a candidate clause",
+      `${work}, which relates to ${fact}`,
+      [candidateClause, intent("which relates to"), candidateVerdict(fact)],
+    ],
+  ])(
+    "sends %s to framing repair and never releases it repeated",
+    async (_case, body, spans) => {
+      const { input, provider, recheck, decisions } = linkFixture();
+      input.evidence.requiredRoots = [];
+      provider
+        .mockResolvedValueOnce(write(body))
+        .mockResolvedValueOnce(linkedinVerdict(spans))
+        .mockResolvedValueOnce(write(body))
+        .mockResolvedValueOnce(linkedinVerdict(spans));
+      await expect(runReviewedGeneration(input)).rejects.toBeInstanceOf(
+        AtomicClaimValidationError,
+      );
+      expect(decisions()[0]).toMatchObject({
+        result: "rewrite",
+        reasonCodes: expect.arrayContaining(["unverified_framing"]),
+      });
+      const repair = JSON.parse(provider.mock.calls[2]![0].userPrompt);
+      expect(repair.revision[0].rejected).toContain(
+        "Remove the unverified social wording. Use natural wording without presupposing unverified facts. Preserve every qualification in the factual statements.",
+      );
+      expect(provider).toHaveBeenCalledTimes(4);
+      expect(recheck).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the reaction-then-candidate sentence inheriting the target actor (documented gap)", async () => {
+    // A reaction must end its sentence: a subjectless candidate clause after it still inherits
+    // the post reference's actor scope, so the note is not released on the first pass.
+    const { input, provider, decisions } = linkFixture();
+    const clause =
+      "because I built an audit log for the Harbor Audit prototype.";
+    const body = `${reference} caught my eye ${clause}`;
+    provider
+      .mockResolvedValueOnce(write(body))
+      .mockResolvedValueOnce(
+        linkedinVerdict([
+          target(reference, "operational toil"),
+          intent("caught my eye"),
+          candidateVerdict(clause, work),
+        ]),
+      )
+      .mockResolvedValueOnce(write(link()))
+      .mockResolvedValueOnce(linkedinVerdict(linkSpans()));
+    await expect(runReviewedGeneration(input)).resolves.toMatchObject({
+      drafts: [{ body: composed(link(), ROLE_CLOSING) }],
+    });
+    expect(decisions()[0]).toMatchObject({
+      result: "rewrite",
+      reasonCodes: expect.arrayContaining(["inherited_actor_scope_conflict"]),
+    });
+    expect(provider).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps a candidate clause after the linked topic from inheriting candidate scope", async () => {
+    const { input, provider, decisions } = linkFixture();
+    const tail = "and added alerts for failed payments.";
+    const body = `${work}, which is close to the operational toil you describe, ${tail}`;
+    const spans = [
+      candidateClause,
+      intent("which is close to"),
+      target("the operational toil you describe,", "operational toil"),
+      {
+        ...candidateVerdict(tail),
+        refs: [{ id: facts[1].id, excerpt: "added an alert" }],
+      },
+    ];
+    provider
+      .mockResolvedValueOnce(write(body))
+      .mockResolvedValueOnce(linkedinVerdict(spans))
+      .mockResolvedValueOnce(write(link()))
+      .mockResolvedValueOnce(linkedinVerdict(linkSpans()));
+    await runReviewedGeneration(input).catch(() => undefined);
+    expect(decisions()[0]).toMatchObject({
+      result: expect.stringMatching(/rewrite|reverify/u),
+      reasonCodes: expect.arrayContaining(["inherited_actor_scope_conflict"]),
+    });
+  });
+
+  it.each(["cold_email", "linkedin_inmail"] as const)(
+    "leaves %s prompts free of the LinkedIn link rule",
+    async (category) => {
+      const { input, provider } = linkFixture(
+        category as "linkedin_connection",
+      );
+      input.emailMode = "follow_up";
+      provider.mockResolvedValueOnce(write(fact));
+      await runReviewedGeneration(input).catch(() => undefined);
+      for (const call of provider.mock.calls)
+        expect(call[0].systemPrompt).not.toMatch(
+          /which is close to|linking sentence|approved connective/u,
         );
     },
   );

@@ -15,6 +15,8 @@ import {
   reviewedLinkedinMiddle,
   REACTION_PHRASES,
   isReactionPhrase,
+  LINK_CONNECTIVES,
+  isLinkConnective,
 } from "./reviewed-draft";
 import { NEUTRAL_FRAMING } from "../domain/atomic-claim";
 import {
@@ -1334,6 +1336,72 @@ describe("LinkedIn sender reactions (ALE-85 Q2)", () => {
       // A reaction written as its own sentence is left for the verifier, not stripped.
       const standalone = `${fact} ${phrase[0]!.toUpperCase()}${phrase.slice(1)}.`;
       expect(reviewedLinkedinMiddle(standalone)).toBe(standalone);
+    },
+  );
+});
+
+describe("LinkedIn link connectives (ALE-85 Q3)", () => {
+  it("keeps the fixed connective list", () => {
+    expect(LINK_CONNECTIVES).toEqual([
+      "which is close to",
+      "which relates to",
+      "relevant to",
+      "the same kind of",
+    ]);
+  });
+  it.each([
+    "which is close to",
+    "Which Is Close To",
+    "  which relates to  ",
+    "relevant to",
+    "RELEVANT TO",
+    "the same kind of",
+  ])("accepts the listed connective %j", (text) => {
+    expect(isLinkConnective(text)).toBe(true);
+  });
+  it.each([
+    "which removed",
+    "which solved",
+    "which reduced",
+    "which is similar to",
+    "close to",
+    "which is close to the",
+    "which is very close to",
+    "which is close to,",
+    "relevant to, and I solved",
+    "resonated with me",
+    "",
+  ])("treats the unlisted connective %j as unverified", (text) => {
+    expect(isLinkConnective(text)).toBe(false);
+  });
+  it("keeps connectives out of every framing list the server strips or appends", () => {
+    for (const phrase of LINK_CONNECTIVES) {
+      for (const list of [
+        LINKEDIN_CLOSINGS as readonly string[],
+        NEUTRAL_FRAMING,
+        reviewedLinkedinFraming("Cal", "# Cal Carlisle"),
+        REACTION_PHRASES as readonly string[],
+      ])
+        expect(list.some((entry) => entry.toLowerCase().includes(phrase))).toBe(
+          false,
+        );
+    }
+  });
+  it.each(LINK_CONNECTIVES.map((phrase) => [phrase] as const))(
+    "never strips a linking sentence using %j",
+    (phrase) => {
+      const link = `At HP I automated enterprise BIOS and device-provisioning workflows, ${phrase} the operational toil you describe.`;
+      const reference = "Your post about operational toil resonated with me.";
+      expect(isSenderCommitment(link)).toBe(false);
+      for (const body of [
+        link,
+        `${reference} ${link}`,
+        `${link} Open to connecting?`,
+        `Hi Cal, ${reference} ${link} Would love to connect.`,
+      ])
+        expect(reviewedLinkedinMiddle(body)).toBe(
+          body.includes(reference) ? `${reference} ${link}` : link,
+        );
     },
   );
 });
