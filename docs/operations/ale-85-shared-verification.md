@@ -219,10 +219,12 @@ This is a small synthetic sample (one candidate, one post), and results vary fro
 **Known limits.**
 
 - A post reference the judge labels as neutral costs a rewrite. If the judge repeats that label after the rewrite, the note is rejected.
-- Commitment stripping removes whole sentences and can drop a sentence that also held a fact.
+- `SENDER_COMMITMENT` removes a whole sentence even if it also states a reviewed fact. It can drop a contribution, never add one.
 - The linking sentence requires the topic phrase to equal a cited post excerpt; a paraphrased topic costs a rewrite.
 - A reaction must end its sentence.
 - "caught my eye" is listed in the shared writer rule as stock framing to avoid for profiles, while it is an allowed post reaction.
 - The verifier prompt gained about 118 words on every LinkedIn verification. A further roughly 40 words after the fix state that a post reference is never a greeting, courtesy or invitation and show that single neutral greeting span as a wrong shape. These are LinkedIn only; the email, InMail and application prompts stay byte-identical.
-- 200-character notes usually need one server length-repair rewrite (3 calls instead of 2), and about 20% of the 200-character sample was rejected.
+- The "learn more about the role" closing is chosen for `job_inquiry` with any substantive post, not only a job post. The closing is server text and is not verified.
+- `inspectGroundedText` runs on the composed note on every `presented()` call, including each approval refresh, so style-fingerprint telemetry can repeat within one request.
+- The 200-character acceptance gate stays open: 0/10 first pass, and about 20% of the sample was rejected. These notes usually need one server length-repair rewrite (3 calls instead of 2).
 - The verifier's span labeling is stochastic: a note can be rejected at `span_clause` or `claim_attribution` and the user retries. Rollback is `REVIEWED_WRITER_VERIFIER_ENABLED=false`.
