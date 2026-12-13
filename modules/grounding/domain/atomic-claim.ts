@@ -407,7 +407,7 @@ const UNBOUND_NO_OPENING =
 const UNBOUND_CONDITIONAL_OPENING =
   /\b(?:(?:position|role|opening) opens? only if|open (?:this|the) (?:position|role|opening) only if)\b/iu;
 const PROFILE_RETRACTION =
-  /\b(?:no longer|stopped|ceased|discontinued|ended(?= [^.!?]{0,100}\b(?:work|project|program|effort)\b)|(?:never|not|(?:do|does|did|is|are|was|were|wo)n['’]t) (?:currently |actively )?(?:be )?(?:build(?:ing)?|develop(?:ing)?|design(?:ing)?|work(?:ing)? (?:on|with)|us(?:e|ing)|specializ(?:e|ing) in|focus(?:ing)? on|do(?:ing)?))\b/iu;
+  /\b(?:no longer|(?:(?<=\b(?:was|were|been|got|is|are|be|has|had|have) )stopped|stopped(?! by (?:a|an|to|our|my|their|his|her)\b)(?! by the (?!(?:end|time|board|close|middle|start)\b)))|ceased|discontinued|ended(?= [^.!?]{0,100}\b(?:work|project|program|effort)\b)|(?:never|not|(?:do|does|did|is|are|was|were|wo)n['’]t) (?:currently |actively )?(?:be )?(?:build(?:ing)?|develop(?:ing)?|design(?:ing)?|work(?:ing)? (?:on|with)|us(?:e|ing)|specializ(?:e|ing) in|focus(?:ing)? on|do(?:ing)?))\b/iu;
 const JD_LOGISTICS = /^no (?:relocation|travel) is required[.!]?$/iu;
 const EXPERIENCE_TOPIC = String.raw`(?:${TOPIC_MODIFIERS}${DISCUSSION_TOPIC}|ai-agents?|[\p{L}\p{N}+#/-]+)`;
 const EXPERIENCE_SUBJECT = `(?:(?:prior|previous|professional|practical|direct|hands[- ]on) )*(?:${EXPERIENCE_TOPIC} )?experience(?: (?:with|in|using|building) ${EXPERIENCE_TOPIC})?`;
@@ -961,14 +961,73 @@ export function linkedinDiscussionTopic(
   return linkedinDiscussionPassages(value, jobDescription)[0]?.topic;
 }
 
+// Section headings in Chrome's raw LinkedIn innerText (optionally "#"-prefixed).
+// The activity feed and suggestion sidebars contain other people's words.
+const PROFILE_FEED_START = /^activity$/iu;
+const PROFILE_OWN_SECTION =
+  /^(?:highlights|featured|about|services|experience|education|skills|projects|licenses & certifications|volunteering|honors & awards|publications|patents|courses|test scores|organizations|causes|languages|interests|recommendations)$/iu;
+const PROFILE_SIDEBAR_START =
+  /^(?:more profiles for you|people you may know|explore premium profiles|people also viewed|you might like|pages for you)$/iu;
+
+const profileHeading = (line: string) => line.trim().replace(/^#{1,6}\s*/u, "");
+
+function profileWithout(profile: string, skipFeed: boolean): string {
+  const lines = profile.split(/\r?\n/u);
+  const skipStart = (heading: string) =>
+    PROFILE_SIDEBAR_START.test(heading) ||
+    (skipFeed && PROFILE_FEED_START.test(heading));
+  // Unknown layouts keep the previous whole-text behavior.
+  if (!lines.some((line) => skipStart(profileHeading(line)))) return profile;
+  const kept: string[] = [];
+  let skipping = false;
+  for (const line of lines) {
+    const heading = profileHeading(line);
+    if (skipStart(heading)) skipping = true;
+    else if (
+      PROFILE_OWN_SECTION.test(heading) ||
+      PROFILE_FEED_START.test(heading)
+    )
+      skipping = false;
+    if (!skipping) kept.push(line);
+  }
+  return kept.join("\n");
+}
+
+/** The recipient's own profile sections, without the feed or suggestion sidebars. */
+export function linkedinOwnProfileText(profile: string): string {
+  return profileWithout(profile, true);
+}
+
+// Gate wording: explicit negation only. Everyday connectives such as "but", "if",
+// "only", "former" or "stopped by" are filtered per sentence elsewhere.
+const EXPLICIT_NEGATION =
+  /\b(?:no|not|never|nothing|neither|nor|non|except|exclud(?:e|es|ed|ing)|besides|apart\s+from|instead\s+of|other\s+than|rather\s+than|alternatives?\s+to)\b|n['’]t\b/iu;
+
+function hasExplicitNegatedTopic(passages: readonly { text: string }[]) {
+  return passages.some(
+    ({ text }) =>
+      !OPTIONAL_EXPERIENCE.test(text) &&
+      (ABSENT_TOPIC.test(text) ||
+        (EXPLICIT_NEGATION.test(text) && DISCUSSION_MENTION.test(text))),
+  );
+}
+
+/**
+ * Whole-request gate before any model call. It blocks a closed or conditional job
+ * post, hiring-closure wording on the page except suggestion sidebars (the recipient's
+ * own "role filled" post can sit in Activity; a third-party one there fails closed), and an
+ * explicit retraction or negated work topic in the recipient's own sections. The
+ * activity feed is never scanned for topic negation.
+ */
 export function linkedinTargetHasContradiction(profile: string, jd: string) {
-  const profileParagraphs = profile.split(/\n\s*\n/u);
+  const own = linkedinOwnProfileText(profile);
+  const ownParagraphs = own.split(/\n\s*\n/u);
   return (
     linkedinJobHasRetraction(linkedinJobParagraphs(jd)) ||
-    retractsHiring(profile) ||
-    linkedinProfileRetractedTopics(profileParagraphs).size > 0 ||
-    profileParagraphs.some((paragraph) =>
-      hasNegatedJobTopic(linkedinPassages(paragraph, false)),
+    retractsHiring(profileWithout(profile, false)) ||
+    linkedinProfileRetractedTopics(ownParagraphs).size > 0 ||
+    ownParagraphs.some((paragraph) =>
+      hasExplicitNegatedTopic(linkedinPassages(paragraph, false)),
     )
   );
 }

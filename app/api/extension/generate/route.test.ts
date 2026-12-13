@@ -3490,6 +3490,27 @@ ${long}`,
       },
     );
 
+    it("does not treat another person's feed post as the recipient contradicting the post", async () => {
+      await useRealPreparation([], [reviewed(`${shortFact}.`)]);
+      const target = [
+        "Jordan Vale",
+        "CEO @ Tracewell | YC W26 | Faster root cause on prod incidents",
+        "Activity",
+        "Riley Stone",
+        "DAY 10: I stopped by a Y Combinator backed startup called Tracewell that's building AI agents to help engineering teams investigate and resolve software problems.",
+        "Experience",
+        "Co-Founder & CEO",
+        "Tracewell (YC W26)",
+      ].join("\n\n");
+      const jd =
+        "We're growing the founding team at Tracewell (YC W26).\n\nThere's a ton of breadth in the engineering work we do, from AI/ML eval and training infra to on-prem k8s deployments.";
+      const result = await (await generate(target, jd)).json();
+      expect(result.reasonCodes ?? []).not.toContain(
+        "TARGET_CONTEXT_CONTRADICTED",
+      );
+      expect(String(result.error ?? "")).not.toContain("contradicts the role");
+    });
+
     const flows = [
       { label: "profile only", target: profile },
       {

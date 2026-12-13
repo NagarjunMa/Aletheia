@@ -2992,3 +2992,7 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 
 2026-12-12 — Evidence claim ingestion: independent review findings fixed (feat/evidence-claim-extraction, local, not pushed)
 - Exclusion checks again see raw project text with claims attached; the v1 fact editor ignores claims; number warnings name the submitted statement; stale re-approval drops the old span; suggest inserts before deleting and keeps edited pending claims; blank or rejected unsaved cards are skipped and can be removed; spans under 12 characters are rejected; "14%" and "14 percent" compare equal. Known gaps updated in docs/operations/evidence-claim-ingestion.md. Flags stay off; migration, hosted quality and security review remain pending.
+
+2026-12-13 — LinkedIn profile contradiction gate scoped to the recipient's own text
+- Production (f9da6c7, claims flags on): notes to a YC founder returned 422 "contradicts the role" before any model call. The pre-generation gate scanned the whole profile page, including the Activity feed, and read a third-party post ("I stopped by a … startup building AI agents …") as the recipient retracting AI agents.
+- The gate now reads only the recipient's own sections (feed and suggestion sidebars removed; unknown layouts unchanged), "stopped by/in/over/off" no longer counts as a retraction, and the negated-topic check uses explicit negations only (no "but", "if", "only", "former"). Job-post closures and explicit self-retractions still block. Tests reproduce the failure first; production acceptance pending.
