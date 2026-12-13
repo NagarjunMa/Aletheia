@@ -432,30 +432,9 @@ export function reviewedLinkedinRecipient(
   return fullName ? { firstName, fullName } : undefined;
 }
 
-const GENERIC_ADDRESSEE =
-  /^(?:all|everyone|team|folks|friends|colleagues|there)$/iu;
+// A leading greeting, named or generic. LinkedIn greetings are server text (v14).
 const GREETING_WITH_NAME =
   /^(?:Hi|Hello|Hey|Dear) (\p{Lu}[\p{L}\p{M}'’-]*)(?:[!,:]|\.(?=[ \t]*\r?\n)|(?=\r?\n))\s*/u;
-
-/**
- * Removes a leading greeting that names someone the selected profile does not
- * corroborate. The greeting is optional, so this costs no provider call and
- * never changes a factual claim.
- */
-export function withoutUncorroboratedGreeting(
-  body: string,
-  firstName?: string,
-  recipientContext = "",
-) {
-  const match = GREETING_WITH_NAME.exec(body);
-  const name = match?.[1];
-  if (!match || !name || GENERIC_ADDRESSEE.test(name)) return body;
-  if (
-    reviewedLinkedinRecipient(firstName, recipientContext)?.firstName === name
-  )
-    return body;
-  return body.slice(match[0].length);
-}
 
 /** Use the selected profile to corroborate the extension's name hint. */
 export function reviewedLinkedinFraming(
@@ -479,6 +458,7 @@ export function reviewedLinkedinFraming(
     "I'd like to hear more about the role.",
     "Thanks.",
     "Thanks!",
+    ...LINKEDIN_CLOSINGS,
   ];
 }
 
@@ -486,6 +466,107 @@ export function reviewedInvitationStart(body: string): number | undefined {
   const ending = body.replace(OPTIONAL_THANK_YOU, "");
   const invitation = INVITATIONS.find((phrase) => ending.endsWith(phrase));
   return invitation ? ending.length - invitation.length : undefined;
+}
+
+/**
+ * Content-free soft asks the server appends to a reviewed LinkedIn note, shortest last.
+ * They are server text, never shown to the verifier, and deliberately not part of the
+ * shared NEUTRAL_FRAMING list used by other channels and the legacy prompt.
+ */
+export const LINKEDIN_CLOSINGS = [
+  "Would love to connect and learn more about the role.",
+  "Would you be open to a brief chat?",
+  "Would love to connect.",
+  "Open to a quick chat?",
+  "Open to a brief chat?",
+  "Open to connecting?",
+] as const;
+export type LinkedinClosing = (typeof LINKEDIN_CLOSINGS)[number];
+
+/** Closings for the intent, preferred first, then shorter fallbacks. A 200-character note uses the shortest. */
+export function linkedinClosingOptions(input: {
+  intent?: string | undefined;
+  substantiveOpportunity: boolean;
+  limit: 200 | 300;
+}): readonly LinkedinClosing[] {
+  const [role, chat, connect, quick, brief, open] = LINKEDIN_CLOSINGS;
+  const options: LinkedinClosing[] =
+    input.intent === "mentorship"
+      ? [chat, brief]
+      : input.intent === "referral"
+        ? [quick, open]
+        : input.intent === "job_inquiry" && input.substantiveOpportunity
+          ? [role, connect, open]
+          : [connect, open];
+  return input.limit === 200 ? options.slice(-1) : options;
+}
+
+/** `Hi {firstName},` only for a name the selected profile corroborates. */
+export function linkedinGreeting(firstName?: string, recipientContext = "") {
+  const name = reviewedLinkedinRecipient(
+    firstName,
+    recipientContext,
+  )?.firstName;
+  return name ? `Hi ${name},` : undefined;
+}
+
+export function composeLinkedinNote(
+  middle: string,
+  greeting: string | undefined,
+  closing: string,
+) {
+  return [greeting, middle, closing].filter(Boolean).join(" ");
+}
+
+// Live evidence: the writer invented "Applying now." Sender intentions are never facts the user stated.
+const SENDER_COMMITMENT =
+  /^(?:(?:I(?:['’]m| am) )?applying(?: now| today| for (?:the|this|your) (?:role|position|opening))?|I(?:['’]ll| will| shall) [\s\S]*|I(?:['’]d| would) (?:love|like|be (?:happy|glad|keen|excited)) to\b[\s\S]*|I(?:['’]m| am) (?:planning|going|hoping|excited|eager|keen) to\b[\s\S]*|I (?:plan|hope|intend|want) to\b[\s\S]*|I look forward\b[\s\S]*|Looking forward\b[\s\S]*|(?:Happy|Glad|Excited|Eager|Keen) to\b[\s\S]*|Will (?:send|share|apply|follow|reach)\b[\s\S]*)[.!?]?$/iu;
+
+export function isSenderCommitment(sentence: string) {
+  return SENDER_COMMITMENT.test(sentence.trim());
+}
+
+const LINKEDIN_TRAILING_FRAMING = [
+  ...LINKEDIN_CLOSINGS,
+  ...INVITATIONS,
+  "Thank you.",
+  "Thank you!",
+  "Thanks.",
+  "Thanks!",
+];
+const linkedinSentences = new Intl.Segmenter("en", { granularity: "sentence" });
+
+/**
+ * The factual middle of a writer's LinkedIn note. Removes only a leading greeting, fixed
+ * trailing invitations or courtesies, and whole sender-commitment sentences. It never edits
+ * words inside a remaining sentence; unlisted social wording stays for the verifier.
+ */
+export function reviewedLinkedinMiddle(body: string) {
+  let middle = [...linkedinSentences.segment(body)]
+    .filter(({ segment }) => !isSenderCommitment(segment))
+    .map(({ segment }) => segment)
+    .join("")
+    .trim();
+  for (let changed = true; changed;) {
+    changed = false;
+    const greeting =
+      GREETING_WITH_NAME.exec(middle) ?? OPTIONAL_GREETING.exec(middle);
+    if (greeting) {
+      middle = middle.slice(greeting[0].length).trimStart();
+      changed = true;
+    }
+    const ending = LINKEDIN_TRAILING_FRAMING.find(
+      (phrase) =>
+        middle === phrase ||
+        (middle.endsWith(phrase) &&
+          /\s/u.test(middle[middle.length - phrase.length - 1] ?? "")),
+    );
+    if (ending) {
+      middle = middle.slice(0, -ending.length).trimEnd();
+      changed = true;
+    }
+  }
+  return middle;
 }
 
 function fitLinkedinFraming(

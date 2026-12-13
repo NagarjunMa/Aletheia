@@ -5,9 +5,16 @@ import {
   reviewedDraftPrompt,
   reviewedLinkedinRecipient,
   reviewedLinkedinRecipientState,
-  withoutUncorroboratedGreeting,
   validateReviewedDraft,
+  LINKEDIN_CLOSINGS,
+  composeLinkedinNote,
+  isSenderCommitment,
+  linkedinClosingOptions,
+  linkedinGreeting,
+  reviewedLinkedinFraming,
+  reviewedLinkedinMiddle,
 } from "./reviewed-draft";
+import { NEUTRAL_FRAMING } from "../domain/atomic-claim";
 import {
   candidateEvidenceInputSchema,
   candidateProfileInputSchema,
@@ -1046,31 +1053,6 @@ describe("reviewedLinkedinRecipient (ALE-85 recovery)", () => {
   });
 });
 
-describe("withoutUncorroboratedGreeting (ALE-85 recovery)", () => {
-  const profile = "Background image\n\nCal Carlisle";
-  it.each([
-    ["Hi Cal, I built it.", "(3)", "I built it."],
-    ["Hi Cal, I built it.", undefined, "I built it."],
-    ["Hello Alex! I built it.", "Cal", "I built it."],
-    ["Hi Cal.\nI built it.", "(3)", "I built it."],
-    ["Hey Alex:\n\nI built it.", "Cal", "I built it."],
-  ])("removes the greeting in %j (hint %s)", (body, hint, expected) => {
-    expect(withoutUncorroboratedGreeting(body, hint, profile)).toBe(expected);
-  });
-  it.each([
-    ["Hi Cal, I built it.", "Cal"],
-    ["Hi there, I built it.", "Cal"],
-    ["Hi team, I built it.", "Cal"],
-    ["Hi Cal I built it.", "Cal"],
-    ["I built it. Hi Alex, thanks.", "Cal"],
-    ["Hi Dr. Patel, I built it.", "Cal"],
-    ["Hello Mr. Chen, I built it.", "Cal"],
-    ["Hi Prof. Ng, I built it.", "(3)"],
-  ])("leaves %j unchanged (hint %s)", (body, hint) => {
-    expect(withoutUncorroboratedGreeting(body, hint, profile)).toBe(body);
-  });
-});
-
 describe("profile names with initials and particles (ALE-85 recovery)", () => {
   it.each([
     ["Jean", "Header\nJean van Dyke\nEngineer", "Jean van Dyke"],
@@ -1087,5 +1069,207 @@ describe("profile names with initials and particles (ALE-85 recovery)", () => {
     "Header\nCal Carlisle (mutual connection)",
   ])("still rejects a descriptive line: %s", (context) => {
     expect(reviewedLinkedinRecipient("Cal", context)).toBeUndefined();
+  });
+});
+
+describe("server-owned LinkedIn framing (ALE-85 v14)", () => {
+  const profile = "# Cal Carlisle\nAI Search Partner";
+  it("lists content-free closings, shortest last, outside the shared neutral list", () => {
+    const lengths = LINKEDIN_CLOSINGS.map((closing) => closing.length);
+    expect([...lengths].sort((a, b) => b - a)).toEqual(lengths);
+    expect(LINKEDIN_CLOSINGS.at(-1)).toBe("Open to connecting?");
+    expect(NEUTRAL_FRAMING).not.toContain("Would love to connect.");
+    expect(reviewedLinkedinFraming("Cal", profile)).toEqual(
+      expect.arrayContaining([...LINKEDIN_CLOSINGS]),
+    );
+  });
+  it.each([
+    [
+      "job_inquiry",
+      true,
+      300,
+      [LINKEDIN_CLOSINGS[0], "Would love to connect.", "Open to connecting?"],
+    ],
+    [
+      "job_inquiry",
+      false,
+      300,
+      ["Would love to connect.", "Open to connecting?"],
+    ],
+    [
+      "networking",
+      true,
+      300,
+      ["Would love to connect.", "Open to connecting?"],
+    ],
+    [undefined, false, 300, ["Would love to connect.", "Open to connecting?"]],
+    [
+      "mentorship",
+      true,
+      300,
+      ["Would you be open to a brief chat?", "Open to a brief chat?"],
+    ],
+    ["referral", true, 300, ["Open to a quick chat?", "Open to connecting?"]],
+    ["job_inquiry", true, 200, ["Open to connecting?"]],
+    ["mentorship", false, 200, ["Open to a brief chat?"]],
+    ["referral", false, 200, ["Open to connecting?"]],
+  ] as const)(
+    "orders %s closings (opportunity %s, limit %i)",
+    (intent, substantiveOpportunity, limit, expected) => {
+      expect(
+        linkedinClosingOptions({ intent, substantiveOpportunity, limit }),
+      ).toEqual(expected);
+    },
+  );
+  it.each([
+    ["Cal", profile, "Hi Cal,"],
+    ["(3)", profile, undefined],
+    [undefined, profile, undefined],
+    ["Alex", profile, undefined],
+  ])(
+    "greets %s only when the profile corroborates it",
+    (hint, context, expected) => {
+      expect(linkedinGreeting(hint, context)).toBe(expected);
+    },
+  );
+  it("composes greeting, middle and closing with single spaces", () => {
+    expect(
+      composeLinkedinNote("I built it.", "Hi Cal,", "Open to connecting?"),
+    ).toBe("Hi Cal, I built it. Open to connecting?");
+    expect(
+      composeLinkedinNote("I built it.", undefined, "Open to connecting?"),
+    ).toBe("I built it. Open to connecting?");
+  });
+  it.each([
+    "Applying now.",
+    "Applying.",
+    "I'm applying today.",
+    "I am applying for the role.",
+    "I'll send my résumé.",
+    "I’ll send my résumé.",
+    "I will follow up next week.",
+    "I'd love to chat about the role.",
+    "I would love to learn more.",
+    "I'd like to hear more about the role.",
+    "I plan to apply this week.",
+    "I hope to contribute.",
+    "I'm excited to apply.",
+    "I look forward to hearing from you.",
+    "Looking forward to connecting.",
+    "Happy to share more.",
+    "Will send my portfolio.",
+  ])("treats %j as a sender commitment", (sentence) => {
+    expect(isSenderCommitment(sentence)).toBe(true);
+  });
+  it.each([
+    "I built an audit log for the Harbor Audit prototype.",
+    "Applying LLM evaluation, I built a review queue.",
+    "I led the pilot that will run next quarter.",
+    "The team will launch a pilot.",
+    "I automated BIOS setup on enterprise devices.",
+  ])("does not treat the factual sentence %j as a commitment", (sentence) => {
+    expect(isSenderCommitment(sentence)).toBe(false);
+  });
+  it.each([
+    ["Hi Cal, I built it. Open to connecting?", "I built it."],
+    ["Hello Alex! I built it. Thanks!", "I built it."],
+    ["Hi there, I built it. Would love to connect. Thank you.", "I built it."],
+    ["Hi Cal.\nI built it.\n\nOpen to a quick chat?", "I built it."],
+    ["I built it. I'll send my résumé. It shipped.", "I built it. It shipped."],
+    ["I'd love to connect. I built it.", "I built it."],
+    ["I built it. Applying now.", "I built it."],
+    ["Open to connecting?", ""],
+    ["Hey Alex:\n\nI built it.", "I built it."],
+    ["Hello Alex! I built it.", "I built it."],
+  ])("keeps only the factual middle of %j", (body, expected) => {
+    expect(reviewedLinkedinMiddle(body)).toBe(expected);
+  });
+  it.each([
+    "Hi Dr. Patel, I built it.",
+    "I built it. Alex, open to connecting?",
+    "I built it. Thanks for offering me the role!",
+    "Morning, I built it.",
+    // Boundaries carried over from the removed withoutUncorroboratedGreeting tests.
+    "Hi team, I built it.",
+    "Hi Cal I built it.",
+    "I built it. Hi Alex, thanks.",
+    "Hello Mr. Chen, I built it.",
+    "Hi Prof. Ng, I built it.",
+  ])("leaves unlisted framing in %j for the verifier", (body) => {
+    expect(reviewedLinkedinMiddle(body)).toBe(body);
+  });
+});
+
+describe("LinkedIn closings stay LinkedIn-only framing (ALE-85 v14 addendum)", () => {
+  const original = [
+    "Open to connecting?",
+    "Would you be open to a brief conversation?",
+    "Open to a brief chat?",
+    "Would you be open to a brief chat?",
+    "Would you be open to discussing the role?",
+    "May I ask you a question?",
+    "I'd welcome a conversation.",
+    "Thank you for considering my application.",
+    "Professional introduction",
+    "A brief introduction",
+    "Following up",
+    "Hi there,",
+    "Hello,",
+    "Best,",
+    "Thanks,",
+    "Thank you.",
+    "A quick look at my background:",
+  ];
+  const linkedinOnly = LINKEDIN_CLOSINGS.filter(
+    (closing) => !original.includes(closing),
+  );
+  it("leaves the shared NEUTRAL_FRAMING list unchanged", () => {
+    expect([...NEUTRAL_FRAMING]).toEqual(original);
+    expect(linkedinOnly).toEqual([
+      "Would love to connect and learn more about the role.",
+      "Would love to connect.",
+      "Open to a quick chat?",
+    ]);
+    for (const closing of linkedinOnly)
+      expect(NEUTRAL_FRAMING).not.toContain(closing);
+  });
+  const content = "I built a prototype review queue for support operators.";
+  const constraints = {
+    linkedin_connection: {
+      category: "linkedin_connection",
+      unit: "characters",
+      minimum: 1,
+      maximum: 300,
+    },
+  } as const;
+  const draft = (category: keyof typeof constraints, ending: string) =>
+    validateReviewedDraft({
+      item: {
+        id: "q1",
+        body: content + " " + ending,
+        claims: [{ id: reviewed.id, text: content }],
+      },
+      facts: [{ ...reviewed, content }],
+      excludedClaims: [],
+      constraint: constraints[category],
+    });
+  it.each(
+    // The exact-wording path for email and YC already rejects even shared invitations here,
+    // so the cross-channel check for those uses finalizeGroundedOutput's default list.
+    (["linkedin_connection"] as const).flatMap((category) =>
+      linkedinOnly.map((closing) => [category, closing] as const),
+    ),
+  )(
+    "still rejects a %s exact-wording draft ending with %j",
+    (category, closing) => {
+      expect(() => draft(category, closing)).toThrow(
+        AtomicClaimValidationError,
+      );
+    },
+  );
+  it("accepts the shared invitation on the exact-wording path as before", () => {
+    expect(draft("linkedin_connection", "Open to connecting?").body).toBe(
+      content + " Open to connecting?",
+    );
   });
 });

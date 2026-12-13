@@ -120,7 +120,8 @@ const wordCharacter = /[\p{L}\p{M}\p{N}]/u;
 const firstPerson = /\b(?:I|we|me|us|my|mine|our|ours)\b/iu;
 const interestPrefix =
   /^I(?: am|['’]m) interested in\s+|^I (?:noticed|saw)\s+/iu;
-const greetingPrefix =
+/** Exported so tests can prove a LinkedIn closing is never read as a greeting. */
+export const greetingPrefix =
   /^(?:Hi|Hello|Hey|Dear)(?:[!,:]| [\p{L}\p{M}’'.-]+(?: [\p{L}\p{M}’'.-]+){0,3}[!,:]| [\p{L}][\p{L}\p{M}’'-]*(?:\.(?=\s|$)|(?=\r?\n)))/iu;
 const foundingAssertion =
   /^(?<actor>[\p{L}][\p{L}\p{M}’'-]*(?: [\p{L}][\p{L}\p{M}’'-]*){0,3}?)(?: (?:co[- ]?)?founded|(?: (?:is|am|are)|['’](?:s|m|re)) (?:(?<article>an?|the) )?(?:co[- ]?)?founders?)\b(?: (?:of |at )?(?<company>[^,.;!?\n]+))?/iu;

@@ -3,7 +3,11 @@ import { prepareFactReview } from "@/lib/candidate-profile/fact-review";
 import { candidateProfileInputSchema } from "@/lib/candidate-profile/schema";
 import type { CandidateGroundingData } from "@/modules/candidate-context/domain/candidate-context.types";
 import { candidateEvidenceFactId } from "./build-atomic-sources";
-import { verifyReviewedParaphrase } from "./verify-reviewed-paraphrase";
+import {
+  greetingPrefix,
+  verifyReviewedParaphrase,
+} from "./verify-reviewed-paraphrase";
+import { LINKEDIN_CLOSINGS, reviewedLinkedinFraming } from "./reviewed-draft";
 
 const caller = { userId: "current-owner", accessToken: "PRIVATE_TOKEN_CANARY" };
 const action =
@@ -1267,4 +1271,18 @@ it.each([
       ]),
     ),
   ).resolves.toMatchObject({ eligible: true });
+});
+
+describe("the corroborated greeting check never accepts a LinkedIn closing (ALE-85 v14)", () => {
+  it.each(LINKEDIN_CLOSINGS)("does not read %j as a greeting", (closing) => {
+    const framing = reviewedLinkedinFraming("Cal", "# Cal Carlisle\nEngineer");
+    // The closing is in the LinkedIn framing list, but the greeting candidate comes only
+    // from the greeting prefix, which never matches a closing.
+    expect(framing).toContain(closing);
+    expect(greetingPrefix.exec(closing + " I built it.")).toBeNull();
+    expect(greetingPrefix.exec(closing)).toBeNull();
+  });
+  it("still reads the corroborated greeting", () => {
+    expect(greetingPrefix.exec("Hi Cal, I built it.")?.[0]).toBe("Hi Cal,");
+  });
 });
