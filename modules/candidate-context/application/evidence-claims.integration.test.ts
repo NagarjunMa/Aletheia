@@ -146,6 +146,18 @@ describe("approved claims reach the reviewed-draft ledger", () => {
     expect(facts).toEqual([]);
   });
 
+  it("removes a record whose excluded topic appears only in raw project text", () => {
+    const entry = {
+      ...claimed([evalClaim]),
+      context: "Internal training prototype, not production.",
+    };
+    expect(collectReviewedEvidence(candidate([entry])).facts).not.toEqual([]);
+    const { facts } = collectReviewedEvidence(
+      candidate([entry], ["training prototype"]),
+    );
+    expect(facts).toEqual([]);
+  });
+
   it("keeps v1 whole-field facts when no claims are approved", () => {
     const entry = { ...project(), approvedClaims: [] };
     const { facts } = collectReviewedEvidence(candidate([entry]));

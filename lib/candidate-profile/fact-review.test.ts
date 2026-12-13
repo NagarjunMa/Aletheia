@@ -103,8 +103,11 @@ describe("approved claims (v2)", () => {
         confirmed: true,
       },
     ]);
+    // Raw fields stay visible to exclusion checks; duplicates appear once.
     expect(evidenceFactFields(withClaims)).toEqual([
-      claim.statement,
+      evidence.actions,
+      evidence.context,
+      evidence.title,
       claim.shortStatement,
     ]);
   });

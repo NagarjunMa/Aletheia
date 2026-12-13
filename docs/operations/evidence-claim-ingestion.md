@@ -73,9 +73,10 @@ the public flag.
    contributes nothing (tested in
    `modules/candidate-context/application/evidence-claims.integration.test.ts`).
    The extraction prompt now asks for reworded short statements.
-2. An excluded-claims match on any claim statement removes the whole record.
-   Excluded-claim checks see claim statements, not raw source text; only
-   approved text reaches the model.
+2. An excluded-claims match on any claim statement or any raw project field
+   removes the whole record. Exclusion checks see both, so approving claims
+   never weakens an exclusion; only approved claim text reaches the model. The
+   fixed title of the synthetic résumé-claims record is also scanned.
 3. Suggest and save writes are not atomic, and concurrent suggests can
    duplicate pending rows (the user's own rows only).
 4. The 12-approved and 24-total limits are enforced in the server action, not

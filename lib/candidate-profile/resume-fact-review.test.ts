@@ -231,6 +231,10 @@ describe("approved résumé claims", () => {
         confirmed: true,
       },
     ]);
-    expect(evidenceFactFields(record!)).toEqual([resumeClaim.statement]);
+    // The fixed record title is scanned with the claims by exclusion checks.
+    expect(evidenceFactFields(record!)).toEqual([
+      record!.title,
+      resumeClaim.statement,
+    ]);
   });
 });

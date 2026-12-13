@@ -110,12 +110,19 @@ export function evidenceFactSources(evidence: CandidateEvidenceInput): Array<{
   return sources.filter(({ text }) => Boolean(text));
 }
 
+/**
+ * Texts that exclusion and safety checks scan, and that reviewed facts must
+ * match. With claims, raw fields stay included so an excluded topic in any
+ * project field still removes the record; only readFactReview facts are sent.
+ */
 export function evidenceFactFields(
   evidence: CandidateEvidenceInput & ClaimBearing,
 ): string[] {
-  if (evidence.approvedClaims?.length)
-    return approvedClaimStatements(evidence.approvedClaims);
-  return evidenceFactSources(evidence).map(({ text }) => text);
+  const raw = evidenceFactSources(evidence).map(({ text }) => text);
+  if (!evidence.approvedClaims?.length) return raw;
+  return [
+    ...new Set([...raw, ...approvedClaimStatements(evidence.approvedClaims)]),
+  ];
 }
 
 /** Bind new approvals to a whole entry, including qualifications on later lines. */
