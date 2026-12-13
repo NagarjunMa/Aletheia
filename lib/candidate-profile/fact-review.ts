@@ -194,3 +194,12 @@ export function readFactReview(
     return [];
   }
 }
+
+/** The v1 editor's own saved facts, ignoring any attached approved claims. */
+export function readV1FactReview(
+  evidence: CandidateEvidenceInput & ClaimBearing,
+  input: unknown,
+): CandidateFact[] {
+  const { approvedClaims: _claims, ...v1 } = evidence;
+  return readFactReview(v1, input);
+}

@@ -5,6 +5,7 @@ import {
   evidenceReviewSource,
   prepareFactReview,
   readFactReview,
+  readV1FactReview,
 } from "./fact-review";
 
 const evidence = candidateEvidenceInputSchema.parse({
@@ -139,5 +140,11 @@ describe("approved claims (v2)", () => {
     expect(evidenceFactFields({ ...evidence, approvedClaims: [] })).toEqual(
       evidenceFactFields(evidence),
     );
+  });
+  it("readV1FactReview ignores claims so the v1 editor sees its own facts", () => {
+    const review = prepareFactReview(evidence, [fact]);
+    const withClaims = { ...evidence, approvedClaims: [claim] };
+    expect(readV1FactReview(withClaims, review)).toEqual([fact]);
+    expect(readV1FactReview(evidence, review)).toEqual([fact]);
   });
 });

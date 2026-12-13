@@ -8,7 +8,7 @@ import {
   MAX_REVIEWED_FACTS,
   evidenceFactSources,
   findCompleteFactSource,
-  readFactReview,
+  readV1FactReview,
   suggestFactExcerpts,
   type CandidateFact,
 } from "@/lib/candidate-profile/fact-review";
@@ -34,7 +34,8 @@ export default function FactReview({
   onEdit?: () => void;
   onReload?: () => void;
 }) {
-  const existing = readFactReview(evidence, evidence.factReview);
+  // Claims are reviewed in ClaimReview; this editor saves only v1 facts.
+  const existing = readV1FactReview(evidence, evidence.factReview);
   const sources = evidenceFactSources(evidence);
   const tooLong = (
     [
