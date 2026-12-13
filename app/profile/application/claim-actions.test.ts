@@ -323,18 +323,33 @@ describe("claim actions", () => {
       ).toMatchObject({ ok: false, code: "CLAIMS_EXTRACTION_FAILED" });
     });
 
-    it("replaces only pending suggestions and inserts unapproved, owned rows", async () => {
+    it("inserts new suggestions, then removes only superseded unedited pending rows", async () => {
+      const staleSuggestion = "99999999-9999-4999-8999-999999999991";
+      const editedPending = "99999999-9999-4999-8999-999999999992";
       const inserted = [
         claimRow({
           id: claimB,
           statement: suggestion.statement,
           short_statement: suggestion.shortStatement,
           kind: "outcome",
-          sort_order: 1,
+          sort_order: 3,
         }),
       ];
       const db = fakeDb({
-        claims: [claimRow({ approved_at: revision })],
+        claims: [
+          claimRow({ approved_at: revision }),
+          claimRow({
+            id: staleSuggestion,
+            statement: "An older unedited suggestion here.",
+            sort_order: 1,
+          }),
+          claimRow({
+            id: editedPending,
+            statement: "A suggestion the user edited and kept.",
+            user_edited: true,
+            sort_order: 2,
+          }),
+        ],
         inserted,
       });
       const result = await suggestClaims({
@@ -356,13 +371,16 @@ describe("claim actions", () => {
       // Quota is reserved only after the owned source was loaded.
       expect(db.rpcCalls[0]!.seq).toBeGreaterThan(evidenceCall.seq);
 
+      const ins = db.claimCalls().find((c) => hasOp(c, "insert"))!;
       const del = db.claimCalls().find((c) => hasOp(c, "delete"))!;
+      // Nothing is removed until the new suggestions are stored.
+      expect(del.seq).toBeGreaterThan(ins.seq);
       expect(opArgs(del, "eq")).toContainEqual(["user_id", "owner"]);
       expect(opArgs(del, "eq")).toContainEqual(["evidence_id", evidenceId]);
       expect(opArgs(del, "is")).toContainEqual(["approved_at", null]);
+      expect(opArgs(del, "eq")).toContainEqual(["user_edited", false]);
+      expect(opArgs(del, "in")).toEqual([["id", [staleSuggestion]]]);
 
-      const ins = db.claimCalls().find((c) => hasOp(c, "insert"))!;
-      expect(ins.seq).toBeGreaterThan(del.seq);
       const rows = opArgs(ins, "insert")[0]![0] as Array<
         Record<string, unknown>
       >;
@@ -379,18 +397,83 @@ describe("claim actions", () => {
         source_hash: evidenceHash,
         approved_at: null,
         user_edited: false,
+        sort_order: 3,
       });
       expect(rows[0]).not.toHaveProperty("resume_id");
       expect(db.claimCalls().some((c) => hasOp(c, "update"))).toBe(false);
 
       if (!result.ok) throw new Error("expected ok");
       expect(result.sourceHash).toBe(evidenceHash);
-      expect(result.claims.map((c) => c.id)).toEqual([claimA, claimB]);
+      expect(result.claims.map((c) => c.id)).toEqual([
+        claimA,
+        editedPending,
+        claimB,
+      ]);
       expect(result.claims[0]).toMatchObject({ approved: true, stale: false });
       expect(result.claims[1]).toMatchObject({
         approved: false,
+        userEdited: true,
+      });
+      expect(result.claims[2]).toMatchObject({
+        approved: false,
         shortStatement: suggestion.shortStatement,
       });
+    });
+
+    it("keeps every pending row when inserting new suggestions fails", async () => {
+      const db = fakeDb({
+        claims: [claimRow()],
+        writeError: { message: "down" },
+      });
+      expect(
+        await suggestClaims({ sourceKind: "evidence", sourceId: evidenceId }),
+      ).toMatchObject({ ok: false, code: "CLAIMS_SAVE_FAILED" });
+      expect(db.claimCalls().some((c) => hasOp(c, "insert"))).toBe(true);
+      expect(db.claimCalls().some((c) => hasOp(c, "delete"))).toBe(false);
+    });
+
+    it("keeps old pending suggestions when nothing new is suggested", async () => {
+      const db = fakeDb({ claims: [claimRow()] });
+      vi.mocked(extractClaims).mockResolvedValue({ claims: [], rejected: 2 });
+      const result = await suggestClaims({
+        sourceKind: "evidence",
+        sourceId: evidenceId,
+      });
+      expect(result).toMatchObject({ ok: true, suggested: 0 });
+      if (!result.ok) throw new Error("expected ok");
+      expect(result.claims.map((c) => c.id)).toEqual([claimA]);
+      expect(db.claimCalls().some((c) => hasOp(c, "delete"))).toBe(false);
+    });
+
+    it("counts edited pending rows toward the total claim limit", async () => {
+      const existing = [
+        ...Array.from({ length: 20 }, (_, i) =>
+          claimRow({
+            id: `66666666-6666-4666-8666-${String(i).padStart(12, "0")}`,
+            approved_at: revision,
+            sort_order: i,
+          }),
+        ),
+        ...Array.from({ length: 3 }, (_, i) =>
+          claimRow({
+            id: `66666666-6666-4666-8666-${String(20 + i).padStart(12, "0")}`,
+            user_edited: true,
+            statement: `An edited pending claim ${i}.`,
+            sort_order: 20 + i,
+          }),
+        ),
+      ];
+      const db = fakeDb({ claims: existing });
+      vi.mocked(extractClaims).mockResolvedValue({
+        claims: Array.from({ length: 5 }, (_, i) => ({
+          ...suggestion,
+          statement: `${suggestion.statement} variant ${i}`,
+        })),
+        rejected: 0,
+      });
+      await suggestClaims({ sourceKind: "evidence", sourceId: evidenceId });
+      const ins = db.claimCalls().find((c) => hasOp(c, "insert"))!;
+      expect(opArgs(ins, "insert")[0]![0]).toHaveLength(1);
     });
 
     it("caps suggestions so the source never exceeds the total claim limit", async () => {
@@ -448,8 +531,6 @@ describe("claim actions", () => {
           ["review_source_verified", true],
         ]),
       );
-      const del = db.claimCalls().find((c) => hasOp(c, "delete"))!;
-      expect(opArgs(del, "eq")).toContainEqual(["resume_id", resumeId]);
       const ins = db.claimCalls().find((c) => hasOp(c, "insert"))!;
       const rows = opArgs(ins, "insert")[0]![0] as Array<
         Record<string, unknown>

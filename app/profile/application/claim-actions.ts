@@ -380,8 +380,13 @@ export async function suggestClaims(
 
     const existing = await listClaims(supabase, userId, source);
     if (!existing) return failWith("CLAIMS_UNAVAILABLE");
-    const approved = existing.filter((row) => row.approved_at);
-    const capacity = MAX_CLAIMS_PER_SOURCE - approved.length;
+    // Approved and user-edited pending rows are the user's work and survive;
+    // unedited pending rows are superseded by a new suggestion batch.
+    const kept = existing.filter((row) => row.approved_at || row.user_edited);
+    const superseded = existing.filter(
+      (row) => !row.approved_at && !row.user_edited,
+    );
+    const capacity = MAX_CLAIMS_PER_SOURCE - kept.length;
     if (capacity <= 0) return failWith("CLAIMS_TOO_MANY");
 
     const quota = await reserveClaimExtraction(
@@ -398,22 +403,14 @@ export async function suggestClaims(
       return failWith("CLAIMS_EXTRACTION_FAILED");
     }
 
-    const approvedStatements = new Set(approved.map((row) => row.statement));
+    const keptStatements = new Set(kept.map((row) => row.statement));
     const accepted = extracted.claims
-      .filter((claim) => !approvedStatements.has(claim.statement))
+      .filter((claim) => !keptStatements.has(claim.statement))
       .slice(0, capacity);
-
-    // Only pending suggestions are replaced; approved rows are never touched.
-    const removed = await supabase
-      .from("candidate_claims")
-      .delete()
-      .eq("user_id", userId)
-      .eq(source.column, source.id)
-      .is("approved_at", null);
-    if (removed.error) return failWith("CLAIMS_SAVE_FAILED");
 
     let inserted: StoredClaim[] = [];
     if (accepted.length) {
+      const firstSort = Math.max(-1, ...kept.map((row) => row.sort_order)) + 1;
       const rows: TablesInsert<"candidate_claims">[] = accepted.map(
         (claim, index) => ({
           user_id: userId,
@@ -427,9 +424,10 @@ export async function suggestClaims(
           source_hash: source.hash,
           user_edited: false,
           approved_at: null,
-          sort_order: Math.min(99, approved.length + index),
+          sort_order: Math.min(99, firstSort + index),
         }),
       );
+      // Insert first so a failed write loses no existing row.
       const result = await supabase
         .from("candidate_claims")
         .insert(rows)
@@ -438,7 +436,24 @@ export async function suggestClaims(
       inserted = ((result.data ?? []) as StoredClaim[]).filter(
         (row) => row.user_id === userId && row[source.column] === source.id,
       );
+
+      if (superseded.length) {
+        const removed = await supabase
+          .from("candidate_claims")
+          .delete()
+          .eq("user_id", userId)
+          .eq(source.column, source.id)
+          .is("approved_at", null)
+          .eq("user_edited", false)
+          .in(
+            "id",
+            superseded.map((row) => row.id),
+          );
+        if (removed.error) return failWith("CLAIMS_SAVE_FAILED");
+      }
     }
+    // With nothing new to offer, earlier suggestions stay for review.
+    const remaining = accepted.length ? kept : existing;
 
     complete("success", {
       suggestedCount: inserted.length,
@@ -447,7 +462,9 @@ export async function suggestClaims(
     return {
       ok: true,
       sourceHash: source.hash,
-      claims: [...approved, ...inserted].map((row) => toView(row, source.hash)),
+      claims: [...remaining, ...inserted].map((row) =>
+        toView(row, source.hash),
+      ),
       suggested: inserted.length,
       rejected: extracted.rejected,
     };
