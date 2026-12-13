@@ -2999,3 +2999,7 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 
 2026-12-13 — ALE-85 Q4 retune 1: LinkedIn verifier span shapes (feat/ale-85-linkedin-note-quality, local, not pushed)
 - Replay after Q1-Q3: 10/10 first-pass at 200, 0/10 at 300; all 300 failures were verifier span labeling (connective or reaction merged into the topic span, mid-clause candidate split). Added worked JSON span shapes and four rules to the LinkedIn-only verifier prompt; no server check changed. Email/InMail/application verifier prompts pinned byte-identical. Replay pending.
+
+2026-12-13 — ALE-85 Q4 results: composed LinkedIn note replay (feat/ale-85-linkedin-note-quality, local, not pushed)
+- Synthetic live replay after retune 1 (1df6152), 10 runs per limit, one invented candidate and post: 200 chars 10/10 released, 2 calls each, median 5.9s; 300 chars 10/10 released, 2 calls each, median 6.5s, max 7.4s, 4/10 with the linking sentence. Greeting, post reference and soft closing in 10/10 at 300; 0 restated openers, 0 commitments, 0 contradicted; overall median 6.3s. Q0 baseline was 10/10 at 200 and 0/10 at 300 with restated openers and no greeting. All handoff targets met on this replay.
+- Four recorded final-replay writer+verifier pairs and the recorded pre-retune span_clause failure are now unit-test fixtures replayed through the real workflow. Results and known limits in docs/operations/ale-85-shared-verification.md. Production Chrome retest, deploy and production acceptance pending.
