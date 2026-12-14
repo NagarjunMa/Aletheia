@@ -3098,6 +3098,65 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
           }
         });
 
+        const emptyDigest = {
+          ...okDigest,
+          recipient: {
+            firstName: null,
+            fullName: "Invented Person",
+            headline: null,
+            currentRole: null,
+            currentCompany: null,
+          },
+          ownStatements: [
+            {
+              quote: "I stopped by a startup building AI agents.",
+              topic: "AI agents",
+              stance: "current",
+            },
+          ],
+        };
+
+        it("falls back to the raw profile when the verified digest keeps no name or current statement", async () => {
+          try {
+            const response = await useDigestScenario("true", cleanProfile, [
+              digestStep(async () =>
+                tool("return_recipient_digest", emptyDigest),
+              ),
+              writerStep((context) => expect(context).toBe(cleanProfile)),
+              verifierStep((context) => expect(context).toBe(cleanProfile)),
+            ]);
+            expect(response.status).toBe(200);
+            const result = await response.json();
+            expect(result.body).toBe(released);
+            expect(result.evalMetadata.promptVersion).toBe(
+              "reviewed-writer-verifier-14",
+            );
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        });
+
+        it("runs the regex gate when the verified digest is empty", async () => {
+          try {
+            // The third-party feed quote is dropped, so nothing verified remains.
+            const response = await useDigestScenario("true", feedProfile, [
+              digestStep(async () =>
+                tool("return_recipient_digest", emptyDigest),
+              ),
+            ]);
+            expect(response.status).toBe(422);
+            expect(await response.json()).toMatchObject({
+              code: "INSUFFICIENT_GROUNDING",
+              reasonCodes: ["TARGET_CONTEXT_CONTRADICTED"],
+              billing: "none",
+              quotaRestoration: "released",
+            });
+            expect(mockAnthropicCreate).toHaveBeenCalledTimes(1);
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        });
+
         it("falls back to the regex gate after a digest failure", async () => {
           try {
             const response = await useDigestScenario("true", feedProfile, [

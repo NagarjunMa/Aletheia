@@ -220,7 +220,7 @@ export async function buildRecipientDigest(input: {
 }): Promise<RecipientDigest | undefined> {
   const started = performance.now();
   const finish = (
-    outcome: "success" | "failure",
+    outcome: "success" | "failure" | "empty",
     fields: Record<string, unknown> = {},
   ) =>
     input.logger[outcome === "success" ? "info" : "warn"](
@@ -264,6 +264,15 @@ export async function buildRecipientDigest(input: {
       return undefined;
     }
     const { digest, kept, dropped } = verifyWithCounts(parsed.data, input);
+    // No name and no current own statement: the rendering would carry nothing the raw
+    // profile path does not, so the caller falls back exactly as for a failed digest.
+    if (
+      !digest.recipient.fullName &&
+      !digest.ownStatements.some(({ stance }) => stance === "current")
+    ) {
+      finish("empty", { keptCount: kept, droppedCount: dropped });
+      return undefined;
+    }
     finish("success", {
       keptCount: kept,
       droppedCount: dropped,
