@@ -26,6 +26,7 @@ import {
 } from "@/lib/candidate-profile/fact-review";
 import FactReview from "./FactReview";
 import ResumeFactReview from "./ResumeFactReview";
+import ClaimsPrompt from "./ClaimsPrompt";
 import { evidenceEditorInput } from "@/lib/candidate-profile/evidence-editor-input";
 import {
   deleteCandidateEvidence,
@@ -40,6 +41,9 @@ import {
   parseListInput,
   type ProfileCategoryOption,
 } from "./form-helpers";
+
+const claimsEnabled =
+  process.env.NEXT_PUBLIC_CLAIM_INGESTION_ENABLED === "true";
 
 type Props = {
   initialProfile: CandidateProfileInput;
@@ -90,6 +94,7 @@ export default function ApplicationProfileEditor({
   const [evidence, setEvidence] = useState(initialEvidence);
   const [lastServerEvidence, setLastServerEvidence] = useState(initialEvidence);
   const [reviewId, setReviewId] = useState<string | null>(null);
+  const [claimsIntentId, setClaimsIntentId] = useState<string | null>(null);
   // Refresh delivers authoritative revisions, including trigger-invalidated reviews.
   // Keep unsaved profile/editor state while replacing only saved evidence.
   if (lastServerEvidence !== initialEvidence) {
@@ -524,6 +529,18 @@ export default function ApplicationProfileEditor({
               </button>
             </div>
 
+            {claimsEnabled && (
+              <ClaimsPrompt
+                evidence={evidence}
+                disabled={Boolean(editor || reviewId) || evidencePending}
+                onCreate={(id) => {
+                  setEvidenceNotice(null);
+                  setClaimsIntentId(id);
+                  setReviewId(id);
+                }}
+              />
+            )}
+
             <div className="mt-5">
               <NoticeMessage notice={evidenceNotice} />
             </div>
@@ -615,6 +632,7 @@ export default function ApplicationProfileEditor({
                             }
                             onClick={() => {
                               setEvidenceNotice(null);
+                              setClaimsIntentId(null);
                               setReviewId(item.id);
                             }}
                             className="rounded-lg border border-accent/25 px-3 py-2 text-xs font-semibold text-accent disabled:opacity-50"
@@ -635,6 +653,7 @@ export default function ApplicationProfileEditor({
                         <FactReview
                           key={`${item.id}:${item.updatedAt}`}
                           evidence={item}
+                          initialClaimsOpen={claimsIntentId === item.id}
                           onClose={() => closeReview(item.id)}
                           onEdit={() => editEvidence(item)}
                           onReload={() => router.refresh()}

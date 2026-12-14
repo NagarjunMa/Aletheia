@@ -27,12 +27,14 @@ export default function FactReview({
   onClose,
   onEdit,
   onReload,
+  initialClaimsOpen = false,
 }: {
   evidence: CandidateEvidenceRecord;
   onSaved: (_evidence: CandidateEvidenceRecord) => void;
   onClose: () => void;
   onEdit?: () => void;
   onReload?: () => void;
+  initialClaimsOpen?: boolean;
 }) {
   // Claims are reviewed in ClaimReview; this editor saves only v1 facts.
   const existing = readV1FactReview(evidence, evidence.factReview);
@@ -73,7 +75,9 @@ export default function FactReview({
   const [editing, setEditing] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [stale, setStale] = useState(false);
-  const [claimsOpen, setClaimsOpen] = useState(false);
+  const [claimsOpen, setClaimsOpen] = useState(
+    claimsEnabled && initialClaimsOpen,
+  );
   const [pending, startTransition] = useTransition();
 
   useEffect(() => {
