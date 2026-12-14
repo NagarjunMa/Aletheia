@@ -14,6 +14,10 @@ export default defineConfig({
       "__tests__/helpers/**",
       "e2e/**",
       "ascendia-extension/**",
+      // Local-only, git-ignored directories (live paid tests, handoff assets, replays).
+      "docs/superpowers/**",
+      ".claude/**",
+      ".replay/**",
     ],
     coverage: {
       provider: "v8",
