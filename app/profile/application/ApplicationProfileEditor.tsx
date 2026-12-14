@@ -476,6 +476,23 @@ export default function ApplicationProfileEditor({
           </ProfileSection>
         </div>
 
+        {claimsEnabled && (
+          <ClaimsPrompt
+            evidence={evidence}
+            disabled={Boolean(editor || reviewId) || evidencePending}
+            onCreate={(id) => {
+              setEvidenceNotice(null);
+              setClaimsIntentId(id);
+              setReviewId(id);
+              // The review lives inside the collapsed evidence library.
+              if (evidenceSection.current) {
+                evidenceSection.current.open = true;
+                evidenceSection.current.scrollIntoView?.({ block: "start" });
+              }
+            }}
+          />
+        )}
+
         <details
           id="evidence"
           ref={evidenceSection}
@@ -528,18 +545,6 @@ export default function ApplicationProfileEditor({
                 Add evidence
               </button>
             </div>
-
-            {claimsEnabled && (
-              <ClaimsPrompt
-                evidence={evidence}
-                disabled={Boolean(editor || reviewId) || evidencePending}
-                onCreate={(id) => {
-                  setEvidenceNotice(null);
-                  setClaimsIntentId(id);
-                  setReviewId(id);
-                }}
-              />
-            )}
 
             <div className="mt-5">
               <NoticeMessage notice={evidenceNotice} />
