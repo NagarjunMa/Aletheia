@@ -51,6 +51,19 @@ Everything is behind two flags that default off.
 - Extraction input is escaped into `<user_input>`; output passes the injection
   and unsafe-text checks, and each span and number is verified server side.
 
+## Claims prompt
+
+When `NEXT_PUBLIC_CLAIM_INGESTION_ENABLED` is `true`, the evidence section shows a
+status banner ("Turn your projects into approved claims") if any confirmed
+project has no approved claims. "Create claims" opens the first such project's
+review with the claims panel already open; "Not now" hides the banner in this
+browser (localStorage, stored with the count of projects that needed claims, so
+it returns when that count grows). With the flag off nothing renders. The prompt
+depends on the public flag only, so both flags must change together. Known
+limits: it cannot see the server flag, it does not cover the résumé (the editor
+does not receive résumé claim status), and it does not detect claims
+invalidated by an edit until the page reloads with fresh data.
+
 ## Rollback
 
 Turn both flags off. The table and RPC stay dormant and generation returns to
