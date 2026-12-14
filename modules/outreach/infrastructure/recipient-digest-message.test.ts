@@ -56,7 +56,7 @@ it("sends one strict, forced digest tool call to the digest model without sampli
   expect(DIGEST_MODEL).not.toBe(CLAUDE_MODEL);
   expect(body).toMatchObject({
     model: DIGEST_MODEL,
-    max_tokens: 1500,
+    max_tokens: 2500,
     system: "synthetic system",
     messages: [{ role: "user", content: "<profile>\nsynthetic\n</profile>" }],
     tool_choice: { type: "tool", name: "return_recipient_digest" },
