@@ -307,7 +307,9 @@ export async function POST(request: NextRequest) {
       await recordFailedGeneration(failureContext, status, summary.errorCode);
       const templateVersion =
         summary.config.claimSelection === "reviewed_workflow"
-          ? REVIEWED_WORKFLOW_VERSION
+          ? summary.config.recipientDigest === "used"
+            ? REVIEWED_WORKFLOW_DIGEST_VERSION
+            : REVIEWED_WORKFLOW_VERSION
           : summary.config.claimSelection === "reviewed_draft"
             ? REVIEWED_DRAFT_PROMPT_VERSION
             : summary.category === "yc_application"
@@ -1088,6 +1090,7 @@ async function handlePost(
         recipientContext = renderRecipientDigest(digest);
         postPhrases = digest.postPhrases;
         recipientDigestUsed = true;
+        timing.config({ recipientDigest: "used" });
       } else if (linkedinTargetHasContradiction(profileMarkdown, jd ?? "")) {
         // Fallback: the same profile gate the reviewed path used before the digest.
         throw contradicted();

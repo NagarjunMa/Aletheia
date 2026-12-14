@@ -3016,6 +3016,55 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
           }
         });
 
+        it.each([
+          ["used", "true", "reviewed-writer-verifier-15"],
+          ["off", undefined, "reviewed-writer-verifier-14"],
+        ] as const)(
+          "reports the workflow version in generation.quality when the digest is %s",
+          async (_case, flag, version) => {
+            const info = vi.fn();
+            const spy = vi
+              .spyOn(loggerModule, "createRequestLogger")
+              .mockReturnValue({
+                info,
+                debug: vi.fn(),
+                warn: vi.fn(),
+                error: vi.fn(),
+                child: vi.fn(),
+              });
+            try {
+              const response = await useDigestScenario(flag, cleanProfile, [
+                ...(flag
+                  ? [
+                      digestStep(async () =>
+                        tool("return_recipient_digest", okDigest),
+                      ),
+                    ]
+                  : []),
+                writerStep(() => undefined),
+                verifierStep(() => undefined),
+              ]);
+              expect(response.status).toBe(200);
+              expect((await response.json()).evalMetadata.promptVersion).toBe(
+                version,
+              );
+              const quality = info.mock.calls
+                .map(([fields]) => fields)
+                .filter(
+                  (fields) =>
+                    typeof fields === "object" &&
+                    fields.event === "generation.quality",
+                );
+              expect(quality).toEqual([
+                expect.objectContaining({ templateVersion: version }),
+              ]);
+            } finally {
+              spy.mockRestore();
+              vi.unstubAllEnvs();
+            }
+          },
+        );
+
         it("returns the contradiction 422 with compensation for a verified closed opening", async () => {
           try {
             const closed = `${cleanProfile}\n\nOur founding team is complete.`;

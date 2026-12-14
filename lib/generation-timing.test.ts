@@ -22,6 +22,17 @@ describe("generation timing", () => {
     expect(JSON.stringify(summary)).not.toContain("FORGED_VALUE_CANARY");
   });
 
+  it("projects only the allow-listed recipient digest state", () => {
+    const timing = createGenerationTiming(() => 0);
+    timing.config({ recipientDigest: "used" });
+    expect(timing.finish(200).config).toMatchObject({
+      recipientDigest: "used",
+    });
+    const forged = createGenerationTiming(() => 0);
+    forged.config({ recipientDigest: "Cal Carlisle" });
+    expect(forged.finish(200).config).not.toHaveProperty("recipientDigest");
+  });
+
   it("projects only the allow-listed recipient corroboration state", () => {
     const timing = createGenerationTiming(() => 0);
     timing.config({ recipientCorroboration: "hint_invalid" });
