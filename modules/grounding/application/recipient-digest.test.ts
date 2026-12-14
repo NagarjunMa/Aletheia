@@ -189,6 +189,56 @@ describe("verifyRecipientDigest", () => {
     expect(verified.recipient.fullName).toBe("Jane Doe");
   });
 
+  it("takes recipient facts and own statements only from the recipient's own sections", () => {
+    const feedProfile = [
+      "Jane Doe",
+      "Head of Platform Engineering at Example Labs",
+      "About",
+      "I lead the platform team that keeps our payments stack reliable.",
+      "Activity",
+      "Sam Smith",
+      "I stopped by a startup building AI agents. This role is filled.",
+    ].join("\n");
+    const verified = verifyRecipientDigest(
+      digest({
+        recipient: {
+          firstName: "Jane",
+          fullName: "Jane Doe",
+          headline: "Head of Platform Engineering at Example Labs",
+          currentRole: null,
+          currentCompany: "Sam Smith",
+        },
+        ownStatements: [
+          {
+            quote:
+              "I lead the platform team that keeps our payments stack reliable.",
+            topic: "platform",
+            stance: "current",
+          },
+          {
+            quote: "I stopped by a startup building AI agents.",
+            topic: "AI agents",
+            stance: "current",
+          },
+        ],
+        // Closure wording may sit in the recipient's own Activity post (PR #187).
+        hiring: { status: "closed", quote: "This role is filled." },
+      }),
+      { profile: feedProfile, post },
+    );
+    expect(verified.recipient.headline).toBe(
+      "Head of Platform Engineering at Example Labs",
+    );
+    expect(verified.recipient.currentCompany).toBeNull();
+    expect(verified.ownStatements.map(({ quote }) => quote)).toEqual([
+      "I lead the platform team that keeps our payments stack reliable.",
+    ]);
+    expect(verified.hiring).toEqual({
+      status: "closed",
+      quote: "This role is filled.",
+    });
+  });
+
   it("drops blank values instead of matching them everywhere", () => {
     const verified = verifyRecipientDigest(
       digest({

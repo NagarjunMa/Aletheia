@@ -4,6 +4,7 @@ import type { SafeLogger } from "@/lib/logger";
 import { escapeForXmlTag } from "@/lib/ai/prompts/linkedin-connection";
 import { scanForInjection } from "@/lib/ai/prompts/injection-heuristic";
 import { reviewedWorkflowEnabled } from "./reviewed-generation-workflow";
+import { linkedinOwnProfileText } from "@/modules/grounding/domain/atomic-claim";
 import { locateExcerpt } from "./verify-reviewed-paraphrase";
 
 /**
@@ -105,13 +106,20 @@ function verifyWithCounts(
   { profile, post }: { profile: string; post: string },
 ) {
   let dropped = 0;
+  // Recipient facts and own statements come only from the recipient's own sections, never
+  // the Activity feed or suggestion sidebars. Unknown layouts keep the whole text.
+  const own = linkedinOwnProfileText(profile);
   /** The exact source passage, or undefined when it is blank, absent or instruction-like. */
   const keep = (value: string | null, ...sources: string[]) => {
     if (value === null) return undefined;
     const located = value.trim()
       ? sources
           .map((source) => locateExcerpt(source, value.trim())?.trim())
-          .find(Boolean)
+          // A passage joined across a removed section is not verbatim page text.
+          .find(
+            (passage) =>
+              passage && profile.concat("\n", post).includes(passage),
+          )
       : undefined;
     if (!located || scanForInjection(located).triggered) {
       dropped++;
@@ -119,7 +127,7 @@ function verifyWithCounts(
     }
     return located;
   };
-  const recipientField = (value: string | null) => keep(value, profile) ?? null;
+  const recipientField = (value: string | null) => keep(value, own) ?? null;
   const recipient = {
     firstName: recipientField(raw.recipient.firstName),
     fullName: recipientField(raw.recipient.fullName),
@@ -128,7 +136,7 @@ function verifyWithCounts(
     currentCompany: recipientField(raw.recipient.currentCompany),
   };
   const ownStatements = raw.ownStatements.flatMap((statement) => {
-    const quote = keep(statement.quote, profile);
+    const quote = keep(statement.quote, own);
     return quote ? [{ ...statement, quote }] : [];
   });
   const hiringQuote = keep(raw.hiring.quote, post, profile) ?? null;
