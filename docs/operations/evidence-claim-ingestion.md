@@ -119,6 +119,8 @@ the public flag.
 
 ## Enablement checklist (production)
 
+Status 2026-12-14: steps 1-3 are done. The `candidate_claims` migration was applied on 2026-12-13 (version `20261213035217`) and both flags were turned on by the owner. Steps 4 and 5 remain as the verification and watch list; the checklist stays as the reference for rollback and for other environments.
+
 Do these in order, after the claims code and the claims prompt are merged to `main` and deployed with both flags still off. Each step that changes production needs explicit authorization.
 
 1. **Back up and check:** confirm `candidate_claims` and `claim_extraction_usage` do not exist in production, and that `supabase/migrations/20261211170000_candidate_claims.sql` is the newest unapplied migration.

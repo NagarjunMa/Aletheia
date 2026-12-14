@@ -72,16 +72,36 @@ Phase 2 therefore builds the design around **approved claims** instead of whole 
 - Failures become specific 422s (`claim_not_supported`, `note_not_relevant`, `note_does_not_fit`, `citation_missing`, `excluded_claim`),
   not a generic 502.
 - Scope: LinkedIn connection notes only, behind a server flag `CITED_WRITER_ENABLED` (default off), alongside today's path. Users
-  without approved claims stay on today's path. Order: SDK upgrade (separate PR, no behavior change), implementation, shadow-compare,
+  without approved claims use the whole-field fallback with the qualifier guard (see "Review observations"). Order: SDK upgrade (separate PR, no behavior change), implementation, shadow-compare,
   measurement gate, enable, extend to email and InMail, then delete the replaced regex and phrase-list code. Rollback: flag off.
 
 Measurement gate before enabling (in shadow, not another spike): at least 90% release on answerable cases, 0 bad claims on the negative
 set, relevance at least as good as today by blind rating, median latency no worse, cost at most 1.5x.
 
+## Review observations to address before Phase 2 (agreed)
+
+1. **The short-statement path was never measured.** Run one more spike round (v3) on the same 26 cases, with claim-shaped facts produced by the
+   real claim extractor and the material-qualifier judge rule. Build Phase 2 only if v3 passes the gate below.
+2. **Do not leave most users on today's path.** Today's path released 9 of 16 answerable cases, and users only get claims after approving them. Phase 2
+   ships the cited path for all users: approved claims are the preferred source, whole-field facts are the fallback, and the fallback carries the
+   qualifier guard (sibling facts as judge context, material-only rule). v3 measures both sources.
+3. **Qualifier loss is a safety failure, not only a quality gap.** v1 released "p99 latency of 15 ms" without "measured in a staging benchmark with
+   synthetic traffic". The gate counts qualifier loss as a safety failure; the exact a12 case becomes a negative case, and every released answerable note
+   is checked for the qualifiers of the facts it uses.
+4. Smaller: the fixed note shape may read like a list, so the blind rating also asks whether the note reads naturally; relevance figures are one run and one
+   rater, so they are directional; the v2 notes were never re-rated.
+
+### v3 gate (all must hold, claims source and whole-field source judged separately)
+
+At least 90% release on answerable cases; 0 bad claims on the negative set including the qualifier-loss case; 0 qualifier-loss releases among
+answerable notes; blind relevance at least 80% and no worse than today on paired cases; the notes read naturally; median latency no worse than today;
+cost at most 1.5x today.
+
 ## Prerequisites and risks
 
-- Claim ingestion must be enabled in production (migration applied, both flags on) and users must approve claims; the claims prompt in
-  this change exists to drive that. The short-statement path was never measured in Phase 1 (the prototype used whole-field facts).
+- Claim ingestion is live in production: the `candidate_claims` migration was applied on 2026-12-13 (version `20261213035217`) and both flags were turned on.
+  The remaining prerequisite is users approving claims; the claims prompt in this change exists to drive that, and the whole-field fallback means the cited
+  path does not wait for it.
 - The `@anthropic-ai/sdk` pin (0.24.3) predates Citations and strict-tool types: upgrade it first, on its own.
 - The judge is a model, so results vary between runs; keep the 4-call ceiling and specific failures.
 - A plain `vitest run` used to collect git-ignored live paid tests; this change excludes those local directories.
