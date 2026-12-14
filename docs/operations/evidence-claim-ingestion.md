@@ -116,3 +116,15 @@ the public flag.
    percent sign are ignored, so "14%" matches "14 percent". Number words
    ("fourteen", "a dozen") are not recognized, so a number written as a word
    in a statement is not checked.
+
+## Enablement checklist (production)
+
+Do these in order, after the claims code and the claims prompt are merged to `main` and deployed with both flags still off. Each step that changes production needs explicit authorization.
+
+1. **Back up and check:** confirm `candidate_claims` and `claim_extraction_usage` do not exist in production, and that `supabase/migrations/20261211170000_candidate_claims.sql` is the newest unapplied migration.
+2. **Apply the migration** (Supabase CLI or SQL editor). Verify: both tables exist with RLS enabled, the two triggers exist, `reserve_claim_extraction` is executable by `authenticated` only.
+3. **Set both flags in the Vercel project and redeploy** (the public one is build-time): `CLAIM_INGESTION_ENABLED=true`, `NEXT_PUBLIC_CLAIM_INGESTION_ENABLED=true`. Optionally set `CLAIM_EXTRACTION_DAILY_LIMIT` (default 20).
+4. **Verify on one account:** the "Turn your projects into approved claims" notice appears; "Suggest claims" returns claims; approving one makes it appear as an approved fact in generation; editing the project returns it to needing approval; a second account cannot see the first account's claims.
+5. **Watch:** error codes on the claim actions (content-free), daily-limit hits, and extraction failures for the first day.
+
+Rollback: set both flags to false and redeploy. The tables stay dormant and nothing reads them. Do not drop the tables.
