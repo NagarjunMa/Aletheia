@@ -50,6 +50,7 @@ const CONFIG_ENUMS = {
     "referral_request",
   ],
   recipientCorroboration: ["ok", "no_hint", "hint_invalid", "heading_mismatch"],
+  recipientDigest: ["used"],
   billingMode: ["disabled", "unlimited", "metered"],
   stopReason: [
     "end_turn",
