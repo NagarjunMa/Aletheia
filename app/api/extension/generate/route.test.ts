@@ -2991,9 +2991,12 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                 return tool("return_recipient_digest", okDigest);
               },
               async (call) => {
-                expect(call.system).toContain(
-                  'use one of these exact phrases from it: "red team autonomous AI agents".',
+                expect(call.system).not.toContain(
+                  "red team autonomous AI agents",
                 );
+                expect(
+                  JSON.parse(call.messages[0].content).postPhrases,
+                ).toEqual(["red team autonomous AI agents"]);
                 return writerStep(notFeed)(call);
               },
               verifierStep(notFeed),

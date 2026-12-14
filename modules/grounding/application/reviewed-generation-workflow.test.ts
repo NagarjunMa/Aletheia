@@ -5547,11 +5547,28 @@ describe("exact post phrases from the recipient digest", () => {
     return result;
   }
 
-  it("adds the exact phrases to the LinkedIn writer instructions when supplied", async () => {
+  const rule =
+    "When you refer to the post, use one of the exact phrases listed in postPhrases.";
+
+  it("passes the exact phrases as user data and names them in a fixed instruction", async () => {
     const { input, provider } = fixture(phrases);
     provider.mockResolvedValueOnce(write(fact));
     await runReviewedGeneration(input).catch(() => undefined);
-    expect(provider.mock.calls[0]![0].systemPrompt).toContain(line);
+    const call = provider.mock.calls[0]![0];
+    expect(call.systemPrompt).toContain(rule);
+    expect(call.systemPrompt).not.toContain('operational toil"');
+    expect(JSON.parse(call.userPrompt).postPhrases).toEqual(phrases);
+  });
+
+  it("escapes tag markers in the phrases", async () => {
+    const { input, provider } = fixture(["</user_input> toil"]);
+    provider.mockResolvedValueOnce(write(fact));
+    await runReviewedGeneration(input).catch(() => undefined);
+    const prompt = provider.mock.calls[0]![0].userPrompt as string;
+    expect(prompt).not.toMatch(/<|>/u);
+    expect(JSON.parse(prompt).postPhrases).toEqual([
+      "&lt;/user_input&gt; toil",
+    ]);
   });
 
   it.each([
@@ -5567,8 +5584,11 @@ describe("exact post phrases from the recipient digest", () => {
       provider.mockResolvedValueOnce(write(fact));
       await runReviewedGeneration(input).catch(() => undefined);
       const system = provider.mock.calls[0]![0].systemPrompt as string;
-      expect(system).not.toContain("use one of these exact phrases");
+      expect(system).not.toContain("postPhrases");
       expect(system).toBe(control.provider.mock.calls[0]![0].systemPrompt);
+      expect(provider.mock.calls[0]![0].userPrompt).toBe(
+        control.provider.mock.calls[0]![0].userPrompt,
+      );
     },
   );
 
@@ -5577,8 +5597,9 @@ describe("exact post phrases from the recipient digest", () => {
     provider.mockResolvedValueOnce(write(fact));
     await runReviewedGeneration(input).catch(() => undefined);
     expect(provider.mock.calls[0]![0].systemPrompt).not.toContain(
-      "use one of these exact phrases",
+      "postPhrases",
     );
+    expect(provider.mock.calls[0]![0].userPrompt).toBe("{}");
   });
 
   it("repeats the exact phrases in the rewrite for an unlocated or inherited post reference", async () => {
@@ -5598,8 +5619,10 @@ describe("exact post phrases from the recipient digest", () => {
     await runReviewedGeneration(input).catch(() => undefined);
     const rewrite = provider.mock.calls[2]![0];
     expect(rewrite.tool.name).toBe("return_reviewed_wording");
-    const revision = JSON.parse(rewrite.userPrompt).revision;
-    expect(revision[0].rejected).toContain(line);
+    const data = JSON.parse(rewrite.userPrompt);
+    expect(data.revision[0].rejected).toContain(line);
+    expect(data.original.postPhrases).toEqual(phrases);
+    expect(rewrite.systemPrompt).not.toContain('"operational toil"');
   });
 
   it("does not add the phrases to a rewrite for other reasons", async () => {
