@@ -21,7 +21,12 @@ import {
   recipientDigestApplies,
   renderRecipientDigest,
 } from "@/modules/grounding/application/recipient-digest";
-import { linkedinTargetHasContradiction } from "@/modules/grounding/domain/atomic-claim";
+import {
+  linkedinJobHasRetraction,
+  linkedinJobParagraphs,
+  linkedinPageRetractsHiring,
+  linkedinTargetHasContradiction,
+} from "@/modules/grounding/domain/atomic-claim";
 import {
   includesSelectedEvidence,
   SelectedEvidenceUnavailableError,
@@ -133,6 +138,7 @@ import {
   toZodErrorDetails,
 } from "@/modules/outreach/api/extension-generate.mapper";
 import type {
+  AttemptAdmissionResult,
   ReservedCredit,
   ResumeSource,
 } from "@/modules/outreach/domain/extension-generate.types";
@@ -1056,12 +1062,76 @@ async function handlePost(
       "Prepared generation context",
     );
 
-    // Recipient context digest (flag, reviewed LinkedIn only). It runs after the daily slot and
-    // credit reservation, so a failure below uses the same compensation as other 422 paths.
+    // The attempt admission (burst, in-flight and work budget) precedes every paid model call.
+    const slotId = reservedSlot.id;
+    const admitAttempt = async (): Promise<
+      | Extract<AttemptAdmissionResult, { allowed: true }>
+      | { response: NextResponse }
+    > => {
+      const admission = await startGenerationAttempt(
+        authResult.userId,
+        slotId,
+        outputWorkUnits(getOutreachOutputBudget(category)),
+        log,
+      );
+      if (!admission.allowed) {
+        timing.enter("refund");
+        const compensation = await releaseOutreachReservations({
+          credit: reservedCredit,
+          slot: reservedSlot,
+          reason: "admission_denied",
+          log,
+        });
+        reservedCredit = undefined;
+        reservedSlot = undefined;
+        if (admission.unavailable)
+          return {
+            response: NextResponse.json(
+              {
+                error: "Generation is temporarily unavailable",
+                code: "QUOTA_SERVICE_UNAVAILABLE",
+                ...compensation,
+              },
+              { status: 503, headers: corsHeaders },
+            ),
+          };
+        return {
+          response: NextResponse.json(
+            {
+              error: "Generation limit reached",
+              code: admission.code,
+              message:
+                admission.code === "GENERATION_IN_PROGRESS"
+                  ? "Another draft is in progress. Wait for it to finish before trying again."
+                  : admission.code === "SHORT_WINDOW_LIMIT_REACHED"
+                    ? "Too many recent generation attempts. Try again after the retry interval."
+                    : "Your rolling generation work budget is used. Try again after the reset.",
+              resetTime: admission.retryTime,
+              ...compensation,
+            },
+            {
+              status: 429,
+              headers: {
+                ...corsHeaders,
+                "Retry-After": String(retryAfterSeconds(admission.retryTime)),
+              },
+            },
+          ),
+        };
+      }
+      activeAttempt = { userId: authResult.userId, id: admission.attemptId };
+      return admission;
+    };
+
+    // Recipient context digest (flag, reviewed LinkedIn only). The paid digest runs only after
+    // the attempt admission; a failure below uses the existing post-admission compensation.
     let recipientContext = cleanMarkdown;
     let postPhrases: readonly string[] | undefined;
     let recipientDigestUsed = false;
+    let admitted: Awaited<ReturnType<typeof admitAttempt>> | undefined;
     if (naturalReviewed && recipientDigestApplies(category)) {
+      admitted = await admitAttempt();
+      if ("response" in admitted) return admitted.response;
       const digest = await buildRecipientDigest({
         profile: cleanMarkdown,
         post: jdForPrompt,
@@ -1086,7 +1156,14 @@ async function handlePost(
           connectionNoteLimit,
         );
       if (digest) {
-        if (digest.hiring.status === "closed") throw contradicted();
+        // The deterministic hiring-closure gates stay alongside the digest; only the profile
+        // topic-negation and retraction regexes are replaced by it.
+        if (
+          digest.hiring.status === "closed" ||
+          linkedinPageRetractsHiring(profileMarkdown) ||
+          linkedinJobHasRetraction(linkedinJobParagraphs(jd ?? ""))
+        )
+          throw contradicted();
         recipientContext = renderRecipientDigest(digest);
         postPhrases = digest.postPhrases;
         recipientDigestUsed = true;
@@ -1200,54 +1277,8 @@ async function handlePost(
       inputChars:
         activePrompt.systemPrompt.length + activePrompt.userPrompt.length,
     });
-    const admission = await startGenerationAttempt(
-      authResult.userId,
-      reservedSlot.id,
-      outputWorkUnits(getOutreachOutputBudget(category)),
-      log,
-    );
-    if (!admission.allowed) {
-      timing.enter("refund");
-      const compensation = await releaseOutreachReservations({
-        credit: reservedCredit,
-        slot: reservedSlot,
-        reason: "admission_denied",
-        log,
-      });
-      reservedCredit = undefined;
-      reservedSlot = undefined;
-      if (admission.unavailable)
-        return NextResponse.json(
-          {
-            error: "Generation is temporarily unavailable",
-            code: "QUOTA_SERVICE_UNAVAILABLE",
-            ...compensation,
-          },
-          { status: 503, headers: corsHeaders },
-        );
-      return NextResponse.json(
-        {
-          error: "Generation limit reached",
-          code: admission.code,
-          message:
-            admission.code === "GENERATION_IN_PROGRESS"
-              ? "Another draft is in progress. Wait for it to finish before trying again."
-              : admission.code === "SHORT_WINDOW_LIMIT_REACHED"
-                ? "Too many recent generation attempts. Try again after the retry interval."
-                : "Your rolling generation work budget is used. Try again after the reset.",
-          resetTime: admission.retryTime,
-          ...compensation,
-        },
-        {
-          status: 429,
-          headers: {
-            ...corsHeaders,
-            "Retry-After": String(retryAfterSeconds(admission.retryTime)),
-          },
-        },
-      );
-    }
-    activeAttempt = { userId: authResult.userId, id: admission.attemptId };
+    const admission = admitted ?? (await admitAttempt());
+    if ("response" in admission) return admission.response;
     timing.enter("model");
     const startTime = Date.now();
     const workflow = naturalReviewed

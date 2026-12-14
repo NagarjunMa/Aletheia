@@ -2808,10 +2808,10 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
         const claim = "I created an audit trail for an AI agent prototype.";
         const reference = "I saw your Founding AI Engineer post.";
         const middle = `${claim} ${reference}`;
-        // A third party's post in the recipient's activity feed. The regex gate reads it as
-        // the recipient's own retraction.
+        // A third party's post copied without section headings. The regex gate reads it as
+        // the recipient's own negated work topic; it holds no hiring-closure wording.
         const thirdParty =
-          "Activity\n\nAlex Kim\n\nI stopped by a startup building AI agents. They are no longer hiring.";
+          "Alex Kim\n\nI stopped by a startup building AI agents. I no longer work on AI agents.";
         const cleanProfile = "Cal Carlisle\n\n" + sparseProfile;
         const feedProfile = `${cleanProfile}\n\n${thirdParty}`;
         const rendered = `# Cal Carlisle\n${sparseProfile}`;
@@ -2964,7 +2964,19 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
                 ([call]) => call.tools?.[0]?.name === "return_reviewed_wording",
               ),
             ).toBe(false);
-            expect(response.status).not.toBe(200);
+            // Today: the legacy LinkedIn grounding rejects the page before any reservation.
+            expect(response.status).toBe(422);
+            const payload = await response.json();
+            expect(payload).toMatchObject({
+              code: "INSUFFICIENT_GROUNDING",
+              billing: "none",
+              reasonCodes: expect.arrayContaining([
+                "TARGET_CONTEXT_CONTRADICTED",
+              ]),
+            });
+            expect(payload).not.toHaveProperty("quotaRestoration");
+            expect(mockAnthropicCreate).not.toHaveBeenCalled();
+            expect(mockRpc).not.toHaveBeenCalled();
           } finally {
             vi.unstubAllEnvs();
           }
@@ -3072,15 +3084,19 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
           try {
             const closed = `${cleanProfile}\n\nOur founding team is complete.`;
             const response = await useDigestScenario("true", closed, [
-              digestStep(async () =>
-                tool("return_recipient_digest", {
+              digestStep(async () => {
+                // The paid digest runs only after the attempt admission (burst, in-flight, work).
+                expect(mockRpc.mock.calls.map(([name]) => name)).toContain(
+                  "start_generation_attempt",
+                );
+                return tool("return_recipient_digest", {
                   ...okDigest,
                   hiring: {
                     status: "closed",
                     quote: "Our founding team is complete.",
                   },
-                }),
-              ),
+                });
+              }),
             ]);
             expect(response.status).toBe(422);
             const payload = await response.json();
@@ -3092,9 +3108,142 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
             });
             expect(payload).not.toHaveProperty("body");
             expect(mockAnthropicCreate).toHaveBeenCalledTimes(1);
-            expect(mockRpc.mock.calls.map(([name]) => name)).not.toContain(
-              "start_generation_attempt",
+            // The admitted attempt is not refunded: repeated closed requests use work budget.
+            expect(
+              mockRpc.mock.calls.filter(
+                ([name]) => name === "start_generation_attempt",
+              ),
+            ).toHaveLength(1);
+            expect(mockRpc.mock.calls.map(([name]) => name)).toContain(
+              "finish_generation_attempt",
             );
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        });
+
+        it("never calls the digest when the attempt admission is denied", async () => {
+          try {
+            vi.stubEnv("REVIEWED_DRAFTS_ENABLED", "true");
+            vi.stubEnv("REVIEWED_WRITER_VERIFIER_ENABLED", "true");
+            vi.stubEnv("RECIPIENT_DIGEST_ENABLED", "true");
+            const prepared = useRealPreparation(
+              [],
+              [reviewed(fact, [fact], 0)],
+            );
+            await prepared;
+            const originalRpc = mockRpc.getMockImplementation()!;
+            mockRpc.mockImplementation((name, params) =>
+              name === "start_generation_attempt"
+                ? Promise.resolve({
+                    data: [
+                      {
+                        allowed: false,
+                        denial_code: "SHORT_WINDOW_LIMIT_REACHED",
+                        retry_time: new Date(Date.now() + 60_000).toISOString(),
+                      },
+                    ],
+                    error: null,
+                  })
+                : originalRpc(name, params),
+            );
+            const response = await request(cleanProfile, [], calPostBody);
+            expect(response.status).toBe(429);
+            expect(await response.json()).toMatchObject({
+              code: "SHORT_WINDOW_LIMIT_REACHED",
+            });
+            expect(mockAnthropicCreate).not.toHaveBeenCalled();
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        });
+
+        it("keeps the deterministic hiring-closure gate when the digest succeeds", async () => {
+          try {
+            const ownPost = `${cleanProfile}\n\nActivity\n\nCal Carlisle\n\nWe've filled the SRE role. We are no longer hiring.`;
+            const response = await useDigestScenario("true", ownPost, [
+              digestStep(async () => tool("return_recipient_digest", okDigest)),
+            ]);
+            expect(response.status).toBe(422);
+            expect(await response.json()).toMatchObject({
+              code: "INSUFFICIENT_GROUNDING",
+              reasonCodes: ["TARGET_CONTEXT_CONTRADICTED"],
+              billing: "none",
+              quotaRestoration: "released",
+            });
+            expect(mockAnthropicCreate).toHaveBeenCalledTimes(1);
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        });
+
+        it("honors a verified closed opening even when the rest of the digest is empty", async () => {
+          try {
+            const closed = `${cleanProfile}\n\nOur founding team is complete.`;
+            const response = await useDigestScenario("true", closed, [
+              digestStep(async () =>
+                tool("return_recipient_digest", {
+                  ...okDigest,
+                  recipient: {
+                    firstName: null,
+                    fullName: null,
+                    headline: null,
+                    currentRole: null,
+                    currentCompany: null,
+                  },
+                  hiring: {
+                    status: "closed",
+                    quote: "Our founding team is complete.",
+                  },
+                }),
+              ),
+            ]);
+            expect(response.status).toBe(422);
+            expect(await response.json()).toMatchObject({
+              reasonCodes: ["TARGET_CONTEXT_CONTRADICTED"],
+              quotaRestoration: "released",
+            });
+            expect(mockAnthropicCreate).toHaveBeenCalledTimes(1);
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        });
+
+        it("propagates a client abort during the digest without fallback work", async () => {
+          try {
+            const controller = new AbortController();
+            vi.stubEnv("REVIEWED_DRAFTS_ENABLED", "true");
+            vi.stubEnv("REVIEWED_WRITER_VERIFIER_ENABLED", "true");
+            vi.stubEnv("RECIPIENT_DIGEST_ENABLED", "true");
+            await useRealPreparation([], [reviewed(fact, [fact], 0)]);
+            mockAnthropicCreate.mockReset();
+            mockAnthropicCreate.mockImplementationOnce(async (call) => {
+              expect(isDigest(call)).toBe(true);
+              controller.abort();
+              return new Promise(() => undefined);
+            });
+            const aborted = makeRequest({
+              method: "POST",
+              headers: { authorization: "Bearer test" },
+              body: {
+                category: "linkedin_connection",
+                intent: "job_inquiry",
+                recipientFirstName: "Cal",
+                profileMarkdown: feedProfile,
+                jd: calPostBody,
+                connectionNoteLimit: 300,
+              },
+            });
+            Object.defineProperty(aborted, "signal", {
+              value: controller.signal,
+            });
+            const response = await POST(aborted);
+            expect(response.status).not.toBe(200);
+            expect(response.status).not.toBe(422);
+            expect(mockAnthropicCreate).toHaveBeenCalledTimes(1);
+            expect(await response.json()).toMatchObject({
+              quotaRestoration: "released",
+            });
           } finally {
             vi.unstubAllEnvs();
           }
@@ -3161,7 +3310,7 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
           },
           ownStatements: [
             {
-              quote: "I stopped by a startup building AI agents.",
+              quote: "I lead an invented platform team.",
               topic: "AI agents",
               stance: "current",
             },
@@ -3190,7 +3339,7 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
 
         it("runs the regex gate when the verified digest is empty", async () => {
           try {
-            // The third-party feed quote is dropped, so nothing verified remains.
+            // The invented name and statement are dropped, so nothing verified remains.
             const response = await useDigestScenario("true", feedProfile, [
               digestStep(async () =>
                 tool("return_recipient_digest", emptyDigest),
