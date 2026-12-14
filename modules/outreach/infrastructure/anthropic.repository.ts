@@ -41,7 +41,7 @@ import {
 export const CLAUDE_MODEL = "claude-sonnet-4-6";
 /** Recipient context digest only (RECIPIENT_DIGEST_ENABLED). */
 export const DIGEST_MODEL = "claude-haiku-5-5";
-const DIGEST_MAX_TOKENS = 1_500;
+const DIGEST_MAX_TOKENS = 2_500;
 export const OUTREACH_GENERATION_SETTINGS = {
   temperature: 0.8,
 } as const;

@@ -998,6 +998,39 @@ export function linkedinOwnProfileText(profile: string): string {
   return profileWithout(profile, true);
 }
 
+/** A LinkedIn section heading (own section, Activity feed or suggestion sidebar). */
+export function linkedinSectionHeading(line: string): boolean {
+  const heading = profileHeading(line);
+  return (
+    PROFILE_OWN_SECTION.test(heading) ||
+    PROFILE_FEED_START.test(heading) ||
+    PROFILE_SIDEBAR_START.test(heading)
+  );
+}
+
+const TOP_CARD_LINES = 6;
+/** The profile top card: text before the first section heading, or the first few lines. */
+export function linkedinProfileTopCard(profile: string): string {
+  const lines = profile.split(/\r?\n/u);
+  const heading = lines.findIndex(linkedinSectionHeading);
+  if (heading >= 0) return lines.slice(0, heading).join("\n");
+  let seen = 0;
+  const end = lines.findIndex(
+    (line) => line.trim() && ++seen === TOP_CARD_LINES,
+  );
+  return lines.slice(0, end < 0 ? lines.length : end + 1).join("\n");
+}
+
+/** The page without suggestion sidebars; the recipient's own Activity posts stay. */
+export function linkedinProfileWithoutSidebars(profile: string): string {
+  return profileWithout(profile, false);
+}
+
+/** Deterministic hiring-closure wording on the page, excluding suggestion sidebars. */
+export function linkedinPageRetractsHiring(profile: string): boolean {
+  return retractsHiring(profileWithout(profile, false));
+}
+
 // Gate wording: explicit negation only. Everyday connectives such as "but", "if",
 // "only", "former" or "stopped by" are filtered per sentence elsewhere.
 const EXPLICIT_NEGATION =

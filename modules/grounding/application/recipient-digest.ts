@@ -1,10 +1,15 @@
-import type Anthropic from "@anthropic-ai/sdk";
+import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import type { SafeLogger } from "@/lib/logger";
 import { escapeForXmlTag } from "@/lib/ai/prompts/linkedin-connection";
 import { scanForInjection } from "@/lib/ai/prompts/injection-heuristic";
 import { reviewedWorkflowEnabled } from "./reviewed-generation-workflow";
-import { linkedinOwnProfileText } from "@/modules/grounding/domain/atomic-claim";
+import {
+  linkedinOwnProfileText,
+  linkedinProfileTopCard,
+  linkedinProfileWithoutSidebars,
+  linkedinSectionHeading,
+} from "@/modules/grounding/domain/atomic-claim";
 import { locateExcerpt } from "./verify-reviewed-paraphrase";
 
 /**
@@ -86,7 +91,7 @@ const SYSTEM_PROMPT = [
 /** Escape role markers and the digest's own data tags. */
 function escapeData(value: string) {
   return escapeForXmlTag(value).replace(
-    /<(\/?)(profile|post)>/giu,
+    /<\s*(\/?)\s*(profile|post)\s*>/giu,
     "&lt;$1$2&gt;",
   );
 }
@@ -99,16 +104,69 @@ type DigestRequest = {
   timeout: number;
 };
 
+type DigestStatement = RecipientDigest["ownStatements"][number] & {
+  /** The verbatim own-section passage around the quote, so dates and roles travel with it. */
+  passage?: string;
+};
+export type VerifiedRecipientDigest = Omit<RecipientDigest, "ownStatements"> & {
+  ownStatements: DigestStatement[];
+};
+
 const words = (value: string) => value.split(/\s+/u).filter(Boolean).length;
+const PASSAGE_MAX_CHARS = 300;
+const NAME_PARTICLE =
+  /^(?:al|bin|da|das|de|del|della|der|den|di|dos|du|ibn|la|le|ten|ter|van|von|y)$/u;
+/** A name of at most five words, each capitalized or a lowercase name particle. */
+function nameShaped(value: string) {
+  const tokens = value.split(/\s+/u).filter(Boolean);
+  return (
+    tokens.length > 0 &&
+    tokens.length <= 5 &&
+    tokens.every((token) => /^\p{Lu}/u.test(token) || NAME_PARTICLE.test(token))
+  );
+}
+
+/** The blank-line block (split at section headings) that holds the quote, capped by lines. */
+function ownPassage(own: string, quote: string): string {
+  const blocks: string[][] = [[]];
+  for (const line of own.split(/\r?\n/u)) {
+    if (!line.trim() || linkedinSectionHeading(line)) blocks.push([]);
+    else blocks.at(-1)!.push(line);
+  }
+  for (const block of blocks) {
+    const text = block.join("\n");
+    const at = text.indexOf(quote);
+    if (at < 0) continue;
+    const lineAt = (offset: number) =>
+      text.slice(0, offset).split("\n").length - 1;
+    let first = lineAt(at);
+    let last = lineAt(at + quote.length - 1);
+    const size = (from: number, to: number) =>
+      block.slice(from, to + 1).join("\n").length;
+    if (size(first, last) > PASSAGE_MAX_CHARS) return quote;
+    // Earlier lines first: an entry's title, company and dates precede its description.
+    while (first > 0 && size(first - 1, last) <= PASSAGE_MAX_CHARS) first--;
+    while (
+      last < block.length - 1 &&
+      size(first, last + 1) <= PASSAGE_MAX_CHARS
+    )
+      last++;
+    return block.slice(first, last + 1).join("\n");
+  }
+  return quote;
+}
 
 function verifyWithCounts(
   raw: RecipientDigest,
   { profile, post }: { profile: string; post: string },
 ) {
   let dropped = 0;
-  // Recipient facts and own statements come only from the recipient's own sections, never
-  // the Activity feed or suggestion sidebars. Unknown layouts keep the whole text.
+  // Recipient facts come only from the top card, own statements only from the recipient's own
+  // sections (never the Activity feed or suggestion sidebars), and the hiring quote from the
+  // post or the page without sidebars. Unknown layouts keep the whole text.
   const own = linkedinOwnProfileText(profile);
+  const topCard = linkedinProfileTopCard(profile);
+  const page = linkedinProfileWithoutSidebars(profile);
   /** The exact source passage, or undefined when it is blank, absent or instruction-like. */
   const keep = (value: string | null, ...sources: string[]) => {
     if (value === null) return undefined;
@@ -127,19 +185,32 @@ function verifyWithCounts(
     }
     return located;
   };
-  const recipientField = (value: string | null) => keep(value, own) ?? null;
+  const recipientField = (value: string | null) => keep(value, topCard) ?? null;
+  const fullName = recipientField(raw.recipient.fullName);
+  if (fullName && !nameShaped(fullName)) dropped++;
   const recipient = {
     firstName: recipientField(raw.recipient.firstName),
-    fullName: recipientField(raw.recipient.fullName),
+    fullName: fullName && nameShaped(fullName) ? fullName : null,
     headline: recipientField(raw.recipient.headline),
     currentRole: recipientField(raw.recipient.currentRole),
     currentCompany: recipientField(raw.recipient.currentCompany),
   };
   const ownStatements = raw.ownStatements.flatMap((statement) => {
     const quote = keep(statement.quote, own);
-    return quote ? [{ ...statement, quote }] : [];
+    if (!quote) return [];
+    const passage = ownPassage(own, quote);
+    return [
+      {
+        ...statement,
+        quote,
+        passage:
+          profile.includes(passage) && !scanForInjection(passage).triggered
+            ? passage
+            : quote,
+      },
+    ];
   });
-  const hiringQuote = keep(raw.hiring.quote, post, profile) ?? null;
+  const hiringQuote = keep(raw.hiring.quote, post, page) ?? null;
   const hiring = {
     // A closed opening blocks the request, so it needs a quote the server found.
     status:
@@ -161,7 +232,7 @@ function verifyWithCounts(
       }),
     ),
   ];
-  const digest: RecipientDigest = {
+  const digest: VerifiedRecipientDigest = {
     recipient,
     ownStatements,
     hiring,
@@ -179,12 +250,14 @@ function verifyWithCounts(
 export function verifyRecipientDigest(
   raw: RecipientDigest,
   sources: { profile: string; post: string },
-): RecipientDigest {
+): VerifiedRecipientDigest {
   return verifyWithCounts(raw, sources).digest;
 }
 
 /** Short recipient context. Every line is verbatim profile text (the name line adds `# `). */
-export function renderRecipientDigest(digest: RecipientDigest): string {
+export function renderRecipientDigest(
+  digest: RecipientDigest | VerifiedRecipientDigest,
+): string {
   const { fullName, headline, currentRole, currentCompany } = digest.recipient;
   const lines = [
     // `reviewedLinkedinRecipient` corroborates the greeting from the first line.
@@ -192,24 +265,27 @@ export function renderRecipientDigest(digest: RecipientDigest): string {
     ...[headline, currentRole, currentCompany].filter((line): line is string =>
       Boolean(line),
     ),
-    ...digest.ownStatements
+    ...(digest.ownStatements as DigestStatement[])
       .filter(({ stance }) => stance === "current")
-      .map(({ quote }) => quote),
+      .map(({ quote, passage }) => passage ?? quote),
   ];
   return [...new Set(lines)].join("\n");
 }
 
-function toolInput(message: unknown) {
+function contentOf(message: unknown) {
   const content = (message as { content?: unknown })?.content;
-  if (!Array.isArray(content)) return undefined;
-  const block = content.find(
-    (item: { type?: unknown; name?: unknown }) =>
-      item?.type === "tool_use" && item.name === RECIPIENT_DIGEST_TOOL_NAME,
-  ) as { input?: unknown } | undefined;
-  return block?.input;
+  return Array.isArray(content)
+    ? (content as { type?: unknown; name?: unknown; input?: unknown }[])
+    : [];
 }
 
-/** One bounded digest call. Never throws; any failure returns undefined so the caller falls back. */
+/** True when a client abort, not the digest's own timeout, ended the call. */
+const clientAborted = (signal?: AbortSignal) => Boolean(signal?.aborted);
+
+/**
+ * One bounded digest call. Provider, timeout and schema failures return undefined so the
+ * caller falls back; a client abort propagates like every other model call in the request.
+ */
 export async function buildRecipientDigest(input: {
   profile: string;
   post: string;
@@ -217,7 +293,7 @@ export async function buildRecipientDigest(input: {
   logger: SafeLogger;
   deadline: number;
   signal?: AbortSignal;
-}): Promise<RecipientDigest | undefined> {
+}): Promise<VerifiedRecipientDigest | undefined> {
   const started = performance.now();
   const finish = (
     outcome: "success" | "failure" | "empty",
@@ -232,8 +308,12 @@ export async function buildRecipientDigest(input: {
       },
       "Recipient digest prepared",
     );
+  if (clientAborted(input.signal)) {
+    finish("failure", { errorCode: "DIGEST_ABORTED" });
+    throw new Anthropic.APIUserAbortError();
+  }
   const remaining = Math.floor(input.deadline - performance.now());
-  if (remaining < 1 || input.signal?.aborted) {
+  if (remaining < 1) {
     finish("failure", { errorCode: "DIGEST_DEADLINE" });
     return undefined;
   }
@@ -258,15 +338,38 @@ export async function buildRecipientDigest(input: {
         timeout,
       }),
     ]);
-    const parsed = recipientDigestSchema.safeParse(toolInput(message));
+    const content = contentOf(message);
+    const stopReason = (message as { stop_reason?: unknown })?.stop_reason;
+    const block = content.find(
+      (item) =>
+        item?.type === "tool_use" && item.name === RECIPIENT_DIGEST_TOOL_NAME,
+    );
+    if (!block || stopReason === "max_tokens" || stopReason === "refusal") {
+      finish("failure", {
+        errorCode:
+          stopReason === "max_tokens"
+            ? "DIGEST_MAX_TOKENS"
+            : stopReason === "refusal"
+              ? "DIGEST_REFUSAL"
+              : "DIGEST_NO_TOOL",
+        stopReason: typeof stopReason === "string" ? stopReason : "unknown",
+        blockTypes: content.map(({ type }) =>
+          typeof type === "string" ? type : "unknown",
+        ),
+      });
+      return undefined;
+    }
+    const parsed = recipientDigestSchema.safeParse(block.input);
     if (!parsed.success) {
       finish("failure", { errorCode: "DIGEST_SCHEMA" });
       return undefined;
     }
     const { digest, kept, dropped } = verifyWithCounts(parsed.data, input);
     // No name and no current own statement: the rendering would carry nothing the raw
-    // profile path does not, so the caller falls back exactly as for a failed digest.
+    // profile path does not, so the caller falls back exactly as for a failed digest. A
+    // verified closed opening is still returned so the caller can honor it first.
     if (
+      digest.hiring.status !== "closed" &&
       !digest.recipient.fullName &&
       !digest.ownStatements.some(({ stance }) => stance === "current")
     ) {
@@ -282,6 +385,10 @@ export async function buildRecipientDigest(input: {
     });
     return digest;
   } catch {
+    if (clientAborted(input.signal)) {
+      finish("failure", { errorCode: "DIGEST_ABORTED" });
+      throw new Anthropic.APIUserAbortError();
+    }
     finish("failure", {
       errorCode: signal.aborted ? "DIGEST_TIMEOUT" : "DIGEST_REQUEST_FAILED",
     });
