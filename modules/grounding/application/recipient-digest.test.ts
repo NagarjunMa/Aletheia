@@ -393,6 +393,97 @@ describe("buildRecipientDigest", () => {
     expect(call.mock.calls[0]![0].timeout).toBe(8_000);
   });
 
+  it.each([
+    [
+      "everything dropped",
+      {
+        ...digest(),
+        recipient: {
+          firstName: null,
+          fullName: "Invented Person",
+          headline: null,
+          currentRole: null,
+          currentCompany: null,
+        },
+        ownStatements: [],
+      },
+    ],
+    [
+      "no name and only past statements",
+      {
+        ...digest(),
+        recipient: {
+          firstName: null,
+          fullName: null,
+          headline: "Head of Platform Engineering at Example Labs",
+          currentRole: null,
+          currentCompany: null,
+        },
+        ownStatements: [
+          {
+            quote: "I used to run the data team at Old Corp.",
+            topic: "data",
+            stance: "past" as const,
+          },
+        ],
+      },
+    ],
+  ])(
+    "treats a digest with %s as a failure and logs it as empty",
+    async (_case, empty) => {
+      const info = vi.spyOn(logger, "info");
+      const warn = vi.spyOn(logger, "warn");
+      info.mockClear();
+      warn.mockClear();
+      try {
+        await expect(
+          buildRecipientDigest({
+            profile,
+            post,
+            call: vi.fn().mockResolvedValue(toolMessage(empty)),
+            logger,
+            deadline: deadline(),
+          }),
+        ).resolves.toBeUndefined();
+        const events = [...info.mock.calls, ...warn.mock.calls]
+          .map(([fields]) => fields)
+          .filter(
+            (fields) =>
+              typeof fields === "object" && fields.event === "recipient_digest",
+          );
+        expect(events).toEqual([expect.objectContaining({ outcome: "empty" })]);
+        expect(JSON.stringify(events)).not.toMatch(/Jane|Invented|Old Corp/u);
+      } finally {
+        info.mockRestore();
+        warn.mockRestore();
+      }
+    },
+  );
+
+  it("keeps a nameless digest that still has a current own statement", async () => {
+    const result = await buildRecipientDigest({
+      profile,
+      post,
+      call: vi.fn().mockResolvedValue(
+        toolMessage({
+          ...digest(),
+          recipient: {
+            firstName: null,
+            fullName: null,
+            headline: null,
+            currentRole: null,
+            currentCompany: null,
+          },
+        }),
+      ),
+      logger,
+      deadline: deadline(),
+    });
+    expect(
+      result?.ownStatements.filter(({ stance }) => stance === "current"),
+    ).toHaveLength(1);
+  });
+
   it("returns undefined when the call outlives its timeout", async () => {
     const call = vi.fn(() => new Promise(() => undefined));
     const started = performance.now();
