@@ -381,6 +381,18 @@ describe("buildRecipientDigest", () => {
     ).resolves.toBeUndefined();
   });
 
+  it("bounds the digest call at 8 seconds", async () => {
+    const call = vi.fn().mockResolvedValue(toolMessage(digest()));
+    await buildRecipientDigest({
+      profile,
+      post,
+      call,
+      logger,
+      deadline: performance.now() + 60_000,
+    });
+    expect(call.mock.calls[0]![0].timeout).toBe(8_000);
+  });
+
   it("returns undefined when the call outlives its timeout", async () => {
     const call = vi.fn(() => new Promise(() => undefined));
     const started = performance.now();

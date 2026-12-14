@@ -13,7 +13,7 @@ import { locateExcerpt } from "./verify-reviewed-paraphrase";
  * their sources. The writer and verifier then see a short, source-exact rendering.
  */
 export const RECIPIENT_DIGEST_TOOL_NAME = "return_recipient_digest";
-const DIGEST_TIMEOUT_MS = 15_000;
+const DIGEST_TIMEOUT_MS = 8_000;
 
 /** Server flag (default off). Only the reviewed LinkedIn workflow uses the digest. */
 export function recipientDigestApplies(category: string) {
