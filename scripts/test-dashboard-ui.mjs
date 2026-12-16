@@ -20,7 +20,12 @@ const output = await build({
   format: "esm",
   jsx: "automatic",
   platform: "browser",
-  define: { "process.env.NEXT_PUBLIC_CLAIM_INGESTION_ENABLED": '"false"' },
+  // The real page reads these server flags; the browser bundle has no process.
+  define: {
+    "process.env.NEXT_PUBLIC_CLAIM_INGESTION_ENABLED": '"false"',
+    "process.env.CLAIM_INGESTION_ENABLED": '"false"',
+    "process.env.AUTO_CLAIMS_ENABLED": '"false"',
+  },
   outfile: "dashboard-test.js",
   stdin: {
     resolveDir: process.cwd(),
@@ -70,7 +75,7 @@ createRoot(document.getElementById('root')).render(params.has('resume-manager')?
         }));
         api.onLoad({ filter: /^claim-actions$/, namespace: "mock" }, () => ({
           contents:
-            "export async function suggestClaims(){throw new Error('Action outside test scope')};export async function loadClaims(){throw new Error('Action outside test scope')};export async function saveClaimReview(){throw new Error('Action outside test scope')}",
+            "export async function suggestClaims(){throw new Error('Action outside test scope')};export async function generateClaims(){throw new Error('Action outside test scope')};export async function loadClaims(){throw new Error('Action outside test scope')};export async function saveClaimReview(){throw new Error('Action outside test scope')}",
         }));
         api.onLoad({ filter: /^supabase$/, namespace: "mock" }, () => ({
           contents:
