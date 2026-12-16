@@ -123,6 +123,12 @@ Regex qualifier and name checks blocked 10 or more faithful claims and missed
     edits are checked against the whole source. The model is asked for the
     shortest supporting span (300 characters); a span over 600 characters
     rejects the claim.
+  - The extraction tool is sent with `strict: true`, so the model returns a
+    real array. Without it, text containing double quotes came back as a
+    string with unescaped quotes that could not be parsed, which failed that
+    project every time. Strict schemas cannot carry `maxItems` or length
+    keywords, so the 24-claim limit is stated in the prompt and the tool text
+    and enforced by the server; more than 24 claims still fails the run.
   - Seen in a live run and tolerated on this path only: the claims array sent
     as a JSON string is parsed (anything but an array still fails), and a
     `short_statement` of null, empty or whitespace means no short statement.
