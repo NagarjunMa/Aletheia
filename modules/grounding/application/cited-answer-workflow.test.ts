@@ -319,7 +319,7 @@ describe("cited application answers", () => {
   });
 
   it.each([
-    ["an uncited sentence", [say(SQL), { text: "I love finance." }]],
+    ["only uncited sentences", [{ text: "I love finance." }]],
     ["a number its source does not state", [say("I cut errors by 40%.", SQL)]],
     [
       "a false quote",
@@ -364,6 +364,72 @@ describe("cited application answers", () => {
     expect((await result).drafts[0]!.body).toBe(SQL);
     expect(JSON.stringify(calls[0]!.content)).toContain('max_words=\\"30\\"');
     expect(JSON.stringify(calls[1]!.content)).toContain("the limit is 30");
+  });
+
+  it("removes a filler sentence that cites nothing, and judges what is left", async () => {
+    const { result, calls } = run(
+      [EXPERIENCE],
+      [
+        write({
+          id: "q1",
+          lines: [say(SQL), { text: "That is exactly my world." }, say(AGENT)],
+        }),
+        judge(),
+      ],
+    );
+    expect((await result).drafts[0]!.body).toBe(`${SQL} ${AGENT}`);
+    expect(String(calls[1]!.content)).not.toContain("my world");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("falls back to the answer without its untrue ending when the rewrite fails", async () => {
+    const ending = say("Northwind is the place for me.", JOB_LINE);
+    const reply = write({ id: "q1", lines: [whyLine, ending] });
+    const bad = judge({ q1: { sentences: { 1: { verdict: "unsupported" } } } });
+    const { result } = run([WHY], [reply, bad, reply, bad]);
+    expect((await result).drafts[0]!.body).toBe(whyLine.text);
+  });
+
+  it("never keeps the text around an untrue sentence that is not the ending", async () => {
+    const reply = write({
+      id: "q1",
+      lines: [say("I led the bank.", SQL), say(SQL)],
+    });
+    const bad = judge({ q1: { sentences: { 0: { verdict: "unsupported" } } } });
+    const { result } = run([EXPERIENCE], [reply, bad, reply, bad]);
+    await expect(result).rejects.toBeInstanceOf(CitedAnswerGap);
+  });
+
+  it("reads a missing answer that explains itself or has text around it", async () => {
+    const reply = () => ({
+      stop_reason: "end_turn",
+      usage,
+      content: [
+        {
+          type: "text",
+          text: 'No claim tells this.\n<missing id="q1" need="story: no claim describes such an event"/>',
+        },
+      ],
+    });
+    const { result } = run(["Tell us about a conflict."], [reply]);
+    const error = await result.catch((caught) => caught);
+    expect(error.gaps).toEqual([{ questionNumber: 1, need: "story" }]);
+  });
+
+  it("writes no em dashes", async () => {
+    const { result } = run(
+      [EXPERIENCE],
+      [
+        write({
+          id: "q1",
+          lines: [say(`${AGENT.slice(0, -1)} \u2014 a prototype.`, AGENT)],
+        }),
+        judge(),
+      ],
+    );
+    expect((await result).drafts[0]!.body).toBe(
+      "I built a prototype support agent in Python, a prototype.",
+    );
   });
 
   it("keeps paragraphs", async () => {

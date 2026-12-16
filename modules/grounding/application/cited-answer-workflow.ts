@@ -12,6 +12,7 @@ import {
   decideAnswer,
   parseAnswerJudgements,
   parseAnswers,
+  withoutUntrueEnding,
   type AnswerFix,
   type AnswerInput,
   type AnswerNeed,
@@ -202,13 +203,31 @@ export async function runCitedAnswers(
     if (!judgements) throw new AtomicClaimValidationError("CLAIM_SCHEMA");
     for (const draft of drafts) {
       const state = progress.get(draft.id)!;
-      const decision = decideAnswer(judgements.get(draft.id)!);
+      const judgement = judgements.get(draft.id)!;
+      const decision = decideAnswer(judgement);
       state.modelFault = false;
       if (decision.outcome !== "reject") {
         state.ready = draft;
         delete state.need;
-      } else if (!state.ready)
-        state.need = decision.unanswered ? "experience" : "detail";
+      } else if (!state.ready) {
+        // Kept only in case the rewrite is worse: true, but without its ending.
+        const trimmed =
+          judgement.answered === "no"
+            ? undefined
+            : withoutUntrueEnding(draft.sentences, judgement);
+        const checked =
+          trimmed &&
+          checkAnswer(
+            { id: draft.id, sentences: trimmed },
+            documents,
+            answer,
+            input.assertFraming,
+          );
+        if (trimmed && checked && !("failure" in checked)) {
+          state.ready = { id: draft.id, sentences: trimmed, ...checked };
+          delete state.need;
+        } else state.need = decision.unanswered ? "experience" : "detail";
+      }
       if (decision.outcome === "release") delete state.revision;
       else
         state.revision = {
