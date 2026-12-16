@@ -45,16 +45,20 @@ export default function FirstVisitTour({
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    setTour(
-      startTour(availableSteps((target) => Boolean(targetElement(target)))),
+    const started = startTour(
+      availableSteps((target) => Boolean(targetElement(target))),
     );
-  }, []);
+    // Seen as soon as it shows, so leaving the page does not repeat it.
+    if (started) writeStoredValue(storageKey, "seen");
+    setTour(started);
+  }, [storageKey]);
 
   const close = useCallback(() => {
-    writeStoredValue(storageKey, "seen");
+    // Return focus only if the user has not already moved elsewhere.
+    const held = bubble.current?.contains(document.activeElement);
     setTour(null);
-    returnFocus.current?.focus({ preventScroll: true });
-  }, [storageKey]);
+    if (held) returnFocus.current?.focus({ preventScroll: true });
+  }, []);
 
   function act(action: "next" | "back" | "skip") {
     const next = tour && moveTour(tour, action);

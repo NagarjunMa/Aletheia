@@ -51,7 +51,7 @@ export const CLAIMS_HOW: Record<Exclude<ClaimsMode, "off">, string> = {
   auto: "Created automatically when you confirm a project; you can edit or delete any claim.",
   manual: "Open a project and choose Suggest claims, then approve.",
 };
-export const CLAIMS_LIMITS_TEXT = `Up to ${MAX_APPROVED_CLAIMS_PER_SOURCE} claims per project. A short version of up to ${MAX_SHORT_STATEMENT} characters is used for ${LINKEDIN_BASIC_CONNECTION_MAX_CHARACTERS}-character notes.`;
+export const CLAIMS_LIMITS_TEXT = `Up to ${MAX_APPROVED_CLAIMS_PER_SOURCE} claims per project. A short version of up to ${MAX_SHORT_STATEMENT} characters helps fit ${LINKEDIN_BASIC_CONNECTION_MAX_CHARACTERS}-character notes.`;
 
 export function gettingStartedSteps(input: GettingStartedInput) {
   const confirmed = input.confirmedProjects;
@@ -89,7 +89,7 @@ export function gettingStartedSteps(input: GettingStartedInput) {
           {
             id: "claims" as const,
             title: "Get claims for your projects",
-            why: "Notes only use claims; each is one fact in your own words.",
+            why: "Claims are single facts in your own words. Notes only use facts you have approved.",
             detail: [CLAIMS_HOW[input.claims], CLAIMS_LIMITS_TEXT],
             done: confirmed >= PROJECTS_NEEDED && input.projectsWithClaims >= 1,
             href: "#evidence",

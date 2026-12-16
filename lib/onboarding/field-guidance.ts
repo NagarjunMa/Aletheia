@@ -19,7 +19,7 @@ export type FieldGuide = { why: string; example: string; limit: FieldLimit };
 
 export const FIELD_GUIDANCE = {
   title: {
-    why: "A short name for the project so you can recognise it.",
+    why: `A short name for the project so you can recognise it. At least ${MIN_EVIDENCE_TITLE} characters.`,
     example: "Refund agent with deterministic guardrails",
     limit: { min: MIN_EVIDENCE_TITLE, max: MAX_EVIDENCE_TITLE },
   },
@@ -29,7 +29,7 @@ export const FIELD_GUIDANCE = {
     limit: { max: MAX_FACT_EXCERPT },
   },
   actions: {
-    why: "Your own actions, one or two sentences. This is the main source of claims. Add another project for more work.",
+    why: `Your own actions, one or two sentences. This is the main source of claims. At least ${MIN_EVIDENCE_ACTIONS} characters; add another project for more work.`,
     example:
       "I built an agent that checks each request against policy and sends unclear cases to a reviewer.",
     limit: { min: MIN_EVIDENCE_ACTIONS, max: MAX_FACT_EXCERPT },
@@ -70,7 +70,7 @@ export const FIELD_GUIDANCE = {
     limit: { max: PROFILE_TEXT_LIMITS.startupMotivation },
   },
   excludedClaims: {
-    why: "Topics Aletheia must never mention. One per line.",
+    why: "Topics Aletheia must never mention. One per line. Commas also split lines.",
     example: "People management",
     limit: EXCLUDED_CLAIMS_LIMITS,
   },
@@ -95,10 +95,12 @@ export function counterState(value: string, limit: FieldLimit): CounterState {
     return { count: value.length, max, tone: toneOf(value.length / max) };
   }
   // Same separators as parseListInput, without its silent item cap.
-  const items = value
-    .split(/[\n,]/)
-    .map((item) => item.trim())
-    .filter(Boolean);
+  const unique = new Map<string, string>();
+  for (const part of value.split(/[\n,]/)) {
+    const item = part.trim();
+    if (item) unique.set(item.toLocaleLowerCase(), item);
+  }
+  const items = [...unique.values()];
   const longest = Math.max(0, ...items.map((item) => item.length));
   return {
     count: items.length,
