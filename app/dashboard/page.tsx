@@ -6,6 +6,9 @@ import { loadDashboard } from "./load-dashboard";
 import { isAutoClaimsEnabled } from "@/lib/candidate-profile/claim-flags";
 
 export const dynamic = "force-dynamic";
+// Server actions on this page include claim generation, which makes two model
+// calls and stops itself after 50 seconds.
+export const maxDuration = 60;
 
 export default async function DashboardPage() {
   const supabase = await createClient();

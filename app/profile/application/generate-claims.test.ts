@@ -122,8 +122,24 @@ function fakeDb(
     claims?: unknown[];
     rpc?: { data?: unknown; error?: unknown };
     insertError?: unknown;
+    /** Apply inserts and deletes to `claims`, as the table would. */
+    stateful?: boolean;
   } = {},
 ) {
+  const store = [...((options.claims ?? []) as Array<Record<string, unknown>>)];
+  const matches = (row: Record<string, unknown>, call: Call) =>
+    call.ops.every(([op, args]) => {
+      if (op === "eq") return row[args[0] as string] === args[1];
+      if (op === "is") return (row[args[0] as string] ?? null) === args[1];
+      if (op === "in")
+        return (args[1] as unknown[]).includes(row[args[0] as string]);
+      if (op === "not" && args[1] === "in")
+        return !String(args[2])
+          .replace(/[()]/gu, "")
+          .split(",")
+          .includes(String(row[args[0] as string]));
+      return true;
+    });
   let seq = 0;
   let inserted = 0;
   const calls: Call[] = [];
@@ -146,18 +162,23 @@ function fakeDb(
       const rows = opArgs(call, "insert")[0]![0] as Array<
         Record<string, unknown>
       >;
-      return {
-        data: rows.map((row) => ({
-          evidence_id: null,
-          resume_id: null,
-          ...row,
-          id: uuid(900 + inserted++),
-        })),
-      };
+      const created = rows.map((row) => ({
+        evidence_id: null,
+        resume_id: null,
+        ...row,
+        id: uuid(900 + inserted++),
+      }));
+      if (options.stateful) store.push(...created);
+      return { data: created };
     }
-    if (hasOp(call, "delete")) return {};
+    if (hasOp(call, "delete")) {
+      if (options.stateful)
+        for (const row of store.filter((entry) => matches(entry, call)))
+          store.splice(store.indexOf(row), 1);
+      return {};
+    }
     if (hasOp(call, "update")) return { data: { id: uuid(1) } };
-    return { data: options.claims ?? [] };
+    return { data: options.stateful ? [...store] : (options.claims ?? []) };
   };
   const from = vi.fn((table: string) => {
     const call: Call = { table, ops: [], seq: seq++ };
@@ -211,7 +232,7 @@ function fakeDb(
         (c) => opArgs(c, "insert")[0]![0] as Array<Record<string, unknown>>,
       );
   const deletes = () => claimCalls().filter((c) => hasOp(c, "delete"));
-  return { calls, claimCalls, insertedRows, deletes, from, rpc };
+  return { calls, claimCalls, insertedRows, deletes, from, rpc, store };
 }
 
 const claim = (
@@ -358,18 +379,22 @@ describe("generateClaims", () => {
   it("approves claims the judge rates faithful", async () => {
     const db = fakeDb();
     const result = await generateClaims(source);
-    expect(extractClaimsWithRepair).toHaveBeenCalledWith({
-      fields: claimSourceFields(evidenceRecord),
-    });
+    expect(extractClaimsWithRepair).toHaveBeenCalledWith(
+      { fields: claimSourceFields(evidenceRecord) },
+      { timeoutMs: 30_000 },
+    );
     expect(extractClaims).not.toHaveBeenCalled();
     expect(judgeClaims).toHaveBeenCalledTimes(1);
-    expect(judgeClaims).toHaveBeenCalledWith({
-      fields: claimSourceFields(evidenceRecord),
-      claims: [
-        { statement: claim(1).statement },
-        { statement: claim(2).statement },
-      ],
-    });
+    expect(judgeClaims).toHaveBeenCalledWith(
+      {
+        fields: claimSourceFields(evidenceRecord),
+        claims: [
+          { statement: claim(1).statement },
+          { statement: claim(2).statement },
+        ],
+      },
+      { timeoutMs: 30_000 },
+    );
     const rows = db.insertedRows();
     expect(rows).toHaveLength(2);
     for (const row of rows)
@@ -443,6 +468,7 @@ describe("generateClaims", () => {
           },
         ]),
       }),
+      expect.anything(),
     );
     expect(db.insertedRows().map((row) => row.short_statement)).toEqual([
       "Built policy agent part one.",
@@ -472,7 +498,10 @@ describe("generateClaims", () => {
       vi.mocked(judgeClaims).mockRejectedValue(error);
       const approvedUnedited = claimRow(1, { approved_at: revision });
       const pendingUnedited = claimRow(2);
-      const db = fakeDb({ claims: [approvedUnedited, pendingUnedited] });
+      const db = fakeDb({
+        claims: [approvedUnedited, pendingUnedited],
+        stateful: true,
+      });
       const result = await generateClaims(source);
       const rows = db.insertedRows();
       expect(rows).toHaveLength(1);
@@ -484,9 +513,14 @@ describe("generateClaims", () => {
       // As in the manual path, an approved claim is not replaced by a pending one.
       expect(db.deletes()).toHaveLength(1);
       const del = db.deletes()[0]!;
-      expect(opArgs(del, "in")).toEqual([["id", [pendingUnedited.id]]]);
+      // Every unedited pending row except the new batch.
+      expect(opArgs(del, "not")).toEqual([["id", "in", `(${uuid(900)})`]]);
       expect(opArgs(del, "is")).toContainEqual(["approved_at", null]);
       expect(opArgs(del, "eq")).toContainEqual(["user_edited", false]);
+      expect(db.store.map((row) => row.id)).toEqual([
+        approvedUnedited.id,
+        uuid(900),
+      ]);
       expect(result).toMatchObject({
         ok: true,
         approved: 0,
@@ -522,6 +556,7 @@ describe("generateClaims", () => {
         uneditedApproved,
         uneditedPending,
       ],
+      stateful: true,
     });
     const result = await generateClaims(source);
 
@@ -537,10 +572,16 @@ describe("generateClaims", () => {
     expect(opArgs(del, "eq")).toContainEqual(["user_id", "owner"]);
     expect(opArgs(del, "eq")).toContainEqual(["evidence_id", evidenceId]);
     expect(opArgs(del, "eq")).toContainEqual(["user_edited", false]);
-    expect(opArgs(del, "in")).toEqual([
-      ["id", [uneditedApproved.id, uneditedPending.id]],
-    ]);
+    expect(opArgs(del, "not")).toEqual([["id", "in", `(${uuid(900)})`]]);
+    expect(opArgs(del, "is")).toEqual([]);
     expect(db.claimCalls().some((c) => hasOp(c, "update"))).toBe(false);
+    expect(db.store.map((row) => row.id)).toEqual([
+      editedApproved.id,
+      editedPending.id,
+      uuid(900),
+    ]);
+    // One previously approved, unedited claim was replaced.
+    expect(result).toMatchObject({ ok: true, replaced: 1 });
 
     if (!result.ok) throw new Error("expected ok");
     expect(result.claims.map((view) => view.id)).toEqual([
@@ -631,9 +672,10 @@ describe("generateClaims", () => {
       sourceId: resumeId,
     });
     expect(result.ok).toBe(true);
-    expect(extractClaimsWithRepair).toHaveBeenCalledWith({
-      fields: { resume: resumeText },
-    });
+    expect(extractClaimsWithRepair).toHaveBeenCalledWith(
+      { fields: { resume: resumeText } },
+      expect.anything(),
+    );
     expect(db.insertedRows()[0]).toMatchObject({
       resume_id: resumeId,
       source_hash: claimSourceHash(resumeText),
@@ -696,6 +738,167 @@ describe("generateClaims", () => {
       "review time",
     ])
       expect(logged).not.toContain(text);
+  });
+
+  it("ends with one batch when two runs for a source overlap", async () => {
+    const edited = claimRow(1, { user_edited: true, approved_at: revision });
+    const db = fakeDb({ claims: [edited], stateful: true });
+    const batch = (from: number) =>
+      Array.from({ length: 12 }, (_, index) => claim(from + index));
+    let releaseFirst!: () => void;
+    const firstMayFinish = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    // The first run lists the table, then waits in extraction while the
+    // second run completes.
+    vi.mocked(extractClaimsWithRepair)
+      .mockImplementationOnce(async () => {
+        await firstMayFinish;
+        return { claims: batch(100), rejected: 0, repairs };
+      })
+      .mockImplementationOnce(async () => ({
+        claims: batch(200),
+        rejected: 0,
+        repairs,
+      }));
+    vi.mocked(judgeClaims).mockResolvedValue(batch(0).map(() => faithful));
+
+    const first = generateClaims(source);
+    const second = await generateClaims(source);
+    expect(second).toMatchObject({ ok: true, approved: 11 });
+    releaseFirst();
+    expect(await first).toMatchObject({ ok: true });
+
+    const stored = db.store;
+    expect(stored.filter((row) => row.id === edited.id)).toHaveLength(1);
+    const generated = stored.filter((row) => !row.user_edited);
+    // The run that finished last replaced the other run's batch.
+    expect(generated.map((row) => row.statement)).toEqual(
+      batch(100).map(({ statement }) => statement),
+    );
+    expect(stored.filter((row) => row.approved_at).length).toBeLessThanOrEqual(
+      12,
+    );
+    expect(stored.length).toBeLessThanOrEqual(24);
+  });
+
+  it("stores a statement repeated in one batch only once", async () => {
+    extracts([claim(1), claim(1), claim(2), claim(1, { kind: "outcome" })]);
+    vi.mocked(judgeClaims).mockResolvedValue([
+      faithful,
+      faithful,
+      faithful,
+      faithful,
+    ]);
+    const db = fakeDb();
+    const result = await generateClaims(source);
+    expect(db.insertedRows().map((row) => row.statement)).toEqual([
+      claim(1).statement,
+      claim(2).statement,
+    ]);
+    expect(result).toMatchObject({ ok: true, approved: 2 });
+  });
+
+  it("applies the approved limit in evidence order, not model order", async () => {
+    const at = (
+      n: number,
+      sourceField: VerifiedClaim["sourceField"],
+      start: number,
+    ) => claim(n, { sourceField, sourceStart: start, sourceEnd: start + 5 });
+    const ordered = [
+      at(1, "outcome", 0),
+      at(2, "actions", 30),
+      at(3, "title", 0),
+      at(4, "actions", 4),
+      at(5, "skills", 0),
+    ];
+    extracts(ordered);
+    vi.mocked(judgeClaims).mockResolvedValue(ordered.map(() => faithful));
+    // Ten approved places are taken by the user's own claims.
+    const db = fakeDb({
+      claims: Array.from({ length: 10 }, (_, index) =>
+        claimRow(index, { user_edited: true, approved_at: revision }),
+      ),
+    });
+    await generateClaims(source);
+    const rows = db.insertedRows();
+    expect(rows.map((row) => row.statement)).toEqual(
+      [3, 4, 2, 1, 5].map((n) => claim(n).statement),
+    );
+    expect(rows.map((row) => Boolean(row.approved_at))).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("skips the judge and stores pending claims when too little time is left", async () => {
+    vi.mocked(extractClaimsWithRepair).mockImplementation(async () => {
+      // Extraction used 40 of the 50 seconds the run may take.
+      vi.setSystemTime(Date.now() + 40_000);
+      return { claims: [claim(1)], rejected: 0, repairs };
+    });
+    const db = fakeDb();
+    const result = await generateClaims(source);
+    expect(judgeClaims).not.toHaveBeenCalled();
+    expect(db.insertedRows()).toHaveLength(1);
+    expect(db.insertedRows()[0]).toMatchObject({ approved_at: null });
+    expect(result).toMatchObject({
+      ok: true,
+      approved: 0,
+      pending: 1,
+      judged: false,
+    });
+    expect(spyLogger.info.mock.calls.map(([fields]) => fields)).toContainEqual(
+      expect.objectContaining({
+        stage: "candidate_claims.generate",
+        judgeOutcome: "deadline",
+      }),
+    );
+  });
+
+  it("gives the judge only the time that is left", async () => {
+    vi.mocked(extractClaimsWithRepair).mockImplementation(async () => {
+      vi.setSystemTime(Date.now() + 28_000);
+      return { claims: [claim(1)], rejected: 0, repairs };
+    });
+    fakeDb();
+    await generateClaims(source);
+    expect(judgeClaims).toHaveBeenCalledWith(expect.anything(), {
+      timeoutMs: 22_000,
+    });
+  });
+
+  it("with the flag off, still lets a review delete a stored statement over 200 characters", async () => {
+    vi.stubEnv("AUTO_CLAIMS_ENABLED", "");
+    const long = `I built a policy agent prototype${" for internal reviewers".repeat(10)}.`;
+    const review = (decision: Record<string, unknown>) => ({
+      ...source,
+      expectedHash: evidenceHash,
+      decisions: [{ statement: long, kind: "action", ...decision }],
+    });
+    const db = fakeDb({
+      claims: [claimRow(1, { statement: long, approved_at: revision })],
+      stateful: true,
+    });
+    for (const decision of [
+      { id: uuid(1), action: "approve" },
+      { id: uuid(1), action: "keep" },
+      // A new claim has no id, so there is nothing stored to delete.
+      { action: "reject" },
+      { id: uuid(1), action: "reject", statement: "x".repeat(401) },
+    ])
+      expect(await saveClaimReview(review(decision))).toMatchObject({
+        ok: false,
+        code: "CLAIMS_INVALID",
+      });
+    expect(db.store).toHaveLength(1);
+    expect(
+      await saveClaimReview(review({ id: uuid(1), action: "reject" })),
+    ).toMatchObject({ ok: true, claims: [] });
+    expect(db.store).toHaveLength(0);
   });
 
   it("lets a review keep or edit a statement up to 400 characters only with the flag on", async () => {
