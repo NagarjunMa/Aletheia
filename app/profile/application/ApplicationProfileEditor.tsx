@@ -14,7 +14,12 @@ import {
   X,
 } from "lucide-react";
 import {
+  EVIDENCE_LIST_LIMITS,
+  EXCLUDED_CLAIMS_LIMITS,
   getApplicationProfileReadiness,
+  MAX_EVIDENCE_TITLE,
+  MAX_EVIDENCE_URL,
+  PROFILE_TEXT_LIMITS,
   TARGET_COMPANY_STAGES,
   type CandidateEvidenceInput,
   type CandidateProfileInput,
@@ -355,7 +360,7 @@ export default function ApplicationProfileEditor({
               id="current-role"
               label="Current role"
               value={profile.currentRole}
-              maxLength={160}
+              maxLength={PROFILE_TEXT_LIMITS.currentRole}
               guide={FIELD_GUIDANCE.currentRole}
               placeholder="Platform Engineer"
               onChange={(value) => updateProfile("currentRole", value)}
@@ -364,7 +369,7 @@ export default function ApplicationProfileEditor({
               id="current-responsibilities"
               label="Current responsibilities"
               value={profile.currentResponsibilities}
-              maxLength={3000}
+              maxLength={PROFILE_TEXT_LIMITS.currentResponsibilities}
               guide={FIELD_GUIDANCE.currentResponsibilities}
               rows={5}
               placeholder="Describe what you own, who you work with, and the systems or outcomes you are accountable for."
@@ -445,7 +450,7 @@ export default function ApplicationProfileEditor({
               id="startup-motivation"
               label="Why startups and early-stage companies?"
               value={profile.startupMotivation}
-              maxLength={2000}
+              maxLength={PROFILE_TEXT_LIMITS.startupMotivation}
               guide={FIELD_GUIDANCE.startupMotivation}
               rows={4}
               placeholder="Explain what genuinely attracts you to the pace, ownership, customer proximity, or stage."
@@ -455,7 +460,7 @@ export default function ApplicationProfileEditor({
               id="career-goals"
               label="Career goals"
               value={profile.careerGoals}
-              maxLength={2000}
+              maxLength={PROFILE_TEXT_LIMITS.careerGoals}
               rows={4}
               placeholder="What do you want to learn, own, or become known for?"
               onChange={(value) => updateProfile("careerGoals", value)}
@@ -478,7 +483,7 @@ export default function ApplicationProfileEditor({
                 type="url"
                 label="GitHub"
                 value={profile.githubUrl}
-                maxLength={2048}
+                maxLength={MAX_EVIDENCE_URL}
                 placeholder="https://github.com/..."
                 onChange={(value) => updateProfile("githubUrl", value)}
               />
@@ -487,7 +492,7 @@ export default function ApplicationProfileEditor({
                 type="url"
                 label="LinkedIn"
                 value={profile.linkedinUrl}
-                maxLength={2048}
+                maxLength={MAX_EVIDENCE_URL}
                 placeholder="https://linkedin.com/in/..."
                 onChange={(value) => updateProfile("linkedinUrl", value)}
               />
@@ -496,7 +501,7 @@ export default function ApplicationProfileEditor({
                 type="url"
                 label="Portfolio"
                 value={profile.portfolioUrl}
-                maxLength={2048}
+                maxLength={MAX_EVIDENCE_URL}
                 placeholder="https://..."
                 onChange={(value) => updateProfile("portfolioUrl", value)}
               />
@@ -583,7 +588,7 @@ export default function ApplicationProfileEditor({
               hint="One per line; up to 20"
               guide={FIELD_GUIDANCE.excludedClaims}
               value={profile.excludedClaims}
-              maxItems={20}
+              maxItems={EXCLUDED_CLAIMS_LIMITS.items}
               placeholder={"People management\nFundraising experience"}
               onChange={(value) => updateProfile("excludedClaims", value)}
             />
@@ -1210,7 +1215,7 @@ function EvidenceEditor({
           id="evidence-title"
           label="Short title"
           value={value.title}
-          maxLength={160}
+          maxLength={MAX_EVIDENCE_TITLE}
           guide={FIELD_GUIDANCE.title}
           placeholder={
             aiGuidance
@@ -1290,7 +1295,7 @@ function EvidenceEditor({
             hint="Up to 8"
             guide={FIELD_GUIDANCE.metrics}
             value={value.metrics}
-            maxItems={8}
+            maxItems={EVIDENCE_LIST_LIMITS.metrics.items}
             placeholder={"Only verified numbers\nHours to minutes"}
             onChange={(next) => update("metrics", next)}
           />
@@ -1300,7 +1305,7 @@ function EvidenceEditor({
             hint="Up to 20"
             guide={FIELD_GUIDANCE.skills}
             value={value.skills}
-            maxItems={20}
+            maxItems={EVIDENCE_LIST_LIMITS.skills.items}
             placeholder={"System design\nCI/CD"}
             onChange={(next) => update("skills", next)}
           />
@@ -1310,7 +1315,7 @@ function EvidenceEditor({
             hint="Up to 5"
             guide={FIELD_GUIDANCE.links}
             value={value.links}
-            maxItems={5}
+            maxItems={EVIDENCE_LIST_LIMITS.links.items}
             placeholder="https://github.com/..."
             onChange={(next) => update("links", next)}
           />

@@ -31,6 +31,21 @@ describe("counterState", () => {
   });
 });
 
+describe("counterState and saved values", () => {
+  it("counts repeated items once, as saving does", () => {
+    expect(counterState("One\none\ntwo", { items: 2 })).toMatchObject({
+      count: 2,
+      tone: "near",
+    });
+  });
+
+  it("states minimum lengths and that commas split lists", () => {
+    expect(FIELD_GUIDANCE.title.why).toContain("At least 2 characters");
+    expect(FIELD_GUIDANCE.actions.why).toContain("At least 12 characters");
+    expect(FIELD_GUIDANCE.excludedClaims.why).toContain("Commas");
+  });
+});
+
 describe("FIELD_GUIDANCE", () => {
   it("covers every guided field with a purpose and an example", () => {
     expect(Object.keys(FIELD_GUIDANCE).sort()).toEqual(

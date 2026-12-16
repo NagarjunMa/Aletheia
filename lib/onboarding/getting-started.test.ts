@@ -108,6 +108,12 @@ describe("gettingStartedSteps", () => {
     ).toMatch(/Suggest claims/);
   });
 
+  it("does not promise that notes use claims only", () => {
+    const claims = step(none, "claims");
+    expect(claims.why).toContain("facts you have approved");
+    expect(claims.detail.join(" ")).not.toContain("is used for");
+  });
+
   it("leaves out the claims step when claims are switched off", () => {
     const off = gettingStartedSteps({
       ...everything,

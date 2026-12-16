@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, ChevronDown, Circle, CircleDot } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -11,18 +11,20 @@ import {
 } from "@/lib/onboarding/getting-started";
 import {
   useStoredValue,
-  writeForNextVisit,
   writeStoredValue,
 } from "@/lib/onboarding/use-stored-value";
 import FirstVisitTour, { TOUR_REPLAY_EVENT } from "./FirstVisitTour";
 import styles from "./dashboard.module.css";
 
-// "" shows the list; "collapsed" the chip; "open" was reopened by the user;
+// "" shows the list; "collapsed" the chip; "open" came from the header links;
 // "acknowledged" means setup finished once and the list stays away.
 const listKey = (ownerId: string) => `aletheia.gettingStarted.${ownerId}`;
 const tourKey = (ownerId: string) => `aletheia.tour.${ownerId}`;
 const extensionKey = (ownerId: string) =>
   `aletheia.extensionInstalled.${ownerId}`;
+// Controls that replace one another share an id, so focus can follow them.
+const TOGGLE_ID = "getting-started-toggle";
+const REOPEN_ID = "getting-started-reopen";
 
 /** Header controls that bring the checklist or the tour back. */
 export function GuideLinks({ ownerId }: { ownerId: string }) {
@@ -30,6 +32,7 @@ export function GuideLinks({ ownerId }: { ownerId: string }) {
   return (
     <>
       <button
+        id={REOPEN_ID}
         type="button"
         className={styles.quietButton}
         onClick={() => {
@@ -98,32 +101,57 @@ export default function GettingStarted({
     ...input,
     extensionSeen: input.extensionSeen || installed,
   });
-  const celebrate = stored !== null && allDone && stored !== "open";
+  const finishedNow =
+    stored !== null &&
+    allDone &&
+    stored !== "open" &&
+    stored !== "acknowledged";
+  // "You're set up" shows once: it is held here while storage already says so.
+  const [celebrating, setCelebrating] = useState(false);
+  if (finishedNow && !celebrating) setCelebrating(true);
+  const celebrate = celebrating && allDone && stored !== "open";
+  const focusNext = useRef<string | null>(null);
 
-  // "You're set up" shows once: later visits start acknowledged.
   useEffect(() => {
-    if (celebrate && stored !== "acknowledged")
-      writeForNextVisit(listKey(ownerId), "acknowledged");
-  }, [celebrate, stored, ownerId]);
+    if (finishedNow) writeStoredValue(listKey(ownerId), "acknowledged");
+    // A header reopen of unfinished setup is just the normal list.
+    else if (stored === "open" && !allDone)
+      writeStoredValue(listKey(ownerId), "");
+  }, [finishedNow, stored, allDone, ownerId]);
+
+  useEffect(() => {
+    if (!focusNext.current) return;
+    document.getElementById(focusNext.current)?.focus();
+    focusNext.current = null;
+  });
 
   if (stored === null) return null;
 
-  const set = (value: string) => writeStoredValue(listKey(ownerId), value);
+  const set = (value: string, focus: string) => {
+    focusNext.current = focus;
+    writeStoredValue(listKey(ownerId), value);
+  };
   const summary = `Getting started · ${completed} of ${total}`;
   let view = null;
-  if (stored === "acknowledged") view = null;
-  else if (celebrate)
+  if (celebrate)
     view = (
       <div id="getting-started" className={styles.startedChip}>
         <p role="status">
           <CheckCircle2 size={16} aria-hidden="true" />
           You&rsquo;re set up
         </p>
-        <button type="button" onClick={() => set("acknowledged")}>
+        <button
+          type="button"
+          onClick={() => {
+            setCelebrating(false);
+            set("acknowledged", REOPEN_ID);
+          }}
+        >
           Close
         </button>
       </div>
     );
+  else if (stored === "acknowledged") view = null;
   else if (stored === "collapsed")
     view = (
       <div
@@ -132,7 +160,7 @@ export default function GettingStarted({
         className={styles.startedChip}
       >
         <p>{summary}</p>
-        <button type="button" onClick={() => set("open")}>
+        <button id={TOGGLE_ID} type="button" onClick={() => set("", TOGGLE_ID)}>
           Show
         </button>
       </div>
@@ -150,8 +178,13 @@ export default function GettingStarted({
               Getting started · {completed} of {total} done
             </h2>
             <button
+              id={TOGGLE_ID}
               type="button"
-              onClick={() => set(allDone ? "acknowledged" : "collapsed")}
+              onClick={() =>
+                allDone
+                  ? set("acknowledged", REOPEN_ID)
+                  : set("collapsed", TOGGLE_ID)
+              }
             >
               Hide
             </button>
@@ -202,9 +235,10 @@ export default function GettingStarted({
                         {step.id === "extension" && (
                           <button
                             type="button"
-                            onClick={() =>
-                              writeStoredValue(extensionKey(ownerId), "1")
-                            }
+                            onClick={() => {
+                              focusNext.current = TOGGLE_ID;
+                              writeStoredValue(extensionKey(ownerId), "1");
+                            }}
                           >
                             I&rsquo;ve installed it
                           </button>

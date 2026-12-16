@@ -19,7 +19,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     target: "claims",
     title: "Claims",
-    body: "Claims are the single facts notes are built from. This shows how many projects have them.",
+    body: "Claims are short single facts your notes can use. This shows how many projects have them.",
   },
   {
     target: "extension",

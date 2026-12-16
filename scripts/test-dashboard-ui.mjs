@@ -892,6 +892,40 @@ try {
     await expect(p.locator("[data-tour-active]")).toHaveCount(0);
     await p.close();
   });
+  await check("a reopened list still finishes, and says so once", async () => {
+    const p = await guidePage(1280, "resume_first&claims=auto");
+    await guide(p).getByRole("button", { name: "Hide" }).click();
+    await expect(guide(p).getByRole("button", { name: "Show" })).toBeFocused();
+    await guide(p).getByRole("button", { name: "Show" }).click();
+    await expect(guide(p).getByRole("button", { name: "Hide" })).toBeFocused();
+    await p.getByRole("button", { name: "Setup guide" }).click();
+    await p.evaluate(() => window.setFixture("set_up"));
+    await expect(guide(p)).toContainText("You’re set up");
+    // Leaving the dashboard and returning without a reload.
+    await p.evaluate(() => window.setFixture("set_up", "b"));
+    await p.evaluate(() => window.setFixture("set_up", "a"));
+    await expect(p.getByRole("heading", { level: 1 })).toContainText(
+      "Alex Morgan",
+    );
+    await expect(guide(p)).toHaveCount(0);
+    await p.close();
+  });
+  await check("an unclosed tour is not repeated or stealing focus", async () => {
+    const p = await guidePage(1280, "empty&claims=auto");
+    await expect(bubble(p)).toBeVisible();
+    await p.reload();
+    await expect(guide(p)).toBeVisible();
+    await p.waitForTimeout(200);
+    await expect(bubble(p)).toHaveCount(0);
+    await p.getByRole("button", { name: "Take the tour" }).click();
+    await expect(bubble(p)).toBeVisible();
+    const hide = guide(p).getByRole("button", { name: "Hide" });
+    await hide.focus();
+    await p.keyboard.press("Escape");
+    await expect(bubble(p)).toHaveCount(0);
+    await expect(hide).toBeFocused();
+    await p.close();
+  });
   await check("the guide and tour fit a phone", async () => {
     const p = await guidePage(375, "empty&claims=auto");
     await expect(bubble(p)).toBeVisible();

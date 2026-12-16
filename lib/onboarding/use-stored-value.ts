@@ -39,12 +39,6 @@ export function writeStoredValue(key: string, value: string) {
   listeners.forEach((listener) => listener());
 }
 
-/** Remembers a value for the next visit without changing what is on screen. */
-export function writeForNextVisit(key: string, value: string) {
-  memory.set(key, readStoredValue(key));
-  persist(key, value);
-}
-
 /** Per-browser convenience value; null on the server and first render. */
 export function useStoredValue(key: string): string | null {
   return useSyncExternalStore<string | null>(
