@@ -28,6 +28,7 @@ type Row = {
   file_size: number;
   parsed_text: string;
   storage_path: string | null;
+  review_source_verified?: boolean;
   is_primary: boolean;
   created_at: string;
   updated_at: string;
@@ -223,6 +224,18 @@ describe("resume service", () => {
       }),
     ]);
     expect(resumes[0]).not.toHaveProperty("parsed_text");
+  });
+
+  it.each([
+    [{ review_source_verified: true }, true],
+    [{ review_source_verified: false }, false],
+    [{ review_source_verified: true, storage_path: null }, false],
+  ])("reports whether %j can back a review", async (change, expected) => {
+    const { client } = createFakeSupabase({
+      rows: [{ ...baseRow, ...change }],
+    });
+    const [resume] = await listUserResumes(client as any, "user-1");
+    expect(resume?.review_verified).toBe(expected);
   });
 
   it("gets primary resume text from user_resumes", async () => {

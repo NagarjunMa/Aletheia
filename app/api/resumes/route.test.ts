@@ -38,6 +38,7 @@ const MOCK_RESUME = {
   updated_at: "2026-06-15T12:00:00Z",
   parsed_text_chars: 3913,
   has_storage_file: true,
+  review_verified: true,
 };
 
 function makeMultipart(): Request {

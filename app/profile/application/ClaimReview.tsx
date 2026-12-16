@@ -19,6 +19,7 @@ import {
   type ClaimView,
 } from "./claim-actions";
 import { claimsRunLabel } from "@/lib/candidate-profile/claims-prompt";
+import { RESUME_UPLOAD_AGAIN_MESSAGE } from "@/lib/candidate-profile/resume-availability";
 import {
   claimWarningMessages,
   submittableClaimCards,
@@ -40,6 +41,13 @@ type Card = {
   /** Text or kind changed since it was loaded. */
   edited: boolean;
 };
+
+/** A résumé the server refuses needs another upload, not a page reload. */
+function failureMessage(code: ClaimActionErrorCode, kind: ClaimSourceKind) {
+  return code === "CLAIMS_SOURCE_UNAVAILABLE" && kind === "resume"
+    ? RESUME_UPLOAD_AGAIN_MESSAGE
+    : MESSAGES[code];
+}
 
 const MESSAGES: Record<ClaimActionErrorCode, string> = {
   CLAIMS_DISABLED: "Claim review is not available right now.",
@@ -114,7 +122,10 @@ export default function ClaimReview({
           setCards(toCards(result.claims));
           setLoaded(true);
         } else {
-          setMessage({ text: MESSAGES[result.code], error: true });
+          setMessage({
+            text: failureMessage(result.code, sourceKind),
+            error: true,
+          });
         }
       } catch {
         if (active)
@@ -147,7 +158,10 @@ export default function ClaimReview({
     run(async () => {
       const result = await suggestClaims({ sourceKind, sourceId });
       if (!result.ok) {
-        setMessage({ text: MESSAGES[result.code], error: true });
+        setMessage({
+          text: failureMessage(result.code, sourceKind),
+          error: true,
+        });
         return;
       }
       hash.current = result.sourceHash;
@@ -167,7 +181,10 @@ export default function ClaimReview({
       const task = () => generateClaims({ sourceKind, sourceId });
       const result = await (enqueueClaimTask ? enqueueClaimTask(task) : task());
       if (!result.ok) {
-        setMessage({ text: MESSAGES[result.code], error: true });
+        setMessage({
+          text: failureMessage(result.code, sourceKind),
+          error: true,
+        });
         return;
       }
       hash.current = result.sourceHash;
@@ -197,7 +214,10 @@ export default function ClaimReview({
         decisions,
       });
       if (!result.ok) {
-        setMessage({ text: MESSAGES[result.code], error: true });
+        setMessage({
+          text: failureMessage(result.code, sourceKind),
+          error: true,
+        });
         return;
       }
       hash.current = result.sourceHash;

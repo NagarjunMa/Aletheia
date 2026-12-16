@@ -14,6 +14,8 @@ import {
   type ResumeQualityCode,
 } from "@/lib/resumes/contracts";
 import type { ResumeListItem } from "@/lib/resumes/service";
+import { listedResumeAvailability } from "@/lib/candidate-profile/resume-availability";
+import { useNotify } from "@/components/notifications/NotificationProvider";
 import { RESUME_LIMIT_TEXT } from "@/lib/onboarding/getting-started";
 
 type Props = {
@@ -156,12 +158,25 @@ export default function ResumeManager({ initialResumes, maxResumes }: Props) {
   const resumeHeading = useRef<HTMLHeadingElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const canceledUploadsRef = useRef(new Set<string>());
+  const notify = useNotify();
 
   const refreshResumes = async () => {
     const res = await fetch("/api/resumes", { method: "GET" });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error ?? "Could not refresh resumes");
-    setResumes(data.resumes ?? []);
+    const latest: ResumeListItem[] = data.resumes ?? [];
+    setResumes(latest);
+    return latest;
+  };
+
+  const confirmUpload = (latest: ResumeListItem[], id: unknown) => {
+    const saved = latest.find((resume) => resume.id === id);
+    if (saved)
+      notify({
+        kind: "resume_uploaded",
+        fileLabel: saved.label,
+        availability: listedResumeAvailability(saved),
+      });
   };
 
   const finalizeReservation = async (uploadId: string) => {
@@ -184,7 +199,7 @@ export default function ResumeManager({ initialResumes, maxResumes }: Props) {
         const result = data as FinalizeResumeUploadResponse & {
           status: "ready" | "warning";
         };
-        await refreshResumes();
+        confirmUpload(await refreshResumes(), result.resumeId);
         setStatus({
           type: result.status === "warning" ? "warning" : "success",
           message:
@@ -265,7 +280,10 @@ export default function ResumeManager({ initialResumes, maxResumes }: Props) {
         });
         return;
       }
-      await refreshResumes();
+      confirmUpload(
+        await refreshResumes(),
+        isObject(data.resume) ? data.resume.id : undefined,
+      );
       setStatus({
         type: "success",
         message:
@@ -394,7 +412,10 @@ export default function ResumeManager({ initialResumes, maxResumes }: Props) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not set primary");
-      await refreshResumes();
+      const latest = await refreshResumes();
+      const primary = latest.find((resume) => resume.id === id);
+      if (primary?.is_primary)
+        notify({ kind: "resume_primary_set", label: primary.label });
     } catch (err) {
       setResumes(previous);
       setStatus({
@@ -454,7 +475,11 @@ export default function ResumeManager({ initialResumes, maxResumes }: Props) {
   const atLimit = resumes.length >= maxResumes;
 
   return (
-    <section className="glass rounded-2xl p-6 space-y-5" aria-label="Resumes">
+    <section
+      id="resumes"
+      className="glass scroll-mt-6 rounded-2xl p-6 space-y-5"
+      aria-label="Resumes"
+    >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h3

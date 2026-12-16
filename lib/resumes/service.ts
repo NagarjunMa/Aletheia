@@ -6,6 +6,8 @@ import { parseResumeFile, validateResumeFile } from "./parser";
 export const RESUME_BUCKET = "user-resumes";
 export const MAX_RESUMES_PER_USER = 5;
 const log = createLogger("resume-service");
+const RESUME_FIELDS =
+  "id,label,file_name,file_mime,file_size,parsed_text,is_primary,storage_path,review_source_verified,created_at,updated_at,user_id" as const;
 
 export type ResumeListItem = Pick<
   Tables<"user_resumes">,
@@ -20,6 +22,8 @@ export type ResumeListItem = Pick<
 > & {
   parsed_text_chars: number;
   has_storage_file: boolean;
+  /** The stored text may back fact and claim review. */
+  review_verified: boolean;
 };
 
 export type ResumeUploadResult = {
@@ -32,9 +36,13 @@ type Supabase = SupabaseClient<Database>;
 function toListItem(
   row: Pick<
     Tables<"user_resumes">,
-    | keyof Omit<ResumeListItem, "parsed_text_chars" | "has_storage_file">
+    | keyof Omit<
+        ResumeListItem,
+        "parsed_text_chars" | "has_storage_file" | "review_verified"
+      >
     | "parsed_text"
     | "storage_path"
+    | "review_source_verified"
   >,
 ): ResumeListItem {
   return {
@@ -48,6 +56,7 @@ function toListItem(
     updated_at: row.updated_at,
     parsed_text_chars: row.parsed_text.length,
     has_storage_file: Boolean(row.storage_path),
+    review_verified: Boolean(row.storage_path) && row.review_source_verified,
   };
 }
 
@@ -70,9 +79,7 @@ export async function listUserResumes(
 ): Promise<ResumeListItem[]> {
   const { data, error } = await supabase
     .from("user_resumes")
-    .select(
-      "id,label,file_name,file_mime,file_size,parsed_text,is_primary,storage_path,created_at,updated_at,user_id",
-    )
+    .select(RESUME_FIELDS)
     .eq("user_id", userId)
     .order("is_primary", { ascending: false })
     .order("created_at", { ascending: false });
@@ -174,9 +181,7 @@ export async function uploadUserResume(
       review_source_verified: !parsed.truncated,
       is_primary: isPrimary,
     })
-    .select(
-      "id,label,file_name,file_mime,file_size,parsed_text,is_primary,storage_path,created_at,updated_at,user_id",
-    )
+    .select(RESUME_FIELDS)
     .single();
 
   if (insertError) {
@@ -200,9 +205,7 @@ export async function renameUserResume(
     .update({ label: label.trim().slice(0, 120) })
     .eq("user_id", userId)
     .eq("id", resumeId)
-    .select(
-      "id,label,file_name,file_mime,file_size,parsed_text,is_primary,storage_path,created_at,updated_at,user_id",
-    )
+    .select(RESUME_FIELDS)
     .single();
 
   if (error) throw error;
@@ -215,9 +218,7 @@ export async function setPrimaryUserResume(
 ): Promise<ResumeListItem> {
   const { data, error } = await supabase
     .rpc("set_primary_user_resume", { p_resume_id: resumeId })
-    .select(
-      "id,label,file_name,file_mime,file_size,parsed_text,is_primary,storage_path,created_at,updated_at,user_id",
-    )
+    .select(RESUME_FIELDS)
     .single();
 
   if (error) throw error;

@@ -91,7 +91,10 @@ describe("owner-scoped résumé review actions", () => {
     { row: { review_source_verified: false } },
   ])("blocks private or ineligible source access (%j)", async (options) => {
     const db = mockClient(options);
-    expect(await loadResumeFactReview()).toMatchObject({ ok: false });
+    expect(await loadResumeFactReview()).toMatchObject({
+      ok: false,
+      reason: "unverified",
+    });
     expect(await saveResumeFactReview(input)).toMatchObject({ ok: false });
     expect(db.update).not.toHaveBeenCalled();
   });

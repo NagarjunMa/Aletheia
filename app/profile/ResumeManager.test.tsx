@@ -44,6 +44,7 @@ const READY_RESUME = {
   updated_at: "2026-09-06T00:00:00.000Z",
   parsed_text_chars: 400,
   has_storage_file: true,
+  review_verified: true,
 };
 
 function jsonResponse(body: unknown, status = 200) {

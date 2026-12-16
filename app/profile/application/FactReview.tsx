@@ -84,8 +84,10 @@ export default function FactReview({
   );
   const [pending, startTransition] = useTransition();
 
+  // Opened for its claims, the claims panel takes focus instead.
+  const focusHeading = useRef(!claimsOpen);
   useEffect(() => {
-    heading.current?.focus();
+    if (focusHeading.current) heading.current?.focus();
   }, []);
   useEffect(() => {
     if (editing !== null) excerptInput.current?.focus();

@@ -41,10 +41,22 @@ import ResumeFactReview from "./ResumeFactReview";
 import ClaimsPrompt, { AutoClaimsPrompt } from "./ClaimsPrompt";
 import { generateClaims } from "./claim-actions";
 import {
-  claimsRunLabel,
+  claimsPill,
   shouldGenerateClaimsAfterSave,
+  type ClaimsPill,
   type ClaimsRunStatus,
 } from "@/lib/candidate-profile/claims-prompt";
+import {
+  useNotificationAction,
+  useNotificationHold,
+  useNotify,
+} from "@/components/notifications/NotificationProvider";
+import {
+  claimsFailureReason,
+  claimsRunMilestones,
+  type ClaimsRunResult,
+} from "@/lib/onboarding/milestones";
+import type { ResumeAvailability } from "@/lib/candidate-profile/resume-availability";
 import { evidenceEditorInput } from "@/lib/candidate-profile/evidence-editor-input";
 import {
   deleteCandidateEvidence,
@@ -68,6 +80,7 @@ type Props = {
   initialEvidence: CandidateEvidenceRecord[];
   hasPrimaryResume: boolean;
   uploadedPrimaryResumeId?: string;
+  resumeAvailability?: ResumeAvailability;
   /** Server flag AUTO_CLAIMS_ENABLED; off keeps the manual claims flow. */
   autoClaimsEnabled?: boolean;
 };
@@ -108,11 +121,14 @@ export default function ApplicationProfileEditor({
   initialEvidence,
   hasPrimaryResume,
   uploadedPrimaryResumeId,
+  resumeAvailability,
   autoClaimsEnabled = false,
 }: Props) {
   const router = useRouter();
   const autoClaims = claimsEnabled && autoClaimsEnabled;
+  const notify = useNotify();
   const [profile, setProfile] = useState(initialProfile);
+  const [savedProfile, setSavedProfile] = useState(initialProfile);
   const [evidence, setEvidence] = useState(initialEvidence);
   const [lastServerEvidence, setLastServerEvidence] = useState(initialEvidence);
   const [reviewId, setReviewId] = useState<string | null>(null);
@@ -143,6 +159,13 @@ export default function ApplicationProfileEditor({
   } | null>(null);
   const [claimsMessage, setClaimsMessage] = useState<string>();
   const claimQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const deletedIds = useRef(new Set<string>());
+  const formOpen = Boolean(editor || reviewId);
+  const profileDirty = useMemo(
+    () => JSON.stringify(profile) !== JSON.stringify(savedProfile),
+    [profile, savedProfile],
+  );
+  useNotificationHold(formOpen || profileDirty);
 
   /**
    * Every claim run on this page goes through one queue, so two runs for the
@@ -154,9 +177,24 @@ export default function ApplicationProfileEditor({
     return result;
   }
 
-  /** Runs one project at a time; never blocks a save or opens a review. */
-  function createClaims(records: CandidateEvidenceRecord[], bulk = false) {
-    if (!autoClaims || !records.length) return;
+  /**
+   * Runs one project at a time; never blocks a save or opens a review.
+   * `announced` means a notification already says the claims are starting.
+   */
+  function createClaims(
+    records: CandidateEvidenceRecord[],
+    { bulk = false, announced = false } = {},
+  ) {
+    const [first] = records;
+    if (!autoClaims || !first) return;
+    // One project gets its own result, with its name and claims.
+    const summary = bulk && records.length > 1;
+    if (!summary && !announced)
+      notify({
+        kind: "claims_started",
+        evidenceId: first.id,
+        title: first.title,
+      });
     setClaimsMessage(undefined);
     setClaimRuns((current) => ({
       ...current,
@@ -166,10 +204,12 @@ export default function ApplicationProfileEditor({
     }));
     if (bulk) setBulkClaimRun({ done: 0, total: records.length });
     void enqueueClaimTask(async () => {
-      let stopped = false;
+      let stopped: string | undefined;
+      const results: ClaimsRunResult[] = [];
       for (const [index, record] of records.entries()) {
-        const { id } = record;
+        const { id, title } = record;
         let status: ClaimsRunStatus = { state: "failed" };
+        let code = stopped;
         if (!stopped) {
           try {
             const result = await generateClaims({
@@ -185,24 +225,78 @@ export default function ApplicationProfileEditor({
                 // Remembered so unchanged text is not generated again.
                 source: evidenceReviewSource(record),
               };
+              results.push({ ...result, evidenceId: id, title });
             } else {
+              code = result.code;
               setClaimsMessage(result.error);
               // Later projects would fail the same way.
-              stopped =
+              if (
                 result.code === "CLAIMS_DAILY_LIMIT" ||
                 result.code === "CLAIMS_DISABLED" ||
-                result.code === "AUTH_REQUIRED";
+                result.code === "AUTH_REQUIRED"
+              )
+                stopped = result.code;
             }
           } catch {
             setClaimsMessage("Could not create claims. Try again later.");
           }
         }
+        if (status.state === "failed")
+          results.push({
+            ok: false,
+            evidenceId: id,
+            title,
+            reason: claimsFailureReason(code),
+          });
         setClaimRuns((current) => ({ ...current, [id]: status }));
         if (bulk) setBulkClaimRun({ done: index + 1, total: records.length });
       }
       if (bulk) setBulkClaimRun(null);
+      // A project deleted during the run has nothing left to confirm.
+      claimsRunMilestones(
+        results.filter(({ evidenceId }) => !deletedIds.current.has(evidenceId)),
+        summary,
+      ).forEach(notify);
     });
   }
+
+  /** The evidence library is collapsed by default. */
+  function showProjects(id?: string) {
+    if (!evidenceSection.current) return;
+    evidenceSection.current.open = true;
+    const target = id && document.getElementById(`project-${id}`);
+    (target || evidenceSection.current).scrollIntoView?.({ block: "start" });
+  }
+
+  function openReview(id: string, claims: boolean) {
+    setEvidenceNotice(null);
+    setClaimsIntentId(claims ? id : null);
+    setReviewId(id);
+    showProjects(id);
+  }
+
+  useNotificationAction((target) => {
+    if (target === "projects") return showProjects();
+    const [command, id] = target.split(":");
+    const item = evidence.find((entry) => entry.id === id);
+    if (!item) return;
+    if (command === "retry") return createClaims([item]);
+    if (command !== "claims" && command !== "facts") return;
+    if (command === "facts" && reviewId === item.id)
+      return document
+        .getElementById(`project-${item.id}`)
+        ?.scrollIntoView({ block: "start" });
+    if (formOpen || evidencePending) {
+      // Opening another form here would discard what the user is editing.
+      showProjects();
+      setEvidenceNotice({
+        type: "error",
+        message: `Save or close the open form first. Then open “${item.title}” below.`,
+      });
+      return;
+    }
+    openReview(item.id, command === "claims");
+  });
 
   useEffect(() => {
     if (window.location.hash === "#evidence" && evidenceSection.current)
@@ -232,11 +326,21 @@ export default function ApplicationProfileEditor({
       setProfileNotice(null);
       startProfileTransition(async () => {
         const result = await saveCandidateProfileCategory(category.id, profile);
-        setProfileNotice({
-          categoryId: category.id,
-          type: result.ok ? "success" : "error",
-          message: result.ok ? `${category.label} saved.` : result.error,
-        });
+        if (result.ok) {
+          // Other sections may still hold unsaved edits.
+          setSavedProfile((current) => ({
+            ...current,
+            ...Object.fromEntries(
+              category.fields.map((key) => [key, profile[key]]),
+            ),
+          }));
+          notify({ kind: "profile_saved", section: category.label });
+        } else
+          setProfileNotice({
+            categoryId: category.id,
+            type: "error",
+            message: result.error,
+          });
       });
     };
 
@@ -253,14 +357,23 @@ export default function ApplicationProfileEditor({
         }
 
         const saved = result.evidence;
-        if (
-          shouldGenerateClaimsAfterSave(
-            evidence.find(({ id }) => id === saved.id),
-            saved,
-            claimRuns[saved.id],
-          )
-        )
-          createClaims([saved]);
+        const previous = evidence.find(({ id }) => id === saved.id);
+        const claimsStarting =
+          autoClaims &&
+          shouldGenerateClaimsAfterSave(previous, saved, claimRuns[saved.id]);
+        const newlyConfirmed = saved.confirmed && !previous?.confirmed;
+        const project = { evidenceId: saved.id, title: saved.title };
+        notify(
+          newlyConfirmed
+            ? { kind: "project_confirmed", ...project, claimsStarting }
+            : {
+                kind: "project_saved",
+                ...project,
+                confirmed: saved.confirmed,
+              },
+        );
+        if (claimsStarting)
+          createClaims([saved], { announced: newlyConfirmed });
         setEvidence((items) =>
           items.some(({ id }) => id === saved.id)
             ? items.map((item) => (item.id === saved.id ? saved : item))
@@ -268,12 +381,8 @@ export default function ApplicationProfileEditor({
         );
         setEditor(null);
         if (!readFactReview(saved, saved.factReview).length) {
+          setClaimsIntentId(null);
           setReviewId(saved.id);
-        } else {
-          setEvidenceNotice({
-            type: "success",
-            message: "Evidence story saved.",
-          });
         }
       } catch {
         setEvidenceNotice({
@@ -307,10 +416,12 @@ export default function ApplicationProfileEditor({
         setEvidenceNotice({ type: "error", message: result.error });
         return;
       }
+      deletedIds.current.add(item.id);
       setEvidence((items) => items.filter((entry) => entry.id !== item.id));
-      setEvidenceNotice({
-        type: "success",
-        message: "Evidence story deleted.",
+      notify({
+        kind: "project_deleted",
+        evidenceId: item.id,
+        title: item.title,
       });
       router.refresh();
     } catch {
@@ -336,7 +447,7 @@ export default function ApplicationProfileEditor({
             onCreateAll={(ids) =>
               createClaims(
                 evidence.filter(({ id }) => ids.includes(id)),
-                true,
+                { bulk: true },
               )
             }
           />
@@ -598,17 +709,8 @@ export default function ApplicationProfileEditor({
         {claimsEnabled && !autoClaims && (
           <ClaimsPrompt
             evidence={evidence}
-            disabled={Boolean(editor || reviewId) || evidencePending}
-            onCreate={(id) => {
-              setEvidenceNotice(null);
-              setClaimsIntentId(id);
-              setReviewId(id);
-              // The review lives inside the collapsed evidence library.
-              if (evidenceSection.current) {
-                evidenceSection.current.open = true;
-                evidenceSection.current.scrollIntoView?.({ block: "start" });
-              }
-            }}
+            disabled={formOpen || evidencePending}
+            onCreate={(id) => openReview(id, true)}
           />
         )}
 
@@ -653,11 +755,7 @@ export default function ApplicationProfileEditor({
               <button
                 type="button"
                 data-tour="projects"
-                disabled={
-                  Boolean(editor || reviewId) ||
-                  evidencePending ||
-                  evidence.length >= 25
-                }
+                disabled={formOpen || evidencePending || evidence.length >= 25}
                 onClick={() =>
                   setEditor({ ...EMPTY_EVIDENCE, sortOrder: evidence.length })
                 }
@@ -676,6 +774,9 @@ export default function ApplicationProfileEditor({
               <ResumeFactReview
                 key={uploadedPrimaryResumeId}
                 resumeId={uploadedPrimaryResumeId}
+                {...(resumeAvailability && {
+                  availability: resumeAvailability,
+                })}
                 autoClaims={autoClaims}
                 enqueueClaimTask={enqueueClaimTask}
               />
@@ -710,15 +811,14 @@ export default function ApplicationProfileEditor({
                   return (
                     <article
                       key={item.id}
+                      id={`project-${item.id}`}
                       data-dashboard-surface="inset"
                       className="rounded-lg border border-accent/13 bg-background/42 p-4"
                     >
                       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                         <button
                           type="button"
-                          disabled={
-                            evidencePending || Boolean(editor || reviewId)
-                          }
+                          disabled={evidencePending || formOpen}
                           onClick={() => editEvidence(item)}
                           className="min-w-0 text-left"
                         >
@@ -738,21 +838,11 @@ export default function ApplicationProfileEditor({
                           <p className="mt-1 line-clamp-2 text-sm leading-6 text-muted-foreground">
                             {item.outcome || item.actions}
                           </p>
-                          {autoClaims && claimRuns[item.id] && (
-                            <span
-                              role="status"
-                              className="mt-2 block text-xs font-medium text-accent"
-                            >
-                              {claimsRunLabel(claimRuns[item.id]!)}
-                            </span>
-                          )}
                         </button>
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            disabled={
-                              evidencePending || Boolean(editor || reviewId)
-                            }
+                            disabled={evidencePending || formOpen}
                             onClick={() => editEvidence(item)}
                             className="rounded-lg border border-accent/14 px-3 py-2 text-xs font-semibold text-white hover:bg-accent/10"
                           >
@@ -779,13 +869,24 @@ export default function ApplicationProfileEditor({
                           <DeleteConfirmation
                             kind="evidence"
                             name={item.title}
-                            disabled={
-                              evidencePending || Boolean(editor || reviewId)
-                            }
+                            disabled={evidencePending || formOpen}
                             onConfirm={() => removeEvidence(item)}
                           />
                         </div>
                       </div>
+                      {claimsEnabled && (
+                        <ClaimsPillRow
+                          pill={claimsPill(item, claimRuns[item.id])}
+                          title={item.title}
+                          disabled={formOpen || evidencePending}
+                          onView={() => openReview(item.id, true)}
+                          onCreate={() =>
+                            autoClaims
+                              ? createClaims([item])
+                              : openReview(item.id, true)
+                          }
+                        />
+                      )}
                       {reviewId === item.id ? (
                         <FactReview
                           key={`${item.id}:${item.updatedAt}`}
@@ -798,8 +899,15 @@ export default function ApplicationProfileEditor({
                           onReload={() => router.refresh()}
                           onSaved={(saved) => {
                             // The review just confirmed this project.
-                            if (!item.confirmed && saved.confirmed)
-                              createClaims([saved]);
+                            if (!item.confirmed && saved.confirmed) {
+                              notify({
+                                kind: "project_confirmed",
+                                evidenceId: saved.id,
+                                title: saved.title,
+                                claimsStarting: autoClaims,
+                              });
+                              createClaims([saved], { announced: true });
+                            }
                             setEvidence((current) =>
                               current.map((entry) =>
                                 entry.id === saved.id ? saved : entry,
@@ -1359,6 +1467,52 @@ function EvidenceEditor({
         </button>
       </div>
     </form>
+  );
+}
+
+function ClaimsPillRow({
+  pill,
+  title,
+  disabled,
+  onView,
+  onCreate,
+}: {
+  pill: ClaimsPill | null;
+  title: string;
+  disabled: boolean;
+  onView: () => void;
+  onCreate: () => void;
+}) {
+  if (!pill) return null;
+  const shape =
+    "mt-3 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium";
+  const working = pill.state === "working";
+  // One button in every state, so starting a run never drops keyboard focus.
+  return (
+    <button
+      type="button"
+      disabled={disabled && !working}
+      aria-disabled={working}
+      onClick={
+        working ? undefined : pill.state === "create" ? onCreate : onView
+      }
+      className={`${shape} transition-colors hover:bg-accent/15 disabled:cursor-not-allowed disabled:opacity-50 ${
+        working
+          ? "cursor-default border-accent/20 text-muted-foreground"
+          : pill.state === "view"
+            ? "border-accent/30 bg-accent/10 text-accent"
+            : "border-amber-200/25 bg-amber-200/8 text-amber-100"
+      }`}
+    >
+      {pill.label}
+      {!working && (
+        <>
+          <span aria-hidden="true">·</span>
+          <span className="font-semibold">{pill.action}</span>
+        </>
+      )}
+      <span className="sr-only"> for {title}</span>
+    </button>
   );
 }
 

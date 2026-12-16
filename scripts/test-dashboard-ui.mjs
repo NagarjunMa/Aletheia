@@ -14,6 +14,9 @@ const globalCss = (
     from: cssPath,
   })
 ).css;
+/** A test provides an action through `window.mocks`; any other call fails. */
+const mockAction = (name) =>
+  `export async function ${name}(input){if(window.mocks?.${name})return window.mocks.${name}(input);throw new Error('Action outside test scope')}`;
 const output = await build({
   write: false,
   bundle: true,
@@ -21,10 +24,11 @@ const output = await build({
   jsx: "automatic",
   platform: "browser",
   // The real page reads these server flags; the browser bundle has no process.
+  // The page sets this global from its query string before the bundle loads.
   define: {
-    "process.env.NEXT_PUBLIC_CLAIM_INGESTION_ENABLED": '"false"',
-    "process.env.CLAIM_INGESTION_ENABLED": '"false"',
-    "process.env.AUTO_CLAIMS_ENABLED": '"false"',
+    "process.env.NEXT_PUBLIC_CLAIM_INGESTION_ENABLED": "testClaimsFlag",
+    "process.env.CLAIM_INGESTION_ENABLED": "testClaimsFlag",
+    "process.env.AUTO_CLAIMS_ENABLED": "testClaimsFlag",
   },
   outfile: "dashboard-test.js",
   stdin: {
@@ -74,8 +78,14 @@ createRoot(document.getElementById('root')).render(params.has('resume-manager')?
           namespace: "mock",
         }));
         api.onLoad({ filter: /^claim-actions$/, namespace: "mock" }, () => ({
-          contents:
-            "export async function suggestClaims(){throw new Error('Action outside test scope')};export async function generateClaims(){throw new Error('Action outside test scope')};export async function loadClaims(){throw new Error('Action outside test scope')};export async function saveClaimReview(){throw new Error('Action outside test scope')}",
+          contents: [
+            "suggestClaims",
+            "generateClaims",
+            "loadClaims",
+            "saveClaimReview",
+          ]
+            .map(mockAction)
+            .join(";"),
         }));
         api.onLoad({ filter: /^supabase$/, namespace: "mock" }, () => ({
           contents:
@@ -96,10 +106,7 @@ createRoot(document.getElementById('root')).render(params.has('resume-manager')?
               "loadResumeFactReview",
               "saveResumeFactReview",
             ]
-              .map(
-                (name) =>
-                  `export async function ${name}(){throw new Error('Action outside test scope')}`,
-              )
+              .map(mockAction)
               .join(";") +
             ";export async function deleteCandidateEvidence(id){(window.evidenceDeletes??=[]).push(id);return window.evidenceDeleteFailure?{ok:false,error:'Evidence could not be deleted.'}:{ok:true}}",
         }));
@@ -156,7 +163,7 @@ const server = createServer((req, res) => {
   } else {
     res.setHeader("Content-Type", "text/html");
     res.end(
-      '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Synthetic dashboard component checks</title><link rel="stylesheet" href="/style.css"><div id="root"></div><script type="module" src="/app.js"></script></html>',
+      '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Synthetic dashboard component checks</title><link rel="stylesheet" href="/style.css"><div id="root"></div><script>window.testClaimsFlag=String(new URLSearchParams(location.search).has("claims-on"))</script><script type="module" src="/app.js"></script></html>',
     );
   }
 });
@@ -705,7 +712,9 @@ try {
         });
       await expect(dialog).not.toBeVisible({ timeout: 3000 });
       await profile.mouse.up();
-      await expect(profile.getByText("Evidence story deleted.")).toBeVisible();
+      await expect(
+        profile.getByText("Project deleted", { exact: true }),
+      ).toBeVisible();
       assert.deepEqual(await profile.evaluate(() => window.evidenceDeletes), [
         "11111111-1111-4111-8111-111111111111",
       ]);
@@ -910,22 +919,25 @@ try {
     await expect(guide(p)).toHaveCount(0);
     await p.close();
   });
-  await check("an unclosed tour is not repeated or stealing focus", async () => {
-    const p = await guidePage(1280, "empty&claims=auto");
-    await expect(bubble(p)).toBeVisible();
-    await p.reload();
-    await expect(guide(p)).toBeVisible();
-    await p.waitForTimeout(200);
-    await expect(bubble(p)).toHaveCount(0);
-    await p.getByRole("button", { name: "Take the tour" }).click();
-    await expect(bubble(p)).toBeVisible();
-    const hide = guide(p).getByRole("button", { name: "Hide" });
-    await hide.focus();
-    await p.keyboard.press("Escape");
-    await expect(bubble(p)).toHaveCount(0);
-    await expect(hide).toBeFocused();
-    await p.close();
-  });
+  await check(
+    "an unclosed tour is not repeated or stealing focus",
+    async () => {
+      const p = await guidePage(1280, "empty&claims=auto");
+      await expect(bubble(p)).toBeVisible();
+      await p.reload();
+      await expect(guide(p)).toBeVisible();
+      await p.waitForTimeout(200);
+      await expect(bubble(p)).toHaveCount(0);
+      await p.getByRole("button", { name: "Take the tour" }).click();
+      await expect(bubble(p)).toBeVisible();
+      const hide = guide(p).getByRole("button", { name: "Hide" });
+      await hide.focus();
+      await p.keyboard.press("Escape");
+      await expect(bubble(p)).toHaveCount(0);
+      await expect(hide).toBeFocused();
+      await p.close();
+    },
+  );
   await check("the guide and tour fit a phone", async () => {
     const p = await guidePage(375, "empty&claims=auto");
     await expect(bubble(p)).toBeVisible();
@@ -967,6 +979,294 @@ try {
         path: resolve(screenshots, "field-help.png"),
         fullPage: true,
       });
+    await p.close();
+  });
+  const claimed = (n, extra = {}) => ({
+    ok: true,
+    sourceHash: "synthetic",
+    approved: n,
+    pending: 0,
+    discarded: 0,
+    judged: true,
+    replaced: 0,
+    claims: Array.from({ length: n }, (_, index) => ({
+      id: `claim-${index}`,
+      statement: `Synthetic claim ${index + 1}.`,
+      shortStatement: index ? null : "Short claim.",
+      kind: "action",
+      sourceField: "actions",
+      approved: true,
+      userEdited: false,
+      stale: false,
+      sortOrder: index,
+    })),
+    ...extra,
+  });
+  /** The real page with claims on; `results` answers each claims run in turn. */
+  async function claimsPage(results, query = "populated", width = 1280) {
+    const p = await page(width, `${query}&page-boundary=1&claims-on=1`);
+    await p.evaluate((queue) => {
+      window.claimRuns = [];
+      window.mocks = {
+        async generateClaims({ sourceId }) {
+          window.claimRuns.push(sourceId);
+          await new Promise((done) => setTimeout(done, 700));
+          return queue[Math.min(window.claimRuns.length, queue.length) - 1];
+        },
+        async loadClaims() {
+          const { sourceHash, claims = [] } = queue.at(-1);
+          return { ok: true, sourceHash, claims };
+        },
+        async saveCandidateEvidence(input) {
+          return {
+            ok: true,
+            evidence: {
+              ...input,
+              id: input.id ?? "55555555-5555-4555-8555-555555555555",
+              updatedAt: "2026-12-16T00:00:00.000Z",
+            },
+          };
+        },
+        async saveCandidateProfileCategory() {
+          return { ok: true };
+        },
+        async loadResumeFactReview() {
+          return window.resumeReview;
+        },
+      };
+    }, results);
+    await p.locator("#evidence > summary").click();
+    return p;
+  }
+  const toasts = (p) => p.getByRole("region", { name: /Notifications/u });
+  const project = (p, index = 0) => p.locator("#evidence article").nth(index);
+  async function addProject(p, confirmed) {
+    await p.getByRole("button", { name: "Add evidence" }).click();
+    await p.locator("#evidence-title").fill("Intake prototype");
+    await p
+      .locator("#evidence-actions")
+      .fill("I built an intake prototype for reviewers.");
+    if (confirmed)
+      await p.getByLabel("Confirm this evidence is accurate").check();
+    await p.getByRole("button", { name: "Save evidence" }).click();
+  }
+  await check(
+    "a claims run ends in a dialog that names the project and opens its claims",
+    async () => {
+      const p = await claimsPage([claimed(4)]);
+      const create = project(p).getByRole("button", {
+        name: /No claims yet.*Create/u,
+      });
+      await create.click();
+      await expect(toasts(p)).toContainText("Creating claims for");
+      await expect(project(p)).toContainText("Creating claims…");
+      await expect(
+        project(p).getByRole("button", { name: /Creating claims/u }),
+      ).toBeFocused();
+      const dialog = p.getByRole("dialog", { name: /Claims are ready for/u });
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toBeFocused();
+      await expect(dialog).toContainText("PRIVATE_SOURCE_CANARY");
+      await expect(dialog).toContainText("4 claims were created");
+      await expect(dialog.getByRole("listitem")).toHaveCount(3);
+      await expect(dialog).toContainText("1 has a short version");
+      await expect(p.getByText("Creating claims for")).toHaveCount(0);
+      if (screenshots)
+        await p.screenshot({ path: resolve(screenshots, "claims-ready.png") });
+      await dialog.getByRole("button", { name: "Done" }).click();
+      await expect(dialog).toHaveCount(0);
+      const view = project(p).getByRole("button", { name: /4 claims.*View/u });
+      await expect(view).toBeVisible();
+      await project(p, 1)
+        .getByRole("button", { name: /Create/u })
+        .click();
+      await dialog.getByRole("button", { name: "View claims" }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(
+        project(p, 1).getByRole("heading", { name: "Review claims" }),
+      ).toBeFocused();
+      await p.close();
+    },
+  );
+  await check("Escape closes the dialog and returns focus", async () => {
+    const p = await claimsPage([claimed(1)]);
+    await project(p)
+      .getByRole("button", { name: /Create/u })
+      .click();
+    const edit = project(p, 1).getByRole("button", { name: "Edit" });
+    await edit.focus();
+    const dialog = p.getByRole("dialog", { name: /Claims are ready/u });
+    await expect(dialog).toContainText("1 claim was created");
+    await p.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(edit).toBeFocused();
+    await p.close();
+  });
+  await check("a bulk run shows one summary dialog", async () => {
+    const p = await claimsPage([
+      claimed(2),
+      claimed(0, { pending: 3, judged: false }),
+    ]);
+    await p.getByRole("button", { name: "Create claims", exact: true }).click();
+    const dialog = p.getByRole("dialog");
+    await expect(dialog).toContainText("Claims created for 1 project");
+    await expect(dialog).toContainText("1 project has claims that need");
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await p.waitForTimeout(600);
+    await expect(dialog).toHaveCount(0);
+    await expect(project(p, 1)).toContainText("Claims need review");
+    await p.close();
+  });
+  await check("unchecked claims ask for a review", async () => {
+    const p = await claimsPage([claimed(0, { pending: 2, judged: false })]);
+    await project(p)
+      .getByRole("button", { name: /Create/u })
+      .click();
+    const dialog = p.getByRole("dialog", { name: /need your review/u });
+    await expect(dialog).toContainText("2 claims could not be checked");
+    await expect(
+      dialog.getByRole("button", { name: "Review claims" }),
+    ).toBeVisible();
+    await p.close();
+  });
+  await check("a failed run stays visible and can be retried", async () => {
+    const p = await claimsPage([
+      { ok: false, code: "CLAIMS_EXTRACTION_FAILED", error: "Failed." },
+      claimed(1),
+    ]);
+    await project(p)
+      .getByRole("button", { name: /Create/u })
+      .click();
+    await expect(toasts(p)).toContainText("Claims were not created for");
+    await toasts(p).getByRole("button", { name: "Try again" }).click();
+    await expect(
+      p.getByRole("dialog", { name: /Claims are ready/u }),
+    ).toBeVisible();
+    await expect(p.getByText("Claims were not created for")).toHaveCount(0);
+    assert.equal(await p.evaluate(() => window.claimRuns.length), 2);
+    await p.close();
+  });
+  await check("a draft project is confirmed as saved", async () => {
+    const p = await claimsPage([claimed(1)]);
+    await addProject(p, false);
+    await expect(toasts(p)).toContainText("Project saved as a draft");
+    await expect(toasts(p)).toContainText("“Intake prototype”");
+    assert.equal(await p.evaluate(() => window.claimRuns.length), 0);
+    await p.close();
+  });
+  await check("no dialog opens over an open form", async () => {
+    const p = await claimsPage([claimed(1)]);
+    await addProject(p, true);
+    await expect(toasts(p)).toContainText("Project confirmed");
+    // Saving opens the fact review, and then the editor.
+    await p.getByRole("button", { name: "Edit project details" }).click();
+    await expect(p.locator("#evidence-title")).toBeVisible();
+    await expect(p.getByText("Creating claims for")).toHaveCount(0);
+    await p.getByRole("heading", { name: /Build claims from proof/u }).focus();
+    await p.waitForTimeout(800);
+    await expect(p.getByRole("dialog")).toHaveCount(0);
+    await p.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(
+      p.getByRole("dialog", {
+        name: "Claims are ready for “Intake prototype”",
+      }),
+    ).toBeVisible();
+    await p.close();
+  });
+  await check("saving a profile section is confirmed", async () => {
+    const p = await claimsPage([claimed(1)]);
+    await p.getByRole("button", { name: "Save current work" }).click();
+    await expect(toasts(p)).toContainText("Current work saved");
+    // Saving one section does not release the hold for another's edits.
+    await p.locator("#candidate-logistics > summary").click();
+    await p.getByLabel("Location", { exact: true }).fill("Boston");
+    await p.getByRole("button", { name: "Save current work" }).click();
+    await project(p)
+      .getByRole("button", { name: /Create/u })
+      .click();
+    await expect(project(p)).toContainText("1 claim");
+    await p.waitForTimeout(600);
+    await expect(p.getByRole("dialog")).toHaveCount(0);
+    await p
+      .locator("#candidate-logistics")
+      .getByRole("button", { name: /^Save/u })
+      .click();
+    await expect(p.getByRole("dialog")).toContainText("Claims are ready");
+    await p.close();
+  });
+  await check("an unverified résumé asks for another upload", async () => {
+    const p = await claimsPage([claimed(1)], "resume_unverified");
+    const resume = p.getByRole("region", {
+      name: "Review facts from your résumé",
+    });
+    await expect(resume).toContainText("uploaded before fact review existed");
+    await expect(
+      resume.getByRole("link", { name: "Upload again" }),
+    ).toHaveAttribute("href", "/profile#resumes");
+    await expect(resume.getByRole("button")).toHaveCount(0);
+    await p.close();
+    // Listed as verified, but the server refuses it.
+    const refused = await claimsPage([claimed(1)]);
+    await refused.evaluate(() => {
+      window.resumeReview = {
+        ok: false,
+        reason: "unverified",
+        error: "This résumé was uploaded before fact review existed.",
+      };
+    });
+    const review = refused.getByRole("region", {
+      name: "Review facts from your résumé",
+    });
+    await expect(
+      review.getByRole("button", { name: "Review claims" }),
+    ).toBeVisible();
+    await review.getByRole("button", { name: "Show résumé" }).click();
+    await expect(
+      review.getByRole("link", { name: "Upload again" }),
+    ).toBeVisible();
+    await expect(review.getByRole("button")).toHaveCount(0);
+    await refused.close();
+  });
+  await check("setup steps are confirmed, but not on first load", async () => {
+    const p = await guidePage(1280, "empty&claims=auto");
+    await bubble(p).getByRole("button", { name: "Skip tour" }).click();
+    await expect(toasts(p).getByRole("listitem")).toHaveCount(0);
+    await p.evaluate(() => window.setFixture("resume_first"));
+    await expect(toasts(p)).toContainText(
+      "Step 1 of 5 done: Upload your résumé",
+    );
+    await p.evaluate(() => window.setFixture("set_up"));
+    const dialog = p.getByRole("dialog", { name: "You’re set up" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(dialog).toHaveCount(0);
+    await p.close();
+  });
+  await check("notifications fit a phone", async () => {
+    const p = await claimsPage([claimed(3)], "populated", 375);
+    await p.emulateMedia({ reducedMotion: "reduce" });
+    await project(p)
+      .getByRole("button", { name: /Create/u })
+      .click();
+    await expect(toasts(p)).toContainText("Creating claims");
+    if (screenshots)
+      await p.screenshot({ path: resolve(screenshots, "toast-phone.png") });
+    const dialog = p.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveCSS("animation-name", "none");
+    const box = await dialog.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 375);
+    if (screenshots)
+      await p.screenshot({ path: resolve(screenshots, "dialog-phone.png") });
+    await dialog.getByRole("button", { name: "Done" }).click();
+    assert.equal(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth,
+      ),
+      false,
+    );
+    if (screenshots)
+      await project(p).screenshot({ path: resolve(screenshots, "pill.png") });
     await p.close();
   });
   assert.deepEqual(errors, []);

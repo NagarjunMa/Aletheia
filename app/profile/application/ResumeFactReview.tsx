@@ -4,6 +4,12 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { CANDIDATE_FACT_KINDS } from "@/lib/candidate-profile/fact-review";
 import type { ResumeReviewChoice } from "@/lib/candidate-profile/resume-fact-review";
 import { loadResumeFactReview, saveResumeFactReview } from "./actions";
+import Link from "next/link";
+import {
+  useNotificationHold,
+  useNotify,
+} from "@/components/notifications/NotificationProvider";
+import type { ResumeAvailability } from "@/lib/candidate-profile/resume-availability";
 import ClaimReview, { type ClaimTaskQueue } from "./ClaimReview";
 
 const claimsEnabled =
@@ -19,10 +25,12 @@ const button =
 
 export default function ResumeFactReview({
   resumeId,
+  availability = { available: true },
   autoClaims = false,
   enqueueClaimTask,
 }: {
   resumeId: string;
+  availability?: ResumeAvailability;
   autoClaims?: boolean;
   enqueueClaimTask?: ClaimTaskQueue;
 }) {
@@ -34,6 +42,11 @@ export default function ResumeFactReview({
   const [claimsOpen, setClaimsOpen] = useState(false);
   const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
   const [pending, startTransition] = useTransition();
+  // The server has the last word, for example when the stored file is gone.
+  const [refused, setRefused] = useState<string>();
+  const unavailable = availability.available ? refused : availability.message;
+  const notify = useNotify();
+  useNotificationHold(Boolean(review) || claimsOpen);
   const editInput = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (editing !== null) editInput.current?.focus();
@@ -51,7 +64,8 @@ export default function ResumeFactReview({
       try {
         const result = await loadResumeFactReview();
         if (!result.ok) {
-          setNotice({ message: result.error, error: true });
+          if (result.reason === "unverified") setRefused(result.error);
+          else setNotice({ message: result.error, error: true });
           return;
         }
         setEntries([
@@ -118,11 +132,9 @@ export default function ResumeFactReview({
           return;
         }
         close();
-        setNotice({
-          message: facts.length
-            ? "Résumé facts saved."
-            : "Résumé facts removed.",
-        });
+        if (facts.length)
+          notify({ kind: "resume_facts_reviewed", count: facts.length });
+        else setNotice({ message: "Résumé facts removed." });
       } catch {
         setNotice({
           message: "Could not save résumé facts. Try again.",
@@ -131,6 +143,28 @@ export default function ResumeFactReview({
       }
     });
   }
+
+  if (unavailable)
+    return (
+      <section
+        data-dashboard-surface="inset"
+        aria-labelledby={id}
+        className="mt-5 space-y-3 rounded-xl border border-accent/20 bg-background/55 p-4 sm:p-5"
+      >
+        <h3 id={id} className="font-semibold text-foreground">
+          Review facts from your résumé
+        </h3>
+        <p
+          role="status"
+          className="max-w-2xl text-sm leading-6 text-muted-foreground"
+        >
+          {unavailable}
+        </p>
+        <Link href="/profile#resumes" className={`${button} inline-flex`}>
+          Upload again
+        </Link>
+      </section>
+    );
 
   return (
     <section

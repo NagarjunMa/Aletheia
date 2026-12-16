@@ -151,3 +151,37 @@ export function claimsRunLabel(status: ClaimsRunStatus): string {
     return `${plural(pending)} ${pending === 1 ? "needs" : "need"} your review${replacing}`;
   return "No claims could be created from this text";
 }
+
+export type ClaimsPill =
+  | { state: "working"; label: string }
+  | { state: "view" | "review" | "create"; label: string; action: string };
+
+/** The lasting claims label on a project row; `null` before it is confirmed. */
+export function claimsPill(
+  item: CandidateEvidenceRecord,
+  run?: ClaimsRunStatus,
+): ClaimsPill | null {
+  if (!item.confirmed) return null;
+  if (run?.state === "working")
+    return { state: "working", label: claimsRunLabel(run) };
+  // A finished run counts only for the text it read.
+  const current =
+    run?.state === "done" && run.source === evidenceReviewSource(item)
+      ? run
+      : undefined;
+  const approved = item.approvedClaims?.length || current?.approved || 0;
+  if (approved)
+    return { state: "view", label: plural(approved), action: "View" };
+  if (current?.pending)
+    return { state: "review", label: "Claims need review", action: "Review" };
+  return {
+    state: "create",
+    label:
+      run?.state === "failed"
+        ? claimsRunLabel(run)
+        : current
+          ? "No claims found"
+          : "No claims yet",
+    action: run?.state === "failed" || current ? "Try again" : "Create",
+  };
+}

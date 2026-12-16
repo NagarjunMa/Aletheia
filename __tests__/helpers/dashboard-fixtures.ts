@@ -163,6 +163,7 @@ export function dashboardFixture(
                 updated_at: "2026-11-01T00:00:00Z",
                 parsed_text_chars: 2400,
                 has_storage_file: true,
+                review_verified: mode !== "resume_unverified",
               },
             ],
     recent:
