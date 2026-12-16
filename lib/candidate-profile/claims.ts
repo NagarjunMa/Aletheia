@@ -11,6 +11,12 @@ export const CLAIM_KINDS = [
 export type ClaimKind = (typeof CLAIM_KINDS)[number];
 export const MIN_CLAIM_STATEMENT = 12;
 export const MAX_CLAIM_STATEMENT = 200;
+/**
+ * Longest statement automatic claim generation may store. Needs the
+ * `candidate_claims_statement_400` migration; a statement is never trimmed.
+ */
+export const MAX_AUTO_CLAIM_STATEMENT = 400;
+export const MIN_SHORT_STATEMENT = 8;
 export const MAX_SHORT_STATEMENT = 90;
 export const MAX_APPROVED_CLAIMS_PER_SOURCE = 12;
 export const MAX_CLAIMS_PER_SOURCE = 24;
@@ -37,7 +43,7 @@ export const claimDraftSchema = z
     shortStatement: z
       .string()
       .trim()
-      .min(8)
+      .min(MIN_SHORT_STATEMENT)
       .max(MAX_SHORT_STATEMENT)
       .optional(),
     kind: z.enum(CLAIM_KINDS),
@@ -87,6 +93,16 @@ const numbersIn = (text: string) =>
       n.replace(/,/gu, "").replace(/%$/u, ""),
     ),
   );
+
+/** True when `text` holds a number that appears in no field of the source. */
+export function hasNumberOutsideSource(
+  text: string,
+  fields: Record<string, string>,
+): boolean {
+  const allowed = numbersIn(Object.values(fields).join("\n"));
+  for (const n of numbersIn(text)) if (!allowed.has(n)) return true;
+  return false;
+}
 
 export type ClaimVerification =
   | { ok: true; start: number; end: number }

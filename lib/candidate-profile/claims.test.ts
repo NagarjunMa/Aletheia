@@ -4,6 +4,7 @@ import {
   approvedClaimStatements,
   claimDraftSchema,
   claimSourceFields,
+  hasNumberOutsideSource,
   verifyClaimDraft,
   type ApprovedClaim,
 } from "./claims";
@@ -176,5 +177,15 @@ describe("approved claims as facts", () => {
   it("omits a missing short form", () => {
     const { shortStatement: _s, ...bare } = claim;
     expect(approvedClaimFacts([bare])).toHaveLength(1);
+  });
+});
+
+describe("numbers checked against the whole source", () => {
+  it("accepts a number from any field and rejects one in no field", () => {
+    expect(
+      hasNumberOutsideSource("I led 3 engineers and cut 40%.", fields),
+    ).toBe(false);
+    expect(hasNumberOutsideSource("I cut latency 45%.", fields)).toBe(true);
+    expect(hasNumberOutsideSource("I built a cache.", fields)).toBe(false);
   });
 });
