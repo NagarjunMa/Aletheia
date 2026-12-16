@@ -37,7 +37,7 @@ import DashboardPage from './app/dashboard/page';
 import ResumeManager from './app/profile/ResumeManager';
 function ResumeBoundary(){return <div className="product-shell"><ResumeManager initialResumes={dashboardFixture().resumes} maxResumes={3}/></div>;}
 function PageBoundary(){const[view,setView]=useState(null);useEffect(()=>{let active=true;DashboardPage().then(value=>{if(active)setView(value)});return()=>{active=false}},[]);return view;}
-function App(){ const [state,setState]=useState({mode:new URLSearchParams(location.search).get('mode')||'populated',owner:'a'});useEffect(()=>{window.setFixture=(mode,owner='a')=>setState({mode,owner});window.refreshFixture=()=>setState({mode:window.refreshMode||'empty',owner:'a'});},[]);const data=dashboardFixture(state.mode,state.owner);return <DashboardView key={state.owner} ownerId={state.owner} name={data.profileName} email={state.owner+'@example.test'} data={data} candidateEditor={<p>Saved candidate details are editable here.</p>}/>;}const params=new URLSearchParams(location.search);
+function App(){ const [state,setState]=useState({mode:new URLSearchParams(location.search).get('mode')||'populated',owner:'a'});useEffect(()=>{window.setFixture=(mode,owner='a')=>setState({mode,owner});window.refreshFixture=()=>setState({mode:window.refreshMode||'empty',owner:'a'});},[]);const data=dashboardFixture(state.mode,state.owner);return <DashboardView key={state.owner} claims={new URLSearchParams(location.search).get('claims')||'off'} ownerId={state.owner} name={data.profileName} email={state.owner+'@example.test'} data={data} candidateEditor={<p>Saved candidate details are editable here.</p>}/>;}const params=new URLSearchParams(location.search);
 createRoot(document.getElementById('root')).render(params.has('resume-manager')?<ResumeBoundary/>:params.has('page-boundary')?<PageBoundary/>:<App/>);`,
   },
   plugins: [
@@ -789,12 +789,153 @@ try {
     assert.ok(snapshot.includes("Profile completion"));
     assert.ok(snapshot.includes("Generation requests by channel"));
     assert.ok(!snapshot.includes("PRIVATE_SOURCE_CANARY"));
-    assert.equal(
-      await p.evaluate(() => localStorage.length + sessionStorage.length),
-      0,
-    );
+    // Only the setup guide's own content-free markers may be stored.
+    const stored = await p.evaluate(() => ({
+      local: Object.entries(localStorage),
+      session: sessionStorage.length,
+    }));
+    assert.equal(stored.session, 0);
+    for (const [key, value] of stored.local) {
+      assert.match(key, /^aletheia\.(gettingStarted|tour)\./u);
+      assert.match(value, /^(acknowledged|collapsed|open|seen)$/u);
+    }
     assert.deepEqual(errors, []);
   });
+  const guide = (p) => p.locator("#getting-started");
+  const bubble = (p) => p.getByRole("dialog");
+  async function guidePage(width, query) {
+    const p = await page(width, query);
+    await expect(p.getByRole("heading", { level: 1 })).toBeVisible();
+    return p;
+  }
+  await check(
+    "a new user gets the checklist and a skippable, replayable tour",
+    async () => {
+      const p = await guidePage(1280, "empty&claims=auto");
+      await expect(guide(p)).toContainText("Getting started · 0 of 5 done");
+      await expect(guide(p).locator("details[open]")).toContainText(
+        "PDF or TXT, up to 5 MB",
+      );
+      await expect(bubble(p)).toContainText("1 of 3");
+      await expect(bubble(p)).toBeFocused();
+      if (screenshots)
+        await p.screenshot({ path: resolve(screenshots, "tour-desktop.png") });
+      await bubble(p).getByRole("button", { name: "Next" }).click();
+      await expect(bubble(p)).toContainText("2 of 3");
+      await bubble(p).getByRole("button", { name: "Back" }).click();
+      await expect(bubble(p)).toContainText("1 of 3");
+      await bubble(p).getByRole("button", { name: "Skip tour" }).click();
+      await expect(bubble(p)).toHaveCount(0);
+      await p.reload();
+      await expect(guide(p)).toBeVisible();
+      await p.waitForTimeout(200);
+      await expect(bubble(p)).toHaveCount(0);
+      await p.getByRole("button", { name: "Take the tour" }).click();
+      await expect(bubble(p)).toContainText("1 of 3");
+      await p.keyboard.press("Escape");
+      await expect(bubble(p)).toHaveCount(0);
+      await p.close();
+    },
+  );
+  await check("the checklist collapses to a chip and reopens", async () => {
+    const p = await guidePage(1280, "resume_first&claims=auto");
+    await expect(guide(p)).toContainText("1 of 5 done");
+    await expect(bubble(p)).toHaveCount(0);
+    await guide(p).getByRole("button", { name: "Hide" }).click();
+    await expect(guide(p)).toContainText("Getting started · 1 of 5");
+    await expect(guide(p).locator("ol")).toHaveCount(0);
+    await p.reload();
+    await expect(guide(p).getByRole("button", { name: "Show" })).toBeVisible();
+    await guide(p).getByRole("button", { name: "Show" }).click();
+    await expect(guide(p).locator("ol > li")).toHaveCount(5);
+    await p.close();
+  });
+  await check("a finished setup says so once and can be reopened", async () => {
+    const p = await guidePage(1280, "set_up&claims=auto");
+    await expect(guide(p)).toContainText("You’re set up");
+    await expect(bubble(p)).toHaveCount(0);
+    await p.reload();
+    await expect(p.getByRole("button", { name: "Setup guide" })).toBeVisible();
+    await expect(guide(p)).toHaveCount(0);
+    await p.getByRole("button", { name: "Setup guide" }).click();
+    await expect(guide(p)).toContainText("5 of 5 done");
+    await p.close();
+  });
+  await check(
+    "the tour replays from a collapsed or finished guide",
+    async () => {
+      const p = await guidePage(1280, "resume_first&claims=auto");
+      await guide(p).getByRole("button", { name: "Hide" }).click();
+      await p.getByRole("button", { name: "Take the tour" }).click();
+      await expect(bubble(p)).toContainText("1 of 3");
+      await p.close();
+      const done = await guidePage(1280, "set_up&claims=auto");
+      await done.reload();
+      await expect(guide(done)).toHaveCount(0);
+      await done.getByRole("button", { name: "Take the tour" }).click();
+      await expect(bubble(done)).toContainText("1 of 3");
+      await done.close();
+    },
+  );
+  await check("the tour opens the real project section", async () => {
+    const p = await guidePage(1280, "empty&page-boundary=1");
+    await expect(bubble(p)).toContainText("1 of 4");
+    await bubble(p).getByRole("button", { name: "Next" }).click();
+    await bubble(p).getByRole("button", { name: "Next" }).click();
+    await expect(bubble(p)).toContainText("Projects");
+    const add = p.getByRole("button", { name: "Add evidence" });
+    await expect(add).toBeVisible();
+    await expect(add).toHaveAttribute("data-tour-active", "");
+    await bubble(p).getByRole("button", { name: "Next" }).click();
+    await bubble(p).getByRole("button", { name: "Done" }).click();
+    await expect(bubble(p)).toHaveCount(0);
+    await expect(p.locator("[data-tour-active]")).toHaveCount(0);
+    await p.close();
+  });
+  await check("the guide and tour fit a phone", async () => {
+    const p = await guidePage(375, "empty&claims=auto");
+    await expect(bubble(p)).toBeVisible();
+    const box = await bubble(p).boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 375);
+    assert.ok(box.y + box.height <= 1000);
+    assert.equal(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth,
+      ),
+      false,
+    );
+    if (screenshots)
+      await p.screenshot({ path: resolve(screenshots, "tour-phone.png") });
+    await p.keyboard.press("Escape");
+    if (screenshots)
+      await p.screenshot({
+        path: resolve(screenshots, "guide-phone.png"),
+        fullPage: true,
+      });
+    await p.close();
+  });
+  await check("an evidence counter turns over before saving", async () => {
+    const p = await guidePage(1280, "populated&page-boundary=1");
+    await p.locator("#evidence > summary").click();
+    await p.getByRole("button", { name: "Add evidence" }).click();
+    const metrics = p.locator("#evidence-metrics");
+    const counter = p.locator("#evidence-metrics-counter");
+    await metrics.fill("35% faster");
+    await expect(counter).toHaveText("1 / 8 items");
+    await metrics.fill("x".repeat(241));
+    await expect(counter).toContainText("over the limit");
+    await expect(metrics).toHaveAttribute(
+      "aria-describedby",
+      "evidence-metrics-help evidence-metrics-counter",
+    );
+    if (screenshots)
+      await p.screenshot({
+        path: resolve(screenshots, "field-help.png"),
+        fullPage: true,
+      });
+    await p.close();
+  });
+  assert.deepEqual(errors, []);
   console.log(
     `${checks} dashboard browser scenarios passed. Synthetic owners, no hosted auth/database/provider calls. Narrow 720px viewport covers the layout equivalent of 200% zoom on 1440px; manual browser zoom and VoiceOver remain separate.`,
   );

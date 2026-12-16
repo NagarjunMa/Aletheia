@@ -77,6 +77,7 @@ export default function ClaimsPrompt({
 
   return (
     <section
+      data-tour="claims"
       role="status"
       aria-labelledby="claims-prompt-title"
       className="mt-5 rounded-lg border border-accent/25 bg-accent/10 p-4"
@@ -224,6 +225,7 @@ export function AutoClaimsPrompt({
   if (progress.view === "review")
     return (
       <section
+        data-tour="claims"
         aria-label="Claims progress"
         className="rounded-lg border border-accent/20 bg-accent/7 px-4 py-2"
       >
@@ -241,6 +243,7 @@ export function AutoClaimsPrompt({
   if (progress.view === "chip")
     return (
       <section
+        data-tour="claims"
         aria-label="Claims progress"
         className="rounded-lg border border-accent/20 bg-accent/7 px-4 py-2"
       >
@@ -259,6 +262,7 @@ export function AutoClaimsPrompt({
 
   return (
     <section
+      data-tour="claims"
       aria-labelledby="auto-claims-prompt-title"
       className="rounded-lg border border-accent/25 bg-accent/10 p-4"
     >

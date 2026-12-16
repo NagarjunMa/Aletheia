@@ -20,6 +20,12 @@ import {
   rejectionLabels,
   dateLabel,
 } from "./dashboard-presentation";
+import GettingStarted, { GuideLinks } from "./GettingStarted";
+import {
+  gettingStartedInput,
+  RESUME_LIMIT_TEXT,
+  type ClaimsMode,
+} from "@/lib/onboarding/getting-started";
 import styles from "./dashboard.module.css";
 
 type Props = {
@@ -28,6 +34,7 @@ type Props = {
   email: string;
   data: DashboardData;
   candidateEditor: ReactNode;
+  claims?: ClaimsMode;
 };
 
 function MetricCard({
@@ -201,9 +208,21 @@ export default function DashboardView({
   email,
   data,
   candidateEditor,
+  claims = "off",
 }: Props) {
   const { metrics, application, resumes, recent } = data;
   const primary = resumes?.find((resume) => resume.is_primary);
+  // Unavailable data must not read as unfinished setup.
+  const setup =
+    application && resumes && metrics
+      ? gettingStartedInput({
+          hasPrimaryResume: Boolean(primary),
+          evidence: application.evidence,
+          claims,
+          savedDrafts: recent?.length ?? 0,
+          successfulRequests: metrics.activity.successfulRequests,
+        })
+      : null;
   return (
     <div className={`product-shell ${styles.shell}`}>
       <main className={styles.main}>
@@ -226,6 +245,7 @@ export default function DashboardView({
             </p>
           </div>
           <nav aria-label="Workspace actions" className={styles.headerActions}>
+            {setup && <GuideLinks ownerId={ownerId} />}
             <Link href="/settings" className={styles.quietButton}>
               <Settings size={15} aria-hidden="true" />
               Writing settings
@@ -233,6 +253,8 @@ export default function DashboardView({
             <SignOutButton />
           </nav>
         </header>
+
+        {setup && <GettingStarted ownerId={ownerId} input={setup} />}
 
         <ProfileBeam profile={metrics?.profile ?? null} />
 
@@ -264,6 +286,7 @@ export default function DashboardView({
         )}
 
         <section
+          data-tour="resume"
           aria-labelledby="resume-title"
           className={styles.resumeSection}
         >
@@ -287,6 +310,7 @@ export default function DashboardView({
                     ? primary.file_name
                     : "A résumé is optional when your current role and reviewed experience are ready."}
               </p>
+              <p className={styles.muted}>{RESUME_LIMIT_TEXT}.</p>
             </div>
             <div className={styles.resumeMeta}>
               {resumes !== null && (

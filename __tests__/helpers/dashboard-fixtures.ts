@@ -9,12 +9,15 @@ export function dashboardFixture(
   mode = "populated",
   owner = "a",
 ): DashboardData {
-  const empty = mode === "empty";
+  // "resume_first" is a new user who has only uploaded a résumé.
+  const empty = mode === "empty" || mode === "resume_first";
   const resumeBackground =
     mode === "resume_only" ||
     mode === "resume_removed" ||
     mode === "resume_outage";
-  const hasResume = !empty && mode !== "resume_removed" && mode !== "role_only";
+  const hasResume =
+    mode === "resume_first" ||
+    (!empty && mode !== "resume_removed" && mode !== "role_only");
   const profile = candidateProfileInputSchema.parse(
     empty
       ? {}
@@ -57,6 +60,14 @@ export function dashboardFixture(
           ]),
         };
       });
+  if (mode === "set_up")
+    for (const record of evidence)
+      record.approvedClaims = [
+        {
+          id: record.id,
+          statement: "I built TypeScript tools.",
+        } as NonNullable<CandidateEvidenceRecord["approvedClaims"]>[number],
+      ];
   const application = { profile, evidence };
   const counts = empty
     ? [0, 0, 0, 0]

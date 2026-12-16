@@ -14,6 +14,7 @@ import {
   type ResumeQualityCode,
 } from "@/lib/resumes/contracts";
 import type { ResumeListItem } from "@/lib/resumes/service";
+import { RESUME_LIMIT_TEXT } from "@/lib/onboarding/getting-started";
 
 type Props = {
   initialResumes: ResumeListItem[];
@@ -464,8 +465,11 @@ export default function ResumeManager({ initialResumes, maxResumes }: Props) {
             Resumes
           </h3>
           <p className="mt-1 text-sm text-[hsl(var(--muted-foreground))]">
-            Upload up to {maxResumes} PDF or TXT resumes and choose one default
-            for generation.
+            Upload up to {maxResumes} resumes and choose one default for
+            generation. {RESUME_LIMIT_TEXT}.
+          </p>
+          <p className="mt-1 text-sm text-[hsl(var(--muted-foreground))]">
+            After upload, review which lines can be used as facts.
           </p>
         </div>
         <div>
