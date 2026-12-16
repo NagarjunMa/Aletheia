@@ -21,7 +21,9 @@ story is selected. Every other case keeps the existing writer and verifier workf
    the safety, framing and excluded-claim rules pass.
 4. One judge call rates every sentence against its source and says whether each part of the question is
    answered. Weak answers get one rewrite and one more judge call; the others are left alone.
-5. Approvals, motivation and goals are checked again before the answers are sent.
+5. A sentence that stays untrue and rests on one claim can be replaced by that claim word for word, and
+   an untrue ending can be removed. The judge must pass that exact text before it is sent.
+6. Approvals, motivation and goals are checked again before the answers are sent.
 
 The user's motivation and goals are never evidence of work, and text that fails the injection, safety
 or exclusion checks is not used.
@@ -29,8 +31,9 @@ or exclusion checks is not used.
 ## Length
 
 An answer is as long as its question needs, up to 200 words. A lower limit stated in the question, such
-as "(75–150 words)", is enforced. Extensions before 1.0.41 reject anything outside 50 to 150 words, so
-they keep that range.
+as "(75–150 words)" or "Word limit: 100", is enforced. A character limit is turned into a safe word
+limit. Extensions before 1.0.41 reject anything outside 50 to 150 words, so they keep that range, and a
+question that asks for fewer words than that uses the existing workflow.
 
 ## What the user sees when a question cannot be answered
 
@@ -52,9 +55,25 @@ companies asked roughly 50 open written questions: about half on experience or t
 motivation or values, an eighth each on AI use and on failures or teamwork, and a few on opinions or
 design. Many had several parts and some stated a length. This is one hiring system, not a full survey.
 
+## Evidence
+
+Live on 2026-12-16: 18 requests (20 questions) based on those forms, 13 for an invented candidate and 5
+with one real profile, then the affected ones again after each round of fixes ($0.80 in total).
+
+- With the latest result for each request, 12 were answered and 6 were refused with a specific reason.
+  None ended in a 502; the first round had 6.
+- The invented answers were read against their claims. The judge had passed two small changes, "the
+  finance team" to "finance teams" and "wrote" to "write" and "maintained". The rules now name both,
+  and the rerun kept the claims' wording.
+- One question took 4 to 24 seconds.
+
+The fixes made after the independent review are covered by tests and have not been run live.
+
 ## Known limits
 
-- Not measured live. Judge verdicts vary between runs.
+- No single live run covers the final version. Judge verdicts vary between runs.
+- A question about a tool the claims do not show, such as Snowflake, is refused even when related work
+  exists.
 - "Why this company" answers match the user's general motivation to the job description. They do not
   contain a personal reason for that company.
 - One question that needs the user's input stops the whole batch until it is skipped or supported.

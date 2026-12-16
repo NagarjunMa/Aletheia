@@ -443,7 +443,12 @@ export async function generateYcApplication(
     const reviewedWorkflowRoute = reviewedWorkflowEnabled();
     const naturalReviewed = reviewedEvidence && reviewedWorkflowRoute;
     const citedAnswers =
-      isBatch && reviewedEvidence && citedAnswersApply(reviewedEvidence);
+      isBatch &&
+      reviewedEvidence &&
+      citedAnswersApply(reviewedEvidence, {
+        questions,
+        words: answerContract.words,
+      });
     if (reviewedEvidence)
       timing?.config({
         claimSelection: citedAnswers
@@ -1126,7 +1131,11 @@ export async function generateYcApplication(
           code: "INSUFFICIENT_GROUNDING",
           error: "More detail needed",
           ...citedAnswerGapGuidance(error, answerContract.specificGaps),
-          applicationProfileUrl: profileUrl(input.applicationBaseUrl, true),
+          // Motivation is edited on the profile page, everything else on a project.
+          applicationProfileUrl: profileUrl(
+            input.applicationBaseUrl,
+            error.gaps.some(({ need }) => need !== "motivation"),
+          ),
           ...compensation,
         },
         { status: 422, headers: input.corsHeaders },
