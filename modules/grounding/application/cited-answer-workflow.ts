@@ -12,7 +12,7 @@ import {
   decideAnswer,
   parseAnswerJudgements,
   parseAnswers,
-  withoutUntrueEnding,
+  trueVersion,
   type AnswerFix,
   type AnswerInput,
   type AnswerNeed,
@@ -210,11 +210,11 @@ export async function runCitedAnswers(
         state.ready = draft;
         delete state.need;
       } else if (!state.ready) {
-        // Kept only in case the rewrite is worse: true, but without its ending.
+        // Kept only in case no better draft follows.
         const trimmed =
           judgement.answered === "no"
             ? undefined
-            : withoutUntrueEnding(draft.sentences, judgement);
+            : trueVersion(draft.sentences, judgement, documents);
         const checked =
           trimmed &&
           checkAnswer(
