@@ -17,7 +17,13 @@ type Entry = ResumeReviewChoice & { source: string; selected: boolean };
 const button =
   "rounded-lg border border-accent/25 px-3 py-2 text-sm font-medium text-accent hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50";
 
-export default function ResumeFactReview({ resumeId }: { resumeId: string }) {
+export default function ResumeFactReview({
+  resumeId,
+  autoClaims = false,
+}: {
+  resumeId: string;
+  autoClaims?: boolean;
+}) {
   const id = useId();
   const [review, setReview] = useState<Review | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -303,6 +309,7 @@ export default function ResumeFactReview({ resumeId }: { resumeId: string }) {
             <ClaimReview
               sourceKind="resume"
               sourceId={resumeId}
+              autoClaims={autoClaims}
               onClose={() => setClaimsOpen(false)}
             />
           )}

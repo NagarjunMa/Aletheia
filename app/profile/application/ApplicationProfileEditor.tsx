@@ -26,7 +26,13 @@ import {
 } from "@/lib/candidate-profile/fact-review";
 import FactReview from "./FactReview";
 import ResumeFactReview from "./ResumeFactReview";
-import ClaimsPrompt from "./ClaimsPrompt";
+import ClaimsPrompt, { AutoClaimsPrompt } from "./ClaimsPrompt";
+import { generateClaims } from "./claim-actions";
+import {
+  claimsRunLabel,
+  shouldGenerateClaimsAfterSave,
+  type ClaimsRunStatus,
+} from "@/lib/candidate-profile/claims-prompt";
 import { evidenceEditorInput } from "@/lib/candidate-profile/evidence-editor-input";
 import {
   deleteCandidateEvidence,
@@ -50,6 +56,8 @@ type Props = {
   initialEvidence: CandidateEvidenceRecord[];
   hasPrimaryResume: boolean;
   uploadedPrimaryResumeId?: string;
+  /** Server flag AUTO_CLAIMS_ENABLED; off keeps the manual claims flow. */
+  autoClaimsEnabled?: boolean;
 };
 
 type Notice = { type: "success" | "error"; message: string } | null;
@@ -88,8 +96,10 @@ export default function ApplicationProfileEditor({
   initialEvidence,
   hasPrimaryResume,
   uploadedPrimaryResumeId,
+  autoClaimsEnabled = false,
 }: Props) {
   const router = useRouter();
+  const autoClaims = claimsEnabled && autoClaimsEnabled;
   const [profile, setProfile] = useState(initialProfile);
   const [evidence, setEvidence] = useState(initialEvidence);
   const [lastServerEvidence, setLastServerEvidence] = useState(initialEvidence);
@@ -112,6 +122,59 @@ export default function ApplicationProfileEditor({
   const evidencePending = savingEvidence || deletingEvidence;
   const evidenceHeading = useRef<HTMLHeadingElement>(null);
   const evidenceSection = useRef<HTMLDetailsElement>(null);
+  const [claimRuns, setClaimRuns] = useState<Record<string, ClaimsRunStatus>>(
+    {},
+  );
+  const [bulkClaimRun, setBulkClaimRun] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
+  const [claimsMessage, setClaimsMessage] = useState<string>();
+  const claimQueue = useRef<Promise<void>>(Promise.resolve());
+
+  /** Runs one project at a time; never blocks a save or opens a review. */
+  function createClaims(ids: string[], bulk = false) {
+    if (!autoClaims || !ids.length) return;
+    setClaimsMessage(undefined);
+    setClaimRuns((current) => ({
+      ...current,
+      ...Object.fromEntries(ids.map((id) => [id, { state: "working" }])),
+    }));
+    if (bulk) setBulkClaimRun({ done: 0, total: ids.length });
+    claimQueue.current = claimQueue.current.then(async () => {
+      let stopped = false;
+      for (const [index, id] of ids.entries()) {
+        let status: ClaimsRunStatus = { state: "failed" };
+        if (!stopped) {
+          try {
+            const result = await generateClaims({
+              sourceKind: "evidence",
+              sourceId: id,
+            });
+            if (result.ok) {
+              status = {
+                state: "done",
+                approved: result.approved,
+                pending: result.pending,
+              };
+            } else {
+              setClaimsMessage(result.error);
+              // Later projects would fail the same way.
+              stopped =
+                result.code === "CLAIMS_DAILY_LIMIT" ||
+                result.code === "CLAIMS_DISABLED" ||
+                result.code === "AUTH_REQUIRED";
+            }
+          } catch {
+            setClaimsMessage("Could not create claims. Try again later.");
+          }
+        }
+        setClaimRuns((current) => ({ ...current, [id]: status }));
+        if (bulk) setBulkClaimRun({ done: index + 1, total: ids.length });
+      }
+      if (bulk) setBulkClaimRun(null);
+    });
+  }
 
   useEffect(() => {
     if (window.location.hash === "#evidence" && evidenceSection.current)
@@ -162,6 +225,13 @@ export default function ApplicationProfileEditor({
         }
 
         const saved = result.evidence;
+        if (
+          shouldGenerateClaimsAfterSave(
+            evidence.find(({ id }) => id === saved.id),
+            saved,
+          )
+        )
+          createClaims([saved.id]);
         setEvidence((items) =>
           items.some(({ id }) => id === saved.id)
             ? items.map((item) => (item.id === saved.id ? saved : item))
@@ -227,6 +297,15 @@ export default function ApplicationProfileEditor({
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
       <div className="space-y-6">
+        {autoClaims && (
+          <AutoClaimsPrompt
+            evidence={evidence}
+            disabled={evidencePending}
+            run={bulkClaimRun}
+            {...(claimsMessage && { message: claimsMessage })}
+            onCreateAll={(ids) => createClaims(ids, true)}
+          />
+        )}
         <div className="space-y-3">
           <ProfileSection
             category={PROFILE_CATEGORY_OPTIONS[0]}
@@ -476,7 +555,7 @@ export default function ApplicationProfileEditor({
           </ProfileSection>
         </div>
 
-        {claimsEnabled && (
+        {claimsEnabled && !autoClaims && (
           <ClaimsPrompt
             evidence={evidence}
             disabled={Boolean(editor || reviewId) || evidencePending}
@@ -554,6 +633,7 @@ export default function ApplicationProfileEditor({
               <ResumeFactReview
                 key={uploadedPrimaryResumeId}
                 resumeId={uploadedPrimaryResumeId}
+                autoClaims={autoClaims}
               />
             )}
 
@@ -614,6 +694,14 @@ export default function ApplicationProfileEditor({
                           <p className="mt-1 line-clamp-2 text-sm leading-6 text-muted-foreground">
                             {item.outcome || item.actions}
                           </p>
+                          {autoClaims && claimRuns[item.id] && (
+                            <span
+                              role="status"
+                              className="mt-2 block text-xs font-medium text-accent"
+                            >
+                              {claimsRunLabel(claimRuns[item.id]!)}
+                            </span>
+                          )}
                         </button>
                         <div className="flex flex-wrap items-center gap-2">
                           <button
@@ -659,10 +747,14 @@ export default function ApplicationProfileEditor({
                           key={`${item.id}:${item.updatedAt}`}
                           evidence={item}
                           initialClaimsOpen={claimsIntentId === item.id}
+                          autoClaims={autoClaims}
                           onClose={() => closeReview(item.id)}
                           onEdit={() => editEvidence(item)}
                           onReload={() => router.refresh()}
                           onSaved={(saved) => {
+                            // The review just confirmed this project.
+                            if (!item.confirmed && saved.confirmed)
+                              createClaims([saved.id]);
                             setEvidence((current) =>
                               current.map((entry) =>
                                 entry.id === saved.id ? saved : entry,

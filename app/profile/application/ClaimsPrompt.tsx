@@ -1,8 +1,12 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { CheckCircle2 } from "lucide-react";
 import type { CandidateEvidenceRecord } from "@/lib/candidate-profile/service";
-import { claimsPromptState } from "@/lib/candidate-profile/claims-prompt";
+import {
+  claimsProgress,
+  claimsPromptState,
+} from "@/lib/candidate-profile/claims-prompt";
 
 const STORAGE_KEY = "aletheia.claimsPrompt.dismissedCount";
 
@@ -110,6 +114,160 @@ export default function ClaimsPrompt({
         >
           Not now
         </button>
+      </div>
+    </section>
+  );
+}
+
+const COMPLETE_NOTICE_MS = 5000;
+const primaryButton =
+  "rounded-lg border border-primary/25 bg-primary/10 px-4 py-2 text-sm font-semibold text-foreground transition hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45";
+const quietButton =
+  "rounded-lg px-3 py-2 text-sm text-accent focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45";
+
+function ProgressBar({ percent, label }: { percent: number; label: string }) {
+  return (
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+      className="h-1.5 overflow-hidden rounded-full bg-white/8"
+    >
+      <div
+        className="h-full rounded-full bg-accent/78 transition-[width] motion-reduce:transition-none"
+        style={{ width: `${percent}%` }}
+      />
+    </div>
+  );
+}
+
+/**
+ * Automatic claims progress, shown at the top of the profile. "Create claims"
+ * generates claims for every project that needs them; nothing opens a review.
+ * "Not now" collapses the prompt to one line but keeps the count visible.
+ */
+export function AutoClaimsPrompt({
+  evidence,
+  disabled,
+  run,
+  message,
+  onCreateAll,
+}: {
+  evidence: CandidateEvidenceRecord[];
+  disabled: boolean;
+  /** Bulk run in progress: projects finished so far out of the total. */
+  run: { done: number; total: number } | null;
+  message?: string;
+  onCreateAll: (_evidenceIds: string[]) => void;
+}) {
+  const dismissedCount = useSyncExternalStore<number | null>(
+    subscribe,
+    getSnapshot,
+    () => null,
+  );
+  const progress = claimsProgress(evidence, dismissedCount ?? 0);
+
+  // "All projects have claims" appears only after watching the last one finish.
+  const [lastNeeding, setLastNeeding] = useState(progress.needing);
+  const [justCompleted, setJustCompleted] = useState(false);
+  if (lastNeeding !== progress.needing) {
+    setLastNeeding(progress.needing);
+    setJustCompleted(lastNeeding > 0 && progress.needing === 0);
+  }
+  useEffect(() => {
+    if (!justCompleted) return;
+    const timer = window.setTimeout(
+      () => setJustCompleted(false),
+      COMPLETE_NOTICE_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [justCompleted]);
+
+  if (dismissedCount === null || progress.view === "hidden") return null;
+  if (progress.view === "complete")
+    return justCompleted ? (
+      <p
+        role="status"
+        className="flex items-center gap-2 rounded-lg border border-accent/25 bg-accent/10 px-4 py-2.5 text-sm font-medium text-foreground"
+      >
+        <CheckCircle2 className="h-4 w-4 text-accent" aria-hidden={true} />
+        All projects have claims
+      </p>
+    ) : null;
+
+  const working = run
+    ? `Creating claims… ${Math.min(run.done + 1, run.total)} of ${run.total}`
+    : null;
+  const create = (
+    <button
+      type="button"
+      disabled={disabled || Boolean(run)}
+      onClick={() => onCreateAll(progress.needingIds)}
+      className={progress.view === "chip" ? quietButton : primaryButton}
+    >
+      Create claims
+    </button>
+  );
+  const status = (working || message) && (
+    <p role="status" className="text-sm text-muted-foreground">
+      {working ?? message}
+    </p>
+  );
+
+  if (progress.view === "chip")
+    return (
+      <section
+        aria-label="Claims progress"
+        className="rounded-lg border border-accent/20 bg-accent/7 px-4 py-2"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <p className="text-sm font-medium text-foreground">
+            {progress.label}
+          </p>
+          {working ? status : create}
+        </div>
+        <div className="mt-2">
+          <ProgressBar percent={progress.percent} label={progress.label} />
+        </div>
+        {!working && message && <div className="mt-2">{status}</div>}
+      </section>
+    );
+
+  return (
+    <section
+      aria-labelledby="auto-claims-prompt-title"
+      className="rounded-lg border border-accent/25 bg-accent/10 p-4"
+    >
+      <h3
+        id="auto-claims-prompt-title"
+        className="text-base font-semibold text-foreground"
+      >
+        Turn your projects into claims
+      </h3>
+      <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+        Claims are short statements taken only from what you wrote, each keeping
+        its own conditions and numbers. Aletheia checks every claim against your
+        text before using it, and you can edit or delete any of them.
+      </p>
+      <p className="mt-3 text-sm font-medium text-foreground">
+        {progress.label}
+      </p>
+      <div className="mt-2 max-w-md">
+        <ProgressBar percent={progress.percent} label={progress.label} />
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {create}
+        <button
+          type="button"
+          disabled={Boolean(run)}
+          onClick={() => writeDismissedCount(progress.needing)}
+          className={quietButton}
+        >
+          Not now
+        </button>
+        {status}
       </div>
     </section>
   );
