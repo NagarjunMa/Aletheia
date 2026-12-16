@@ -7,7 +7,8 @@ Everything is behind two flags that default off.
 ## Contract
 
 - `candidate_claims` stores atomic claims for one project (`evidence_id`) or
-  one résumé (`resume_id`). Each row has a 12–200 character `statement`, an
+  one résumé (`resume_id`). Each row has a 12–200 character `statement`
+  (12–400 once the automatic-claims migration is applied), an
   optional short form of at most 90 characters, a `kind`, the source field and
   span, a `source_hash` of the reviewed source, `user_edited` and `approved_at`.
 - `claim_extraction_usage` counts extractions per user per day. Users can read
@@ -19,8 +20,10 @@ Everything is behind two flags that default off.
   source changed). Editing a project or replacing a résumé sets
   `approved_at = null` through a trigger; claims are never deleted. A claim
   approved against an older `source_hash` is not delivered.
-- Extraction runs only when the user clicks "Suggest claims". Nothing is
-  approved automatically. At most 12 approved and 24 total claims per source.
+- With `AUTO_CLAIMS_ENABLED` off, extraction runs only when the user clicks
+  "Suggest claims" and nothing is approved automatically. At most 12 approved
+  and 24 total claims per source. With the flag on, see
+  [Automatic claims](#automatic-claims).
 
 ## Flags and cap
 
@@ -63,6 +66,130 @@ depends on the public flag only, so both flags must change together. Known
 limits: it cannot see the server flag, it does not cover the résumé (the editor
 does not receive résumé claim status), and it does not detect claims
 invalidated by an edit until the page reloads with fresh data.
+
+## Automatic claims
+
+Risk: Critical — a second model call and automatic approval of model-written
+text that reaches outreach. Behind the server flag `AUTO_CLAIMS_ENABLED`
+(default off), which also needs `CLAIM_INGESTION_ENABLED`. With the flag off,
+every action, prompt and screen behaves as described above.
+
+Product rule: a claim contains only information the user entered in the
+project (title, context, actions, outcome, metrics, skills) or résumé. Nothing
+essential (condition, qualifier, scope, number) is cropped to fit a length and
+nothing is added. Length limits are targets, not reasons to change content.
+
+### Why
+
+One run on 7 real projects (2026-12-16): 79 claims were generated. An
+independent judge rated 64 of 67 faithful and found 0 with added information.
+The extractor discarded 43 of the 79 for format reasons, not faithfulness:
+
+| Reason                                                    | Count |
+| --------------------------------------------------------- | ----- |
+| Short version over 90 characters (whole claim dropped)    | 39    |
+| Statement over 200 characters                             | 9     |
+| Span not copied exactly                                   | 6     |
+| Number present in the evidence but not in the quoted span | 4     |
+
+Regex qualifier and name checks blocked 10 or more faithful claims and missed
+1 of 3 judge-flagged claims. Meaning is therefore checked by a model judge.
+
+### Behavior
+
+- `generateClaims({ sourceKind, sourceId })` has the same authentication,
+  ownership check and daily quota as `suggestClaims`. One run reserves one
+  quota unit and makes at most two model calls: extraction, then the judge.
+- Extraction (`extractClaimsWithRepair`) repairs format problems instead of
+  rejecting the claim:
+  - A short statement outside 8–90 characters is dropped; the claim is kept.
+  - A statement up to 400 characters is kept whole. It is never trimmed. Over
+    400 it is rejected. The prompt asks the model to split long statements.
+  - Each number in the statement must appear in some field of the source, or
+    the claim is rejected. If only the short statement has such a number, only
+    the short statement is dropped.
+  - A span is located exactly, then with the tolerant matcher (curly quotes,
+    whitespace, compatibility forms). If it is not found, is too short, or does
+    not hold the claim's numbers, the claim is kept with a 0/0 span, so later
+    edits are checked against the whole source.
+  - Schema, unsafe-text and injection checks are unchanged.
+- The judge (`lib/ai/claim-judge.ts`) makes one strict forced-tool call at
+  temperature 0 with a 30-second timeout and no retries. Evidence and claims
+  are escaped inside `<user_input>`. It rates the statement and the short
+  statement separately as `faithful`, `adds_information`, `drops_condition` or
+  `changes_meaning`. A missing, malformed or duplicated verdict is not faithful.
+- Only a claim with a faithful statement is stored approved
+  (`approved_at = now()`, `user_edited = false`). A statement that is not
+  faithful is discarded. A short statement that is not faithful is stored as
+  null.
+- Fallback: if the judge errors, times out, is cut off, refuses or returns
+  unusable output, the extracted claims are stored as pending, as
+  `suggestClaims` does, and existing approved claims are left in place. Nothing
+  is approved without a faithful verdict.
+- Regeneration: rows with `user_edited = true` are never deleted or
+  overwritten, and an identical generated statement is skipped. Unedited rows,
+  pending or approved, are replaced by the new batch (insert first, then
+  delete). If the run stores nothing, existing rows stay.
+- Limits: 24 claims and 12 approved claims per source. Approved claims the
+  user edited count toward the 12. Faithful claims over the approved limit are
+  stored as pending, in extraction order.
+- Log event `candidate_claims.generate`: outcome, `judgeOutcome`
+  (`success`, `failed`, `invalid`, `skipped`), extracted, rejected, judged,
+  approved, pending and discarded counts, `shortsDropped`, the repair counts and
+  `durationMs`. No text is logged.
+
+### Triggers and screens
+
+- After a project is saved confirmed, or confirmed through fact review, the
+  browser calls `generateClaims` for it. The save does not wait. The entry shows
+  "Creating claims…" and then the result. An unchanged save of a project that
+  already has approved claims does not regenerate.
+- The prompt moves to the top of the profile editor and shows "X of Y projects
+  have claims" with a progress bar. "Create claims" runs every project that
+  needs claims, one at a time, and opens no review. "Not now" collapses it to
+  one line that keeps the count. It stops on the daily limit.
+- The résumé uses the same action from the "Create claims" button in its claim
+  review. Nothing runs on upload.
+- The dashboard shows a one-line notice with the same count, computed from the
+  evidence it already loads. No query was added.
+- The claim review stays the place to view, edit and delete claims, and accepts
+  statements up to 400 characters while the flag is on. A user edit sets
+  `user_edited = true` and is not judged.
+
+### Enablement order
+
+Each production step needs explicit authorization. None is done.
+
+1. Apply `supabase/migrations/20261216120000_candidate_claims_statement_400.sql`
+   (statement check becomes 12–400 characters). Without it, an insert with a
+   statement over 200 characters fails and the whole batch is not stored.
+2. Set `AUTO_CLAIMS_ENABLED=true` in the Vercel project, with both claim
+   ingestion flags already on.
+3. Redeploy, then verify on one account: saving a confirmed project creates
+   approved claims; an edit regenerates them; an edited claim survives.
+
+### Rollback
+
+Set `AUTO_CLAIMS_ENABLED=false` and redeploy. Stored claims stay approved and
+delivered. Leave the migration applied. Known limit: with the flag off the
+claim review accepts statements up to 200 characters again, so a review that
+contains a longer automatic claim cannot be saved until that claim is
+shortened in the review or the flag is back on.
+
+### Known gaps
+
+1. No hosted run of the new extraction prompt or the judge has been made from
+   this code; tests use mocks. The numbers above come from the measurement run.
+2. The judge is a model. A wrong `faithful` verdict approves a claim without a
+   person reading it. The number check and unsafe-text checks still apply, and
+   the user can edit or delete any claim.
+3. A statement over 300 characters cannot fit a LinkedIn note and is not chosen
+   for one; it is still used for email, InMail and application answers (tested
+   in `modules/candidate-context/application/auto-claims-long-statement.integration.test.ts`).
+4. Generation is started by the browser. Closing the page before it finishes
+   can leave a project without claims; the prompt still counts it.
+5. The prompt and the dashboard notice do not count the résumé.
+6. Writes are not atomic, as in gap 3 below.
 
 ## Rollback
 
