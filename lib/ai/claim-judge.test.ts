@@ -211,4 +211,21 @@ describe("judgeClaims", () => {
       code: "JUDGE_FAILED",
     });
   });
+
+  it("uses a shorter request timeout when the caller has less time left", async () => {
+    const c = client(reply([verdict(0, "faithful", "faithful")]));
+    await judgeClaims(
+      { fields, claims },
+      { client: c as never, timeoutMs: 9_000 },
+    );
+    expect(c.messages.create.mock.calls[0]![1]).toEqual({ timeout: 9_000 });
+    const capped = client(reply([]));
+    await judgeClaims(
+      { fields, claims },
+      { client: capped as never, timeoutMs: 90_000 },
+    );
+    expect(capped.messages.create.mock.calls[0]![1]).toEqual({
+      timeout: 30_000,
+    });
+  });
 });
