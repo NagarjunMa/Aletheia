@@ -122,6 +122,10 @@ function fakeDb(
     claims?: unknown[];
     rpc?: { data?: unknown; error?: unknown };
     insertError?: unknown;
+    /** The insert succeeds but returns no row for this owner and source. */
+    insertReturnsNothing?: boolean;
+    /** Awaited before a query runs; lets a test hold one query back. */
+    gate?: (_call: Call) => Promise<void> | void;
     /** Apply inserts and deletes to `claims`, as the table would. */
     stateful?: boolean;
   } = {},
@@ -131,6 +135,9 @@ function fakeDb(
     call.ops.every(([op, args]) => {
       if (op === "eq") return row[args[0] as string] === args[1];
       if (op === "is") return (row[args[0] as string] ?? null) === args[1];
+      // Rows the test seeded have no timestamp and count as oldest.
+      if (op === "lte")
+        return String(row[args[0] as string] ?? "") <= String(args[1]);
       if (op === "in")
         return (args[1] as unknown[]).includes(row[args[0] as string]);
       if (op === "not" && args[1] === "in")
@@ -142,6 +149,7 @@ function fakeDb(
     });
   let seq = 0;
   let inserted = 0;
+  let inserts = 0;
   const calls: Call[] = [];
   const respond = (call: Call): { data?: unknown; error?: unknown } => {
     if (call.table === "candidate_evidence") return { data: evidenceRow };
@@ -162,14 +170,19 @@ function fakeDb(
       const rows = opArgs(call, "insert")[0]![0] as Array<
         Record<string, unknown>
       >;
+      // One timestamp per insert, later for each later insert.
+      const createdAt = new Date(
+        Date.UTC(2026, 11, 16, 12, 0, 0, inserts++),
+      ).toISOString();
       const created = rows.map((row) => ({
         evidence_id: null,
         resume_id: null,
         ...row,
         id: uuid(900 + inserted++),
+        created_at: createdAt,
       }));
       if (options.stateful) store.push(...created);
-      return { data: created };
+      return { data: options.insertReturnsNothing ? [] : created };
     }
     if (hasOp(call, "delete")) {
       if (options.stateful)
@@ -192,11 +205,15 @@ function fakeDb(
               resolve: (_value: unknown) => unknown,
               reject: (_reason: unknown) => unknown,
             ) => {
-              const result = respond(call);
-              return Promise.resolve({
-                data: result.data ?? null,
-                error: result.error ?? null,
-              }).then(resolve, reject);
+              return Promise.resolve(options.gate?.(call))
+                .then(() => {
+                  const result = respond(call);
+                  return {
+                    data: result.data ?? null,
+                    error: result.error ?? null,
+                  };
+                })
+                .then(resolve, reject);
             };
           return (...args: unknown[]) => {
             call.ops.push([String(prop), args]);
@@ -780,6 +797,61 @@ describe("generateClaims", () => {
       12,
     );
     expect(stored.length).toBeLessThanOrEqual(24);
+  });
+
+  it("keeps one full batch when both runs insert before either deletes", async () => {
+    const edited = claimRow(1, { user_edited: true, approved_at: revision });
+    let releaseFirstDelete!: () => void;
+    const firstDeleteMayRun = new Promise<void>((resolve) => {
+      releaseFirstDelete = resolve;
+    });
+    let deletes = 0;
+    const db = fakeDb({
+      claims: [edited],
+      stateful: true,
+      // The first run's delete waits until the second run has finished.
+      gate: (call) =>
+        hasOp(call, "delete") && deletes++ === 0
+          ? firstDeleteMayRun
+          : undefined,
+    });
+    const batch = (from: number) =>
+      Array.from({ length: 12 }, (_, index) => claim(from + index));
+    vi.mocked(extractClaimsWithRepair)
+      .mockResolvedValueOnce({ claims: batch(100), rejected: 0, repairs })
+      .mockResolvedValueOnce({ claims: batch(200), rejected: 0, repairs });
+    vi.mocked(judgeClaims).mockResolvedValue(batch(0).map(() => faithful));
+
+    const first = generateClaims(source);
+    // Let the first run reach its held delete, after its insert.
+    await vi.waitFor(() => expect(deletes).toBe(1));
+    expect(db.store.filter((row) => !row.user_edited)).toHaveLength(12);
+    expect(await generateClaims(source)).toMatchObject({ ok: true });
+    releaseFirstDelete();
+    expect(await first).toMatchObject({ ok: true });
+
+    const generated = db.store.filter((row) => !row.user_edited);
+    // The earlier run never removes the later run's rows.
+    expect(generated.map((row) => row.statement)).toEqual(
+      batch(200).map(({ statement }) => statement),
+    );
+    expect(db.store.filter((row) => row.id === edited.id)).toHaveLength(1);
+    expect(
+      db.store.filter((row) => row.approved_at).length,
+    ).toBeLessThanOrEqual(12);
+    const [earlier] = db.deletes();
+    expect(opArgs(earlier!, "lte")).toEqual([
+      ["created_at", "2026-12-16T12:00:00.000Z"],
+    ]);
+  });
+
+  it("deletes nothing when the insert returned no row of this batch", async () => {
+    const existing = claimRow(1, { approved_at: revision });
+    const db = fakeDb({ claims: [existing], insertReturnsNothing: true });
+    const result = await generateClaims(source);
+    expect(result).toMatchObject({ ok: true, approved: 0, pending: 0 });
+    expect(db.insertedRows()).toHaveLength(2);
+    expect(db.deletes()).toHaveLength(0);
   });
 
   it("stores a statement repeated in one batch only once", async () => {

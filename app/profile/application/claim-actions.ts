@@ -707,28 +707,40 @@ export async function generateClaims(
       const result = await supabase
         .from("candidate_claims")
         .insert(rows)
-        .select(CLAIM_FIELDS);
+        .select(`${CLAIM_FIELDS},created_at`);
       if (result.error) return failWith("CLAIMS_SAVE_FAILED");
-      inserted = ((result.data ?? []) as StoredClaim[]).filter(
+      const batch = (
+        (result.data ?? []) as Array<StoredClaim & { created_at: string }>
+      ).filter(
         (row) => row.user_id === userId && row[source.column] === source.id,
       );
+      inserted = batch;
 
-      // Remove every unedited row that is not in this batch, including rows a
-      // concurrent run stored after this one listed the table, so the run that
-      // finishes last leaves exactly one batch. Edited rows are never matched.
-      let removal = supabase
-        .from("candidate_claims")
-        .delete()
-        .eq("user_id", userId)
-        .eq(source.column, source.id)
-        .eq("user_edited", false);
-      if (!judged) removal = removal.is("approved_at", null);
-      const removed = await removal.not(
-        "id",
-        "in",
-        `(${inserted.map((row) => row.id).join(",")})`,
-      );
-      if (removed.error) return failWith("CLAIMS_SAVE_FAILED");
+      // Remove every unedited row outside this batch that is no newer than
+      // it, including rows a concurrent run stored after this one listed the
+      // table. A run that inserted later keeps its rows and removes these, so
+      // overlapping runs end with the newest batch. Edited rows never match.
+      const earliest = batch
+        .map((row) => row.created_at)
+        .filter(Boolean)
+        .sort()[0];
+      // Without the batch's own rows there is nothing safe to compare with.
+      if (batch.length && earliest) {
+        let removal = supabase
+          .from("candidate_claims")
+          .delete()
+          .eq("user_id", userId)
+          .eq(source.column, source.id)
+          .eq("user_edited", false)
+          .lte("created_at", earliest);
+        if (!judged) removal = removal.is("approved_at", null);
+        const removed = await removal.not(
+          "id",
+          "in",
+          `(${batch.map((row) => row.id).join(",")})`,
+        );
+        if (removed.error) return failWith("CLAIMS_SAVE_FAILED");
+      }
       refreshCandidateProfilePages();
     }
     // With nothing new to store, the existing claims stay as they are.

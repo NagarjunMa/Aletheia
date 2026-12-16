@@ -140,9 +140,10 @@ Regex qualifier and name checks blocked 10 or more faithful claims and missed
 - Regeneration: rows with `user_edited = true` are never deleted or
   overwritten, and an identical generated statement is skipped. A statement
   repeated within one batch is stored once. After the new batch is inserted,
-  every other unedited row for the source is deleted, including rows a
-  concurrent run stored in the meantime, so overlapping runs end with one batch
-  (the run that finishes last wins). If the run stores nothing, existing rows
+  every other unedited row for the source created at or before that batch is
+  deleted, including rows a concurrent run stored in the meantime. A run never
+  deletes rows inserted after its own, so overlapping runs end with one batch:
+  the one inserted last. If the insert returns no row, nothing is deleted. If the run stores nothing, existing rows
   stay. The result and the status line say how many previously approved claims
   were replaced.
 - Limits: 24 claims and 12 approved claims per source. Approved claims the
@@ -218,8 +219,9 @@ that claim, shorten it, or turn the flag back on.
 5. The prompt and the dashboard notice do not count the résumé.
 6. The insert and the delete are still two writes. Duplicate approved batches
    from overlapping runs are fixed: each run removes every unedited row outside
-   its own batch. If a run's delete fails after its insert, extra unedited rows
-   can remain until the next run.
+   its own batch that is no newer than it. If a run's delete fails after its
+   insert, extra unedited rows can remain until the next run. Two batches with
+   the same `created_at` would remove each other; the next run restores claims.
 7. No browser check of the new screens has been made.
 
 ## Rollback
