@@ -506,4 +506,82 @@ describe("extractClaimsWithRepair", () => {
     );
     expect(firstCall(capped)[1]).toEqual({ timeout: 30_000 });
   });
+
+  const encoded = (claims: unknown) => ({
+    stop_reason: "tool_use",
+    content: [{ type: "tool_use", name: "submit_claims", input: { claims } }],
+  });
+
+  it("accepts a claims array that arrives as a JSON string", async () => {
+    const out = await extractClaimsWithRepair(
+      { fields },
+      { client: client(encoded(JSON.stringify([good, good]))) as never },
+    );
+    expect(out.claims.map((claim) => claim.statement)).toEqual([
+      good.statement,
+      good.statement,
+    ]);
+    expect(out.rejected).toBe(0);
+  });
+
+  it.each([
+    ["not JSON", "[{statement:"],
+    ["a JSON object", JSON.stringify({ 0: good })],
+    ["a JSON string", JSON.stringify("claims")],
+    ["an array over the limit", JSON.stringify(Array(25).fill(good))],
+  ])(
+    "throws EXTRACTION_INVALID when the claims string is %s",
+    async (_n, claims) => {
+      const error = await extractClaimsWithRepair(
+        { fields },
+        { client: client(encoded(claims)) as never },
+      ).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ClaimExtractionError);
+      expect(error).toMatchObject({ code: "EXTRACTION_INVALID" });
+      expect((error as Error).message).not.toContain("latency");
+    },
+  );
+
+  it.each([
+    ["null", null],
+    ["empty", ""],
+    ["whitespace", "   "],
+  ])(
+    "keeps a claim whose short statement is %s, with no short statement",
+    async (_n, short) => {
+      const out = await repair([{ ...good, short_statement: short }, good]);
+      expect(out.claims).toHaveLength(2);
+      expect(out.claims[0]!.statement).toBe(good.statement);
+      expect(out.claims[0]!.shortStatement).toBeUndefined();
+      expect("shortStatement" in out.claims[0]!).toBe(false);
+      expect(out.claims[1]!.shortStatement).toBe("Cut p95 latency 40%.");
+      expect(out.rejected).toBe(0);
+      expect(out.repairs.shortDropped).toBe(0);
+    },
+  );
+
+  it("tells the model to omit a short statement that does not apply", async () => {
+    const c = client(toolReply([]));
+    await extractClaimsWithRepair({ fields }, { client: c as never });
+    const [params] = firstCall(c);
+    expect(String(params.system)).toContain("omit short_statement");
+    expect(
+      params.tools[0].input_schema.properties.claims.items.properties
+        .short_statement.description,
+    ).toContain("Omit it");
+  });
+
+  it("keeps the manual path strict about both shapes", async () => {
+    await expect(
+      extractClaims(
+        { fields },
+        { client: client(encoded(JSON.stringify([good]))) as never },
+      ),
+    ).rejects.toMatchObject({ code: "EXTRACTION_INVALID" });
+    const out = await extractClaims(
+      { fields },
+      { client: client(reply([{ ...good, short_statement: null }])) as never },
+    );
+    expect(out).toMatchObject({ claims: [], rejected: 1 });
+  });
 });
