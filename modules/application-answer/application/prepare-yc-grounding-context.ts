@@ -84,7 +84,12 @@ export async function prepareYcGroundingContext(
           "\n",
         ),
       )
-        ? collectReviewedEvidence(candidate, input.selectedEvidenceIds)
+        ? collectReviewedEvidence(candidate, input.selectedEvidenceIds, {
+            target: {
+              primary: (input.questions ?? [input.question]).join("\n"),
+              secondary: input.jobDescription,
+            },
+          })
         : undefined;
     if (reviewedEvidence) {
       const { facts, requiredRoots, excludedClaims } = reviewedEvidence;

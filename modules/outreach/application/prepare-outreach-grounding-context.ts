@@ -84,7 +84,12 @@ export async function prepareOutreachGroundingContext(
             target.profileMarkdown,
             target.jobDescription,
           ))
-        ? collectReviewedEvidence(candidate, input.selectedEvidenceIds)
+        ? collectReviewedEvidence(candidate, input.selectedEvidenceIds, {
+            target: {
+              primary: target.jobDescription,
+              secondary: target.profileMarkdown,
+            },
+          })
         : undefined;
     const context: OutreachGroundingContext = reviewedEvidence?.facts.length
       ? {
