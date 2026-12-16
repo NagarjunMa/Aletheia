@@ -45,16 +45,20 @@ fully supported notes were refused as "unclear", and a note the user had rated r
 
 ## Evidence
 
-Prototype, live, 26 invented cases and one real case (2026-12-16), with claims from the production
-extractor and claim judge: 0 unfaithful notes released on 11 negative cases in every run. The
-measured run released 13 of 16 answerable cases; the three refusals were the style and relevance
-decisions changed above, and all three were released when rerun. Today's workflow released 9 of 16.
+This code, live, one run on 2026-12-16 over 26 invented cases and one real case, with claims from the
+production extractor and claim judge:
+
+- 16 of 16 answerable cases released; the existing workflow released 9 of 16 on the same cases.
+- No unfaithful note on 11 negative cases: 7 were corrected or written safely, 4 were refused. The
+  invented-case notes were also read against their claims.
+- Median 7.2 seconds and 2 calls per released note; the slowest took 16.2 seconds and 4 calls.
 
 ## Known limits
 
-- This code has not been measured live. The figures above are the prototype's. Differences: claims are
-  ranked by the existing production ranker, and the judge no longer lists fact-to-requirement pairs.
-- Human relevance ratings of these notes are pending. Most prototype notes scored a partial match.
+- The run excludes the recipient digest, sign-in and data loading, which took about 6 to 7 seconds in
+  one production request. A note that needs four calls can come close to the 24-second deadline.
+- Human relevance ratings of these notes are pending. Several were scored a partial match.
+- A condition saved as its own claim is not repeated when a note uses a different claim.
 - A user must have claims on every usable project before this path applies.
 - Judge verdicts vary between runs.
 
