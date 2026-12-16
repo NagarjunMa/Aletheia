@@ -123,6 +123,9 @@ Regex qualifier and name checks blocked 10 or more faithful claims and missed
     edits are checked against the whole source. The model is asked for the
     shortest supporting span (300 characters); a span over 600 characters
     rejects the claim.
+  - Seen in a live run and tolerated on this path only: the claims array sent
+    as a JSON string is parsed (anything but an array still fails), and a
+    `short_statement` of null, empty or whitespace means no short statement.
   - Schema, unsafe-text and injection checks are unchanged.
 - The judge (`lib/ai/claim-judge.ts`) makes one strict forced-tool call at
   temperature 0 with a 30-second timeout and no retries. Evidence and claims
