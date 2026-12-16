@@ -2847,7 +2847,7 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
           expect(result.body).toBe(
             `Hi Cal, ${opening} ${statement} Would love to connect and learn more about the role.`,
           );
-          expect(result.evalMetadata.promptVersion).toBe("cited-note-1");
+          expect(result.evalMetadata.promptVersion).toBe("cited-note-2");
           expect(JSON.stringify(result)).not.toContain("evidence:");
           expect(mockAnthropicCreate).toHaveBeenCalledTimes(2);
         });

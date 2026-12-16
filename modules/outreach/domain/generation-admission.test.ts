@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   outputWorkUnits,
   retryAfterSeconds,
   resolveWorkUnitLimit,
+  reviewedDraftBudgetMs,
 } from "./generation-admission";
 
 describe("server-owned generation work policy", () => {
@@ -30,5 +32,33 @@ describe("server-owned generation work policy", () => {
     expect(resolveWorkUnitLimit("7")).toBe(60);
     expect(resolveWorkUnitLimit("1")).toBe(60);
     expect(resolveWorkUnitLimit("1001")).toBe(60);
+  });
+});
+
+describe("reviewed draft deadline", () => {
+  it.each([
+    ["1.0.2", 24_000],
+    ["1.0.39", 24_000],
+    ["1.0.40", 45_000],
+    ["1.1", 45_000],
+  ])("gives extension %s a deadline of %i ms", (version, budget) => {
+    expect(reviewedDraftBudgetMs(version)).toBe(budget);
+  });
+
+  it("always ends before the matching extension stops waiting", () => {
+    const worker = readFileSync(
+      "ascendia-extension/background/service-worker.js",
+      "utf8",
+    );
+    const wait = Number(
+      /"yc_application"\s*\? 120000\s*: (\d+)/u.exec(worker)?.[1],
+    );
+    const { version } = JSON.parse(
+      readFileSync("ascendia-extension/manifest.json", "utf8"),
+    );
+    // Refunds and the network need time after the deadline.
+    expect(wait - reviewedDraftBudgetMs(version)).toBeGreaterThanOrEqual(
+      10_000,
+    );
   });
 });

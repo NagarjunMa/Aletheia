@@ -534,9 +534,10 @@ export const NOTE_JUDGE_SYSTEM = [
   "3. Sentence-level opinions about the post, such as 'resonated with me' or 'caught my eye', are fine when the topic is cited from the post.",
   "4. Faithful to the claim: every approved claim was already checked against the sender's evidence and is complete as written. Compare each candidate sentence with the whole claim it cites. It is unsupported when it adds information the claim does not state, changes its meaning, or drops a condition, qualifier, scope or number that the claim states about what the sentence says. Leaving out an unrelated detail is fine when what remains still reads the same. When something is dropped, set missingQualifier to the short condition, qualifier, scope or number the sentence must add, and name it in the reason.",
   "5. A sentence that states the sender's intention, plan or commitment, such as applying, following up or sending something, is unsupported unless a candidate citation states it.",
+  "reason: one short sentence naming the problem. Use an empty string for a supported sentence.",
   "missingQualifier: null unless rule 4 applies. It is always null for a supported sentence.",
   "Relevance: score 1 to 5 how well the candidate facts used match the job requirement lines (1 unrelated, 3 a real but partial match, 5 a direct match to a central requirement). Score 4 or 5 only if the used facts are the best available approved facts for the requirement lines.",
-  "betterFacts: the approved facts marked not used that answer a stated requirement line better than the used facts do, each with that requirement line. Use only ids from <approved_facts>. Empty when the used facts are the best available.",
+  "betterFacts: the approved facts marked not used that answer a stated requirement line better than the used facts do, best first and at most two, each with a short phrase naming that requirement. Use only ids from <approved_facts>. Empty when the used facts are the best available.",
   'Readability: "clear" if the note reads as natural, coherent prose that makes clear who did what; otherwise "unclear".',
   `Return the judgement with the ${NOTE_JUDGE_TOOL_NAME} tool, covering every sentence index exactly once.`,
 ].join("\n");
@@ -594,7 +595,7 @@ export const noteJudgeTool = {
   }),
 };
 
-/** One entry per claim the writer was given, keyed by its statement's id. */
+/** One numbered entry per claim the writer was given. */
 function claimEntries(
   sentences: readonly CitedSentence[],
   documents: readonly NoteDocument[],
@@ -606,12 +607,13 @@ function claimEntries(
   );
   return [
     ...new Set(documents.flatMap(({ claim }) => (claim ? [claim] : []))),
-  ].map((claim) => {
+  ].map((claim, index) => {
     const offered = documents.filter((document) => document.claim === claim);
     const full = offered.find(({ fact }) => fact === claim.statement);
     const short = offered.find(({ fact }) => fact === claim.short);
     return {
-      id: claim.statement.id,
+      // Real ids are long and the judge would have to write them out.
+      id: `c${index + 1}`,
       title: claim.statement.title,
       content: (full ?? short)!.text,
       short: full && short ? short.text : undefined,

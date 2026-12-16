@@ -154,6 +154,7 @@ import { messageFocusEnabled } from "../domain/message-focus";
 import {
   outputWorkUnits,
   retryAfterSeconds,
+  reviewedDraftBudgetMs,
 } from "@/modules/outreach/domain/generation-admission";
 import {
   CLAUDE_MODEL,
@@ -442,7 +443,7 @@ async function handlePost(
   qualityHooks: GenerationQualityHooks,
   activity: GenerationActivityContext,
 ) {
-  const workflowDeadline = performance.now() + 24_000;
+  const requestStarted = performance.now();
   const suppliedOperationId = request.headers.get("x-aletheia-operation-id");
   const operationId = isValidCorrelationId(suppliedOperationId)
     ? suppliedOperationId
@@ -466,6 +467,8 @@ async function handlePost(
     if (!contract.compatible) {
       return contractFailureResponse(contract, corsHeaders);
     }
+    const workflowDeadline =
+      requestStarted + reviewedDraftBudgetMs(contract.extensionVersion);
     if (contract.extensionVersion)
       timing.config({ clientVersion: contract.extensionVersion });
 
@@ -2053,7 +2056,7 @@ async function handlePost(
       );
     }
     if (isAnthropicTimeoutError(error)) {
-      log.error("Claude API call timed out after 30s");
+      log.error("AI generation timed out");
       return NextResponse.json(
         {
           success: false,

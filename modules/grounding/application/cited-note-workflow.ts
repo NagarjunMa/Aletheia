@@ -34,7 +34,7 @@ import {
 import { AtomicClaimValidationError } from "./validate-atomic-claims";
 import { createWorkflowCaller } from "./workflow-caller";
 
-export const CITED_NOTE_VERSION = "cited-note-1";
+export const CITED_NOTE_VERSION = "cited-note-2";
 const JUDGE_MAX_TOKENS = 1_500;
 /** Kept back from an optional rewrite so the faithful first draft can still be sent. */
 const RELEASE_RESERVE_MS = 3_000;
