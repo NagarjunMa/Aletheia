@@ -7,12 +7,13 @@ import {
   answerDocuments,
   answerJudgePrompt,
   answerJudgeTool,
+  answerWordLimit,
   answerWriterContent,
   checkAnswer,
   decideAnswer,
   parseAnswerJudgements,
   parseAnswers,
-  trueVersion,
+  repairedVersion,
   type AnswerFix,
   type AnswerInput,
   type AnswerNeed,
@@ -29,7 +30,8 @@ export const CITED_ANSWER_VERSION = "cited-answer-1";
 /** Kept back from a rewrite so answers that are already good can still be sent. */
 const RELEASE_RESERVE_MS = 3_000;
 const MIN_OPTIONAL_REWRITE_MS = 8_000;
-const judgeTokens = (answers: number) => 500 + answers * 900;
+/** Admission accepts at most 8,000 output tokens for one call. */
+const judgeTokens = (answers: number) => Math.min(8_000, 500 + answers * 900);
 
 /** Questions that cannot be answered honestly from what the user has saved. */
 export class CitedAnswerGap extends Error {
@@ -46,16 +48,24 @@ export class CitedAnswerGap extends Error {
 
 /**
  * Server flag (default off) on top of the reviewed workflow. Runs only when every usable fact
- * is an approved claim; two explicitly selected stories keep the existing workflow.
+ * is an approved claim; two explicitly selected stories keep the existing workflow, and so does
+ * a question that asks for fewer words than the calling extension accepts.
  */
 export function citedAnswersApply(
   evidence: Pick<ReviewedEvidence, "claims" | "requiredRoots">,
+  {
+    questions,
+    words,
+  }: { questions: readonly string[]; words: AnswerInput["words"] },
 ) {
   return (
     process.env.CITED_ANSWERS_ENABLED === "true" &&
     reviewedWorkflowEnabled() &&
     Boolean(evidence.claims?.length) &&
-    evidence.requiredRoots.length < 2
+    evidence.requiredRoots.length < 2 &&
+    questions.every(
+      (question) => answerWordLimit(question, words.maximum) >= words.minimum,
+    )
   );
 }
 
@@ -79,6 +89,8 @@ type Draft = {
 /** What is known about one question. `ready` is true and may be sent. */
 type Progress = {
   ready?: Draft;
+  /** A repaired first draft. Never sent unless the judge passes its exact text. */
+  repaired?: Draft;
   revision?: { previous: string[]; fixes: AnswerFix[] };
   need?: AnswerNeed | "detail";
   /** The model broke the format, so the user's saved facts are not to blame. */
@@ -107,6 +119,7 @@ export async function runCitedAnswers(
     personal: input.evidence.personal ?? [],
     excludedClaims: input.evidence.excludedClaims,
     words: input.words,
+    storySelected: input.evidence.requiredRoots.length > 0,
   };
   const documents = answerDocuments(answer);
   const progress = new Map<string, Progress>(
@@ -150,7 +163,10 @@ export async function runCitedAnswers(
       const state = progress.get(item.id)!;
       if ("need" in item) {
         state.need = item.need;
+        state.modelFault = false;
         delete state.revision;
+        // The writer's honest answer wins over a patched first draft.
+        delete state.repaired;
         record(item.id, "missing", [`need_${item.need}`]);
         return [];
       }
@@ -158,9 +174,11 @@ export async function runCitedAnswers(
       if (!("failure" in checked)) return [{ ...item, ...checked }];
       record(item.id, "rewrite", [checked.failure]);
       state.need = "detail";
-      state.modelFault = !["no_candidate_source", "too_short"].includes(
-        checked.failure,
-      );
+      state.modelFault = ![
+        "no_candidate_source",
+        "selected_story",
+        "too_short",
+      ].includes(checked.failure);
       state.revision = {
         previous: item.sentences.map(({ text }) => text),
         fixes: checked.fixes,
@@ -174,17 +192,24 @@ export async function runCitedAnswers(
     again: boolean,
     until?: number,
   ) {
-    if (!drafts.length) return;
+    // Repaired first drafts are judged with the rewrites, so their final text has a verdict.
+    const repaired = again
+      ? [...progress].flatMap(([id, state]) =>
+          state.repaired ? [{ ...state.repaired, id: `${id}b` }] : [],
+        )
+      : [];
+    const items = [...drafts, ...repaired];
+    if (!items.length) return;
     const reply = await caller.call(
       again ? "reverify" : "verifier",
-      judgeTokens(drafts.length),
+      judgeTokens(items.length),
       (options) =>
         input.provider({
           ...options,
           system: ANSWER_JUDGE_SYSTEM,
-          content: answerJudgePrompt(drafts, documents, input.questions),
+          content: answerJudgePrompt(items, documents, input.questions),
           tool: answerJudgeTool,
-          maxTokens: judgeTokens(drafts.length),
+          maxTokens: judgeTokens(items.length),
           temperature: 0,
         }),
       until,
@@ -198,7 +223,7 @@ export async function runCitedAnswers(
         : undefined;
     const judgements = parseAnswerJudgements(
       block?.type === "tool_use" ? block.input : undefined,
-      drafts,
+      items,
     );
     if (!judgements) throw new AtomicClaimValidationError("CLAIM_SCHEMA");
     for (const draft of drafts) {
@@ -210,23 +235,21 @@ export async function runCitedAnswers(
         state.ready = draft;
         delete state.need;
       } else if (!state.ready) {
-        // Kept only in case no better draft follows.
-        const trimmed =
-          judgement.answered === "no"
+        state.need = decision.unanswered ? "experience" : "detail";
+        const sentences =
+          again || decision.unanswered
             ? undefined
-            : trueVersion(draft.sentences, judgement, documents);
+            : repairedVersion(draft.sentences, judgement, documents);
         const checked =
-          trimmed &&
+          sentences &&
           checkAnswer(
-            { id: draft.id, sentences: trimmed },
+            { id: draft.id, sentences },
             documents,
             answer,
             input.assertFraming,
           );
-        if (trimmed && checked && !("failure" in checked)) {
-          state.ready = { id: draft.id, sentences: trimmed, ...checked };
-          delete state.need;
-        } else state.need = decision.unanswered ? "experience" : "detail";
+        if (sentences && checked && !("failure" in checked))
+          state.repaired = { id: draft.id, sentences, ...checked };
       }
       if (decision.outcome === "release") delete state.revision;
       else
@@ -243,6 +266,15 @@ export async function runCitedAnswers(
             : "reject",
         decision.codes,
       );
+    }
+    for (const draft of repaired) {
+      const id = draft.id.slice(0, -1);
+      const state = progress.get(id)!;
+      const { outcome, codes } = decideAnswer(judgements.get(draft.id)!);
+      record(id, outcome === "reject" ? "repair_reject" : "repair_pass", codes);
+      if (state.ready || outcome === "reject") continue;
+      state.ready = { ...draft, id };
+      delete state.need;
     }
   }
 
@@ -280,13 +312,16 @@ export async function runCitedAnswers(
     }
   }
 
-  const failed = [...progress].filter(([, { ready }]) => !ready);
+  // While one question waits for the user, drafts still due a rewrite are not failures.
+  const failed = [...progress].filter(
+    ([, { ready, revision }]) => !ready && !(blocked && revision),
+  );
   if (failed.length) {
     for (const [id, { need }] of failed) record(id, "refuse", [`need_${need}`]);
-    if (failed.some(([, { modelFault }]) => modelFault))
-      throw new AtomicClaimValidationError("CLAIM_SUPPORT");
+    const gaps = failed.filter(([, { modelFault }]) => !modelFault);
+    if (!gaps.length) throw new AtomicClaimValidationError("CLAIM_SUPPORT");
     throw new CitedAnswerGap(
-      failed.map(([id, { need }]) => ({
+      gaps.map(([id, { need }]) => ({
         questionNumber: positionOf(id),
         need: need ?? "detail",
       })),

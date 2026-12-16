@@ -135,7 +135,7 @@ const judge =
         input: {
           answers: [
             ...String(call.content).matchAll(
-              /<answer id="(q\d)">([\s\S]*?)<\/answer>/gu,
+              /<answer id="(q\db?)">([\s\S]*?)<\/answer>/gu,
             ),
           ].map(([, id, text]) => ({
             id,
@@ -523,6 +523,134 @@ describe("cited application answers", () => {
   });
 });
 
+describe("independent review regressions", () => {
+  const OPINION = "What is your view on agents?";
+
+  it("judges a shortened answer again before it can be sent", async () => {
+    const reply = write({
+      id: "q1",
+      lines: [
+        say(SQL),
+        say("It was for the bank and every team.", [SQL, AGENT]),
+      ],
+    });
+    const bad = { sentences: { 1: { verdict: "unsupported" } } };
+    const { result, calls } = run(
+      [EXPERIENCE],
+      [
+        reply,
+        judge({ q1: bad }),
+        reply,
+        judge({ q1: bad, q1b: { answered: "no" } }),
+      ],
+    );
+    await expect(result).rejects.toBeInstanceOf(CitedAnswerGap);
+    expect(String(calls[3]!.content)).toContain('<answer id="q1b">');
+  });
+
+  it("believes a rewrite that says the question cannot be answered", async () => {
+    const { result } = run(
+      ["Have you led a team?"],
+      [
+        write({
+          id: "q1",
+          lines: [say(SQL), say("I led a team.", [SQL, AGENT])],
+        }),
+        judge({ q1: { sentences: { 1: { verdict: "unsupported" } } } }),
+        write({ id: "q1", need: "experience" }),
+        judge(),
+      ],
+    );
+    const error = await result.catch((caught) => caught);
+    expect(error.gaps).toEqual([{ questionNumber: 1, need: "experience" }]);
+  });
+
+  it.each([
+    [
+      "too long",
+      { id: "q2", lines: Array.from({ length: 14 }, () => say(SQL)) },
+      {},
+    ],
+    [
+      "untrue",
+      { id: "q2", lines: [say("I led it.", [SQL, AGENT])] },
+      { q2: { sentences: { 0: { verdict: "unsupported" } } } },
+    ],
+  ])(
+    "names only the question that needs the user when another draft is %s",
+    async (_name, part, verdicts) => {
+      const { result } = run(
+        [OPINION, EXPERIENCE],
+        [write({ id: "q1", need: "opinion" }, part as Part), judge(verdicts)],
+      );
+      const error = await result.catch((caught) => caught);
+      expect(error.gaps).toEqual([{ questionNumber: 1, need: "opinion" }]);
+    },
+  );
+
+  it("reports an honest gap after a draft that was too long", async () => {
+    const { result } = run(
+      [EXPERIENCE],
+      [
+        write({ id: "q1", lines: Array.from({ length: 14 }, () => say(SQL)) }),
+        write({ id: "q1", need: "experience" }),
+      ],
+    );
+    const error = await result.catch((caught) => caught);
+    expect(error.gaps).toEqual([{ questionNumber: 1, need: "experience" }]);
+  });
+
+  it("asks for the selected story in a rewrite instead of failing at the end", async () => {
+    const { evidence } = evidenceOf();
+    const { result, calls } = run(
+      [WHY],
+      [
+        write({ id: "q1", lines: [whyLine] }),
+        write({ id: "q1", lines: [whyLine, say(SQL)] }),
+        judge(),
+      ],
+      { evidence: { ...evidence, requiredRoots: ["evidence:ledger"] } },
+    );
+    expect((await result).drafts[0]!.body).toContain(SQL);
+    expect(JSON.stringify(calls[0]!.content)).toContain("selected a project");
+    expect(JSON.stringify(calls[1]!.content)).toContain("selected_story");
+  });
+
+  it("reads a missing marker inside an answer, and never sends marker text", async () => {
+    const raw = (text: string) => () => ({
+      stop_reason: "end_turn",
+      usage,
+      content: [{ type: "text", text }],
+    });
+    const nested = run(
+      [OPINION],
+      [raw('<answer id="q1"><missing id="q1" need="opinion"/></answer>')],
+    );
+    const error = await nested.result.catch((caught) => caught);
+    expect(error.gaps).toEqual([{ questionNumber: 1, need: "opinion" }]);
+    const stray = run(
+      [EXPERIENCE],
+      [write({ id: "q1", lines: [say(`<answer id="q1">${SQL}`, SQL)] })],
+    );
+    await expect(stray.result).rejects.toBeInstanceOf(
+      AtomicClaimValidationError,
+    );
+  });
+
+  it("shows the judge everything the user wrote when only part is quoted", async () => {
+    const motivation = "I want to lead a team. Not before 2028.";
+    const { result, calls } = run(
+      [WHY],
+      [write({ id: "q1", lines: [say("I want to lead a team.")] }), judge()],
+      { motivation },
+    );
+    await result;
+    expect(String(calls[1]!.content)).toContain(
+      `<cited_own_words>${motivation}</cited_own_words>`,
+    );
+  });
+});
+
 describe("answer length", () => {
   it.each([
     ["Why us?", 200],
@@ -531,6 +659,15 @@ describe("answer length", () => {
     ["Max 500 words: why us?", 200],
     ["Write at least 100 words about it.", 200],
     ["In 2-3 sentences, why us?", 200],
+    ["at least 50 words and no more than 100 words", 100],
+    ["Minimum 50 words, maximum 100 words", 100],
+    ["Give a 100-word answer", 100],
+    ["Why us? Word limit: 100", 100],
+    ["Why us? Max words: 100", 100],
+    ["Answer in 10 words or less", 10],
+    ["Why us? (80 words)", 80],
+    ["How would you index 1,000,000 words of text?", 200],
+    ["Why us? Limit: 350 characters", 50],
   ])("reads the limit in %j", (question, limit) => {
     expect(answerWordLimit(question, 200)).toBe(limit);
   });
@@ -543,12 +680,20 @@ describe("citedAnswersApply", () => {
     vi.stubEnv("REVIEWED_DRAFTS_ENABLED", "true");
     vi.stubEnv("REVIEWED_WRITER_VERIFIER_ENABLED", "true");
     vi.stubEnv("CITED_NOTES_ENABLED", "true");
-    expect(citedAnswersApply(evidence)).toBe(false);
+    const ask = (question = WHY, minimum = 1) => ({
+      questions: [question],
+      words: { minimum, maximum: 200 },
+    });
+    expect(citedAnswersApply(evidence, ask())).toBe(false);
     vi.stubEnv("CITED_ANSWERS_ENABLED", "true");
-    expect(citedAnswersApply(evidence)).toBe(true);
-    expect(citedAnswersApply({ ...evidence, claims: [] })).toBe(false);
-    expect(citedAnswersApply({ ...evidence, requiredRoots: ["a", "b"] })).toBe(
+    expect(citedAnswersApply(evidence, ask())).toBe(true);
+    // An older extension needs 50 words, so a 30-word question keeps the existing workflow.
+    expect(citedAnswersApply(evidence, ask("Why us? (30 words max)", 50))).toBe(
       false,
     );
+    expect(citedAnswersApply({ ...evidence, claims: [] }, ask())).toBe(false);
+    expect(
+      citedAnswersApply({ ...evidence, requiredRoots: ["a", "b"] }, ask()),
+    ).toBe(false);
   });
 });
