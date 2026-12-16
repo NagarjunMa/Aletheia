@@ -6,6 +6,7 @@ import type { CandidateEvidenceRecord } from "@/lib/candidate-profile/service";
 import {
   claimsProgress,
   claimsPromptState,
+  type ClaimsRunStatus,
 } from "@/lib/candidate-profile/claims-prompt";
 
 const STORAGE_KEY = "aletheia.claimsPrompt.dismissedCount";
@@ -150,12 +151,15 @@ function ProgressBar({ percent, label }: { percent: number; label: string }) {
  */
 export function AutoClaimsPrompt({
   evidence,
+  runs,
   disabled,
   run,
   message,
   onCreateAll,
 }: {
   evidence: CandidateEvidenceRecord[];
+  /** Runs finished in this page session, by project id. */
+  runs: Record<string, ClaimsRunStatus>;
   disabled: boolean;
   /** Bulk run in progress: projects finished so far out of the total. */
   run: { done: number; total: number } | null;
@@ -167,14 +171,15 @@ export function AutoClaimsPrompt({
     getSnapshot,
     () => null,
   );
-  const progress = claimsProgress(evidence, dismissedCount ?? 0);
+  const progress = claimsProgress(evidence, dismissedCount ?? 0, runs);
 
   // "All projects have claims" appears only after watching the last one finish.
-  const [lastNeeding, setLastNeeding] = useState(progress.needing);
+  const open = progress.needing + progress.review;
+  const [lastOpen, setLastOpen] = useState(open);
   const [justCompleted, setJustCompleted] = useState(false);
-  if (lastNeeding !== progress.needing) {
-    setLastNeeding(progress.needing);
-    setJustCompleted(lastNeeding > 0 && progress.needing === 0);
+  if (lastOpen !== open) {
+    setLastOpen(open);
+    setJustCompleted(lastOpen > 0 && open === 0);
   }
   useEffect(() => {
     if (!justCompleted) return;
@@ -215,6 +220,23 @@ export function AutoClaimsPrompt({
       {working ?? message}
     </p>
   );
+
+  if (progress.view === "review")
+    return (
+      <section
+        aria-label="Claims progress"
+        className="rounded-lg border border-accent/20 bg-accent/7 px-4 py-2"
+      >
+        <p className="text-sm font-medium text-foreground">{progress.label}</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Open a project, choose Review facts, then Review claims to approve
+          them.
+        </p>
+        <div className="mt-2">
+          <ProgressBar percent={progress.percent} label={progress.label} />
+        </div>
+      </section>
+    );
 
   if (progress.view === "chip")
     return (

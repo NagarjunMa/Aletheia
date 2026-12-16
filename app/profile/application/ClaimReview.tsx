@@ -71,17 +71,23 @@ function toCards(claims: ClaimView[]): Card[] {
   }));
 }
 
+/** Runs a claim task after any claim run already in flight on the page. */
+export type ClaimTaskQueue = <T>(_task: () => Promise<T>) => Promise<T>;
+
 export default function ClaimReview({
   sourceKind,
   sourceId,
   onClose,
   autoClaims = false,
+  enqueueClaimTask,
 }: {
   sourceKind: ClaimSourceKind;
   sourceId: string;
   onClose: () => void;
   /** Create claims that are checked and approved automatically. */
   autoClaims?: boolean;
+  /** Shared queue, so this never overlaps a run started elsewhere. */
+  enqueueClaimTask?: ClaimTaskQueue;
 }) {
   const maxStatement = autoClaims
     ? MAX_AUTO_CLAIM_STATEMENT
@@ -158,7 +164,8 @@ export default function ClaimReview({
 
   const generate = () =>
     run(async () => {
-      const result = await generateClaims({ sourceKind, sourceId });
+      const task = () => generateClaims({ sourceKind, sourceId });
+      const result = await (enqueueClaimTask ? enqueueClaimTask(task) : task());
       if (!result.ok) {
         setMessage({ text: MESSAGES[result.code], error: true });
         return;
@@ -168,7 +175,7 @@ export default function ClaimReview({
       setLoaded(true);
       setWarnings([]);
       setMessage({
-        text: `${claimsRunLabel({ state: "done", approved: result.approved, pending: result.pending })}.`,
+        text: `${claimsRunLabel({ state: "done", approved: result.approved, pending: result.pending, replaced: result.replaced })}.`,
         error: false,
       });
     });

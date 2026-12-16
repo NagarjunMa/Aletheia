@@ -13,7 +13,7 @@ import {
   type CandidateFact,
 } from "@/lib/candidate-profile/fact-review";
 import { saveCandidateFactReview } from "./actions";
-import ClaimReview from "./ClaimReview";
+import ClaimReview, { type ClaimTaskQueue } from "./ClaimReview";
 
 const claimsEnabled =
   process.env.NEXT_PUBLIC_CLAIM_INGESTION_ENABLED === "true";
@@ -29,6 +29,7 @@ export default function FactReview({
   onReload,
   initialClaimsOpen = false,
   autoClaims = false,
+  enqueueClaimTask,
 }: {
   evidence: CandidateEvidenceRecord;
   onSaved: (_evidence: CandidateEvidenceRecord) => void;
@@ -37,6 +38,7 @@ export default function FactReview({
   onReload?: () => void;
   initialClaimsOpen?: boolean;
   autoClaims?: boolean;
+  enqueueClaimTask?: ClaimTaskQueue;
 }) {
   // Claims are reviewed in ClaimReview; this editor saves only v1 facts.
   const existing = readV1FactReview(evidence, evidence.factReview);
@@ -428,6 +430,7 @@ export default function FactReview({
               sourceKind="evidence"
               sourceId={evidence.id}
               autoClaims={autoClaims}
+              {...(enqueueClaimTask && { enqueueClaimTask })}
               onClose={() => setClaimsOpen(false)}
             />
           )}
