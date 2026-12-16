@@ -6,16 +6,27 @@ import { z } from "zod";
 import { createLogger, startTimedStage } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
 import type { Database, Tables, TablesInsert } from "@/lib/database/types";
-import { extractClaims } from "@/lib/ai/claim-extraction";
+import {
+  extractClaims,
+  extractClaimsWithRepair,
+  type VerifiedClaim,
+} from "@/lib/ai/claim-extraction";
+import {
+  ClaimJudgeError,
+  judgeClaims,
+  type ClaimJudgement,
+} from "@/lib/ai/claim-judge";
 import { scanForInjection } from "@/lib/ai/prompts/injection-heuristic";
 import { isGroundedTextSafe } from "@/lib/ai/sanitizer";
 import {
   claimExtractionDailyLimit,
+  isAutoClaimsEnabled,
   isClaimIngestionEnabled,
 } from "@/lib/candidate-profile/claim-flags";
 import {
   CLAIM_KINDS,
   MAX_APPROVED_CLAIMS_PER_SOURCE,
+  MAX_AUTO_CLAIM_STATEMENT,
   MAX_CLAIMS_PER_SOURCE,
   MAX_CLAIM_STATEMENT,
   MAX_SHORT_STATEMENT,
@@ -89,6 +100,22 @@ export type SuggestClaimsResult =
     }
   | ClaimActionFailure;
 
+export type GenerateClaimsResult =
+  | {
+      ok: true;
+      sourceHash: string;
+      claims: ClaimView[];
+      /** New claims approved because the judge rated them faithful. */
+      approved: number;
+      /** New claims stored for manual review. */
+      pending: number;
+      /** Claims the judge did not rate faithful; not stored. */
+      discarded: number;
+      /** False when the judge failed and nothing was approved. */
+      judged: boolean;
+    }
+  | ClaimActionFailure;
+
 export type SaveClaimReviewResult =
   | {
       ok: true;
@@ -129,41 +156,48 @@ const sourceShape = {
 };
 const sourceSchema = z.object(sourceShape).strict();
 
-const decisionSchema = z
-  .object({
-    id: z.string().trim().max(36).uuid().optional(),
-    statement: z
-      .string()
-      .max(MAX_CLAIM_STATEMENT * 2)
-      .trim()
-      .min(MIN_CLAIM_STATEMENT)
-      .max(MAX_CLAIM_STATEMENT),
-    shortStatement: z
-      .string()
-      .max(MAX_SHORT_STATEMENT * 2)
-      .trim()
-      .max(MAX_SHORT_STATEMENT)
-      .refine((text) => text === "" || text.length >= 8)
-      .optional(),
-    kind: z.enum(CLAIM_KINDS),
-    action: z.enum(["approve", "reject", "keep"]),
-  })
-  .strict();
+const decisionSchema = (maxStatement: number) =>
+  z
+    .object({
+      id: z.string().trim().max(36).uuid().optional(),
+      statement: z
+        .string()
+        .max(maxStatement * 2)
+        .trim()
+        .min(MIN_CLAIM_STATEMENT)
+        .max(maxStatement),
+      shortStatement: z
+        .string()
+        .max(MAX_SHORT_STATEMENT * 2)
+        .trim()
+        .max(MAX_SHORT_STATEMENT)
+        .refine((text) => text === "" || text.length >= 8)
+        .optional(),
+      kind: z.enum(CLAIM_KINDS),
+      action: z.enum(["approve", "reject", "keep"]),
+    })
+    .strict();
 
-const reviewSchema = z
-  .object({
-    ...sourceShape,
-    expectedHash: z
-      .string()
-      .trim()
-      .regex(/^[0-9a-f]{64}$/u),
-    decisions: z.array(decisionSchema).max(MAX_CLAIMS_PER_SOURCE),
-  })
-  .strict()
-  .refine(({ decisions }) => {
-    const ids = decisions.flatMap(({ id }) => (id ? [id] : []));
-    return new Set(ids).size === ids.length;
-  });
+const reviewSchemaFor = (maxStatement: number) =>
+  z
+    .object({
+      ...sourceShape,
+      expectedHash: z
+        .string()
+        .trim()
+        .regex(/^[0-9a-f]{64}$/u),
+      decisions: z
+        .array(decisionSchema(maxStatement))
+        .max(MAX_CLAIMS_PER_SOURCE),
+    })
+    .strict()
+    .refine(({ decisions }) => {
+      const ids = decisions.flatMap(({ id }) => (id ? [id] : []));
+      return new Set(ids).size === ids.length;
+    });
+const reviewSchema = reviewSchemaFor(MAX_CLAIM_STATEMENT);
+/** Automatic claims can be longer, so their review must accept them. */
+const autoReviewSchema = reviewSchemaFor(MAX_AUTO_CLAIM_STATEMENT);
 
 type Supabase = SupabaseClient<Database>;
 type SourceColumn = "evidence_id" | "resume_id";
@@ -473,6 +507,206 @@ export async function suggestClaims(
   }
 }
 
+type JudgeOutcome = "success" | "failed" | "invalid" | "skipped";
+
+/** Keeps faithful statements; a short statement survives only if faithful too. */
+function applyJudgements(
+  claims: VerifiedClaim[],
+  judgements: ClaimJudgement[],
+): { faithful: VerifiedClaim[]; discarded: number; shortsDropped: number } {
+  const faithful: VerifiedClaim[] = [];
+  let discarded = 0;
+  let shortsDropped = 0;
+  claims.forEach((claim, index) => {
+    const verdict = judgements[index];
+    if (verdict?.statement !== "faithful") {
+      discarded++;
+      return;
+    }
+    if (claim.shortStatement === undefined || verdict.short === "faithful") {
+      faithful.push(claim);
+      return;
+    }
+    shortsDropped++;
+    const { shortStatement: _short, ...withoutShort } = claim;
+    faithful.push(withoutShort);
+  });
+  return { faithful, discarded, shortsDropped };
+}
+
+/**
+ * Extract, judge and store claims for one source. Only a claim the judge
+ * rates faithful is approved; when the judge fails, the claims are stored as
+ * pending for manual review, as `suggestClaims` does.
+ */
+export async function generateClaims(
+  input: unknown,
+): Promise<GenerateClaimsResult> {
+  if (!isAutoClaimsEnabled()) return fail("CLAIMS_DISABLED");
+  const parsed = sourceSchema.safeParse(input);
+  if (!parsed.success) return fail("CLAIMS_INVALID");
+  let complete: ReturnType<typeof startTimedStage> | undefined;
+  const failWith = (code: ClaimActionErrorCode) => {
+    complete?.("failure", { errorCode: code });
+    return fail(code);
+  };
+  try {
+    const opened = await openSource(parsed.data);
+    if ("ok" in opened) return opened;
+    const { supabase, userId, source } = opened;
+    complete = startTimedStage(log, "candidate_claims.generate", {
+      userId,
+      sourceKind: parsed.data.sourceKind,
+    });
+
+    const existing = await listClaims(supabase, userId, source);
+    if (!existing) return failWith("CLAIMS_UNAVAILABLE");
+    // Rows the user edited are the user's words: never deleted or replaced.
+    if (
+      existing.filter((row) => row.user_edited).length >= MAX_CLAIMS_PER_SOURCE
+    )
+      return failWith("CLAIMS_TOO_MANY");
+
+    const quota = await reserveClaimExtraction(
+      supabase,
+      claimExtractionDailyLimit(),
+    );
+    if (quota === "exhausted") return failWith("CLAIMS_DAILY_LIMIT");
+    if (quota !== "allowed") return failWith("CLAIMS_UNAVAILABLE");
+
+    let extracted: Awaited<ReturnType<typeof extractClaimsWithRepair>>;
+    try {
+      extracted = await extractClaimsWithRepair({ fields: source.fields });
+    } catch {
+      return failWith("CLAIMS_EXTRACTION_FAILED");
+    }
+
+    let judgements: ClaimJudgement[] | null = [];
+    let judgeOutcome: JudgeOutcome = "skipped";
+    if (extracted.claims.length) {
+      try {
+        judgements = await judgeClaims({
+          fields: source.fields,
+          claims: extracted.claims.map(({ statement, shortStatement }) => ({
+            statement,
+            ...(shortStatement !== undefined ? { shortStatement } : {}),
+          })),
+        });
+        judgeOutcome = "success";
+      } catch (error) {
+        // No verdict, so nothing below is approved.
+        judgements = null;
+        judgeOutcome =
+          error instanceof ClaimJudgeError && error.code === "JUDGE_INVALID"
+            ? "invalid"
+            : "failed";
+      }
+    }
+    const judged = judgements !== null;
+    const verdicts = judgements
+      ? applyJudgements(extracted.claims, judgements)
+      : { faithful: extracted.claims, discarded: 0, shortsDropped: 0 };
+
+    // Without a verdict this is the manual path: approved rows also survive.
+    const kept = existing.filter(
+      (row) => row.user_edited || (!judged && row.approved_at),
+    );
+    const superseded = existing.filter((row) => !kept.includes(row));
+    const seen = new Set(kept.map((row) => row.statement));
+    const accepted = verdicts.faithful
+      .filter(({ statement }) => !seen.has(statement) && seen.add(statement))
+      .slice(0, Math.max(0, MAX_CLAIMS_PER_SOURCE - kept.length));
+    const approvedRoom = judged
+      ? Math.max(
+          0,
+          MAX_APPROVED_CLAIMS_PER_SOURCE -
+            kept.filter((row) => row.approved_at).length,
+        )
+      : 0;
+
+    let inserted: StoredClaim[] = [];
+    if (accepted.length) {
+      const now = new Date().toISOString();
+      const firstSort = Math.max(-1, ...kept.map((row) => row.sort_order)) + 1;
+      const rows: TablesInsert<"candidate_claims">[] = accepted.map(
+        (claim, index) => ({
+          user_id: userId,
+          ...sourceRef(source),
+          statement: claim.statement,
+          short_statement: claim.shortStatement ?? null,
+          kind: claim.kind,
+          source_field: claim.sourceField,
+          source_start: claim.sourceStart,
+          source_end: claim.sourceEnd,
+          source_hash: source.hash,
+          user_edited: false,
+          // Over the approved limit, later claims wait for manual review.
+          approved_at: index < approvedRoom ? now : null,
+          sort_order: Math.min(99, firstSort + index),
+        }),
+      );
+      // Insert first so a failed write loses no existing row.
+      const result = await supabase
+        .from("candidate_claims")
+        .insert(rows)
+        .select(CLAIM_FIELDS);
+      if (result.error) return failWith("CLAIMS_SAVE_FAILED");
+      inserted = ((result.data ?? []) as StoredClaim[]).filter(
+        (row) => row.user_id === userId && row[source.column] === source.id,
+      );
+
+      if (superseded.length) {
+        let removal = supabase
+          .from("candidate_claims")
+          .delete()
+          .eq("user_id", userId)
+          .eq(source.column, source.id)
+          .eq("user_edited", false);
+        if (!judged) removal = removal.is("approved_at", null);
+        const removed = await removal.in(
+          "id",
+          superseded.map((row) => row.id),
+        );
+        if (removed.error) return failWith("CLAIMS_SAVE_FAILED");
+      }
+      refreshCandidateProfilePages();
+    }
+    // With nothing new to store, the existing claims stay as they are.
+    const remaining = accepted.length ? kept : existing;
+    const approved = inserted.filter((row) => row.approved_at).length;
+
+    complete("success", {
+      judgeOutcome,
+      extractedCount: extracted.claims.length,
+      rejectedCount: extracted.rejected,
+      judgedCount: judgements?.length ?? 0,
+      approvedCount: approved,
+      pendingCount: inserted.length - approved,
+      discardedCount: verdicts.discarded,
+      shortsDropped: verdicts.shortsDropped,
+      repairShortDropped: extracted.repairs.shortDropped,
+      repairShortNumberDropped: extracted.repairs.shortNumberDropped,
+      repairLongStatements: extracted.repairs.longStatements,
+      repairSpanRelocated: extracted.repairs.spanRelocated,
+      repairSpanUnlocated: extracted.repairs.spanUnlocated,
+      repairNumberRejected: extracted.repairs.numberRejected,
+    });
+    return {
+      ok: true,
+      sourceHash: source.hash,
+      claims: [...remaining, ...inserted].map((row) =>
+        toView(row, source.hash),
+      ),
+      approved,
+      pending: inserted.length - approved,
+      discarded: verdicts.discarded,
+      judged,
+    };
+  } catch {
+    return failWith("CLAIMS_UNAVAILABLE");
+  }
+}
+
 export async function loadClaims(input: unknown): Promise<ClaimListResult> {
   if (!isClaimIngestionEnabled()) return fail("CLAIMS_DISABLED");
   const parsed = sourceSchema.safeParse(input);
@@ -497,7 +731,9 @@ export async function saveClaimReview(
   input: unknown,
 ): Promise<SaveClaimReviewResult> {
   if (!isClaimIngestionEnabled()) return fail("CLAIMS_DISABLED");
-  const parsed = reviewSchema.safeParse(input);
+  const parsed = (
+    isAutoClaimsEnabled() ? autoReviewSchema : reviewSchema
+  ).safeParse(input);
   if (!parsed.success) return fail("CLAIMS_INVALID");
   const { expectedHash, decisions } = parsed.data;
   let complete: ReturnType<typeof startTimedStage> | undefined;

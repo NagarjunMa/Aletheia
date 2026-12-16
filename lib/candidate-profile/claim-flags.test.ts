@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   claimExtractionDailyLimit,
+  isAutoClaimsEnabled,
   isClaimIngestionEnabled,
 } from "./claim-flags";
 
@@ -22,5 +23,17 @@ describe("claim ingestion flags", () => {
       vi.stubEnv("CLAIM_EXTRACTION_DAILY_LIMIT", bad);
       expect(claimExtractionDailyLimit()).toBe(20);
     }
+  });
+});
+
+describe("automatic claims flag", () => {
+  it("is off by default and needs claim ingestion as well", () => {
+    expect(isAutoClaimsEnabled()).toBe(false);
+    vi.stubEnv("AUTO_CLAIMS_ENABLED", "true");
+    expect(isAutoClaimsEnabled()).toBe(false);
+    vi.stubEnv("CLAIM_INGESTION_ENABLED", "true");
+    expect(isAutoClaimsEnabled()).toBe(true);
+    vi.stubEnv("AUTO_CLAIMS_ENABLED", "1");
+    expect(isAutoClaimsEnabled()).toBe(false);
   });
 });
