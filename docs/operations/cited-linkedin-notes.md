@@ -18,11 +18,12 @@ selected stories, no post, email, InMail and application answers.
    characters (200) or 190 (300) with no short version is not offered.
 2. The writer gets each claim and the post as separate documents with Citations, plus the verified
    recipient digest when it exists. Raw profile text is not sent. It returns only the middle.
-3. Server checks, with no phrase lists: every sentence is cited, each quote is in its document, each
-   number is in the quote, and the final note passes the limit, safety and excluded-claim checks. An
-   overlong note loses its last extra claim sentence whole.
+3. The server removes any greeting, closing or sender commitment the writer added, with the existing
+   workflow's rule. It then checks that at least one approved claim is stated, every sentence is cited, each quote is in its document, each
+   number is in the quote, and the final note passes the limit, safety and excluded-claim checks. An overlong note loses its last extra claim,
+   but never part of a claim told in two sentences.
 4. One judge call applies the standard the claim judge applies to claims: a sentence may not add
-   information, change the meaning, or drop a condition, qualifier, scope or number. The judge sees the
+   information, change the meaning, or drop a condition, qualifier, scope or number, or state an intention. The judge sees the
    whole claim when only part of it is cited.
 5. At most one rewrite and one more judge call (four calls in total). Approvals are checked again on
    the exact note, then the server's greeting and closing go out with it.
@@ -33,11 +34,11 @@ selected stories, no post, email, InMail and application answers.
 | ------------------------------------------------- | ----------------------------------------------------- |
 | Unfaithful, uncited or excluded after the rewrite | 422, "said more than your approved claims support"    |
 | Too long after the rewrite                        | 422 note-limit guidance                               |
-| Unrelated to the post (relevance 1)               | 422, matching evidence needed                         |
+| Unrelated (relevance 1), or no claim stated       | 422, matching evidence needed                         |
 | Weak match (relevance 2)                          | One rewrite that names better claims, then it is sent |
 | Partial match (3), unclear style, better claims   | Sent; recorded as a code in `cited.note.decision`     |
-| The optional rewrite fails                        | The faithful first draft is sent                      |
-| Truncated or malformed model reply                | 502, as today                                         |
+| The optional rewrite fails or runs out of time    | The faithful first draft is sent                      |
+| Malformed reply, false quote or unsafe text       | 502, as today                                         |
 
 Relevance and style are the judge's opinion, so they do not refuse a faithful note. In the spike, two
 fully supported notes were refused as "unclear", and a note the user had rated relevant scored 2.

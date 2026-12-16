@@ -16,6 +16,7 @@ import {
   ReviewedDraftGap,
 } from "./reviewed-draft";
 import { ReviewedNoteLimitError } from "./reviewed-generation-workflow";
+import { AtomicClaimValidationError } from "./validate-atomic-claims";
 
 // All data is invented. No test reaches a provider.
 const POST = [
@@ -148,6 +149,7 @@ function run(
     post?: string;
     admit?: () => Promise<{ allowed: boolean }>;
     recipientDigest?: string;
+    budgetMs?: number;
   } = {},
 ) {
   const calls: CitedNoteCall[] = [];
@@ -167,7 +169,7 @@ function run(
     intent: "networking",
     evidence,
     writerTokens: 600,
-    deadline: performance.now() + 5_000,
+    deadline: performance.now() + (options.budgetMs ?? 60_000),
     logger: { info, warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never,
     admit: admit as never,
     provider: async (call) => {
@@ -262,10 +264,6 @@ describe("cited LinkedIn note", () => {
     [
       "a number its source does not state",
       { text: "I cut load time by 80%.", cite: LOADS },
-    ],
-    [
-      "a quote that is not in the document",
-      { text: "I led it.", cite: "I led the platform.", from: KAFKA_SHORT },
     ],
   ])("rejects %s without paying for a judge", async (_name, line) => {
     const reply = draft(reference, line as Line);
@@ -425,6 +423,145 @@ describe("cited LinkedIn note", () => {
       return reply;
     };
     await expect(run([faithful, partial]).result).rejects.toThrow();
+  });
+});
+
+describe("independent review regressions", () => {
+  it("never sends a note that states no approved claim", async () => {
+    const onlyPost = draft(reference);
+    const { result, calls } = run([onlyPost, onlyPost]);
+    await expect(result).rejects.toBeInstanceOf(ReviewedDraftGap);
+    expect(calls.every(({ tool }) => !tool)).toBe(true);
+    expect(JSON.stringify(calls[1]!.content)).toContain("missing_claim");
+  });
+
+  it("removes invented commitments and leftover framing before the judge", async () => {
+    const { result, calls } = run([
+      draft(
+        { ...reference, text: `Hi Cal, ${REFERENCE}` },
+        claimLine(KAFKA_SHORT),
+        { text: "I'm applying now.", cite: REQUIREMENT },
+        { text: "Would love to connect.", cite: REQUIREMENT },
+      ),
+      verdict(),
+    ]);
+    expect((await result).drafts[0]!.body).toBe(
+      `Hi Cal, ${REFERENCE} ${KAFKA_SHORT} Would love to connect.`,
+    );
+    expect(String(calls[1]!.content).match(/<sentence index/gu)).toHaveLength(
+      2,
+    );
+    expect(calls[1]!.system).toMatch(/intention, plan or commitment/iu);
+  });
+
+  it("starts with a capital after removing a greeting joined to the first sentence", async () => {
+    const { result } = run([
+      draft(
+        {
+          ...reference,
+          text: "Hi Cal, building Kafka pipelines caught my eye.",
+        },
+        claimLine(KAFKA_SHORT),
+      ),
+      verdict(),
+    ]);
+    expect((await result).drafts[0]!.body).toMatch(
+      /^Hi Cal, Building Kafka pipelines caught my eye\./u,
+    );
+  });
+
+  it("sends the faithful first draft in time when the optional rewrite hangs", async () => {
+    const { result, info } = run(
+      [
+        draft(reference, claimLine(DOCS)),
+        verdict({ relevance: 2 }),
+        () => new Promise(() => {}),
+      ],
+      { budgetMs: 8_500 },
+    );
+    expect((await result).drafts[0]!.body).toContain(DOCS);
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        result: "release",
+        reasonCodes: ["first_draft"],
+      }),
+    );
+  }, 12_000);
+
+  it("skips the optional rewrite when too little time is left for it", async () => {
+    const { result, calls } = run(
+      [draft(reference, claimLine(DOCS)), verdict({ relevance: 2 })],
+      { budgetMs: 4_000 },
+    );
+    expect((await result).drafts[0]!.body).toContain(DOCS);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("records a release only after approvals are confirmed", async () => {
+    const evidence = evidenceOf([{ statement: KAFKA, short: KAFKA_SHORT }]);
+    evidence.recheck = vi.fn(async () => {
+      throw new Error("withdrawn");
+    });
+    const { result, info } = run([faithful, verdict()], { evidence });
+    await expect(result).rejects.toThrow();
+    expect(JSON.stringify(info.mock.calls)).not.toContain('"release"');
+  });
+
+  it("never drops the second sentence of the only claim, which may hold its condition", async () => {
+    const part =
+      "I cut nightly load time by 40% for the ticketing platform and all of its regional sites.";
+    const condition =
+      "The measurement came from a simulated staging environment with no production users.";
+    const claim = `${part} ${condition}`;
+    const short = "Cut load time 40% in a simulated staging test.";
+    const whole = draft(
+      {
+        ...reference,
+        text: "Building Kafka streaming pipelines for ticket scans, and keeping them dependable for every venue, caught my eye.",
+      },
+      claimLine(part),
+      claimLine(condition),
+    );
+    const { result, calls } = run(
+      [whole, draft(reference, claimLine(short)), verdict()],
+      {
+        evidence: evidenceOf([
+          { statement: claim, short },
+          { statement: DOCS },
+        ]),
+      },
+    );
+    const { body } = (await result).drafts[0]!;
+    expect(body).toContain("simulated staging");
+    // The overlong draft went to a length rewrite, not to the judge without its condition.
+    expect(calls[1]!.tool).toBeUndefined();
+    expect(JSON.stringify(calls[1]!.content)).toContain("over_limit");
+  });
+
+  it("refuses an unrelated note for a short post too", async () => {
+    const unrelated = verdict({ relevance: 1 });
+    const post = "We're hiring a Kafka engineer at Northwind.";
+    const reply = draft(
+      { text: "Hiring a Kafka engineer caught my eye.", cite: post },
+      claimLine(DOCS),
+    );
+    const { result } = run([reply, unrelated, reply, unrelated], { post });
+    await expect(result).rejects.toBeInstanceOf(ReviewedDraftGap);
+  });
+
+  it.each([
+    [
+      "a quote that is not in the document",
+      { text: "I led it.", cite: "I led the platform.", from: KAFKA_SHORT },
+    ],
+    [
+      "an unsafe draft",
+      claimLine("Email me at dana@example.com.", KAFKA_SHORT),
+    ],
+  ])("does not blame the user's claims for %s", async (_name, line) => {
+    const reply = draft(reference, line as Line, claimLine(KAFKA_SHORT));
+    const { result } = run([reply, reply]);
+    await expect(result).rejects.toBeInstanceOf(AtomicClaimValidationError);
   });
 });
 

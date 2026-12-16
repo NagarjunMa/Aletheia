@@ -13,6 +13,7 @@ import {
   composeLinkedinNote,
   linkedinClosingOptions,
   linkedinGreeting,
+  reviewedLinkedinMiddle,
   reviewedLinkedinOpportunity,
   safeReviewedDraftInput,
   type ReviewedClaim,
@@ -308,6 +309,31 @@ export function parseCitedSentences(
   return sentences.length ? sentences : undefined;
 }
 
+/**
+ * Removes a greeting, closing or sender commitment the writer added anyway, with the rule the
+ * existing workflow uses. The server owns the framing, and the user never stated an intention.
+ */
+export function removeFraming(
+  sentences: readonly CitedSentence[],
+): CitedSentence[] {
+  return sentences
+    .flatMap((sentence) => {
+      const text = reviewedLinkedinMiddle(sentence.text);
+      if (text === sentence.text) return [sentence];
+      if (!/[\p{L}\p{N}]/u.test(text)) return [];
+      // "Hi Cal, building ..." becomes a sentence of its own.
+      return [
+        {
+          ...sentence,
+          text: text.replace(/^\p{Ll}(?!\p{Lu})/u, (first) =>
+            first.toUpperCase(),
+          ),
+        },
+      ];
+    })
+    .map((sentence, index) => ({ ...sentence, index }));
+}
+
 // --- Server checks ---------------------------------------------------------
 
 const numbersIn = (text: string) =>
@@ -318,6 +344,7 @@ const numbersIn = (text: string) =>
   );
 
 export type NoteFailure =
+  | "missing_claim"
   | "uncited_sentence"
   | "bad_citation"
   | "number_mismatch"
@@ -369,8 +396,9 @@ const middleOf = (sentences: readonly CitedSentence[]) =>
   sentences.map(({ text }) => text).join(" ");
 
 /**
- * An overlong note loses its last claim sentence whole, as long as another claim stays. Each
- * sentence states one complete claim, so nothing is cropped and no model call is spent.
+ * An overlong note loses its last claim sentence, as long as another claim stays. The sentence
+ * goes only when it is the whole use of its claim: a claim told in two sentences may hold its
+ * condition in the second, so that note gets a length rewrite instead.
  */
 export function dropExtraClaims(
   sentences: readonly CitedSentence[],
@@ -379,20 +407,24 @@ export function dropExtraClaims(
   allowDroppingGreeting: boolean,
 ): CitedSentence[] {
   const kept = [...sentences];
-  const statesClaim = (sentence?: CitedSentence) =>
-    Boolean(
-      sentence?.citations.some(({ document }) => documents[document]?.fact),
+  const claimsOf = (sentence?: CitedSentence) =>
+    (sentence?.citations ?? []).flatMap(
+      ({ document }) => documents[document]?.claim ?? [],
     );
+  const lastIsExtra = () => {
+    const last = claimsOf(kept.at(-1));
+    const others = kept.slice(0, -1).flatMap(claimsOf);
+    return (
+      last.length > 0 &&
+      others.length > 0 &&
+      !last.some((claim) => others.includes(claim))
+    );
+  };
   const tooLong = () => {
     const composed = composeNote(middleOf(kept), input, allowDroppingGreeting);
     return "failure" in composed && composed.failure === "over_limit";
   };
-  while (
-    statesClaim(kept.at(-1)) &&
-    kept.filter(statesClaim).length > 1 &&
-    tooLong()
-  )
-    kept.pop();
+  while (lastIsExtra() && tooLong()) kept.pop();
   return kept;
 }
 
@@ -454,6 +486,21 @@ export function checkNote(
       },
     );
   if (broken) return broken;
+  // Without a claim there is nothing to recheck and nothing about the candidate.
+  if (
+    !sentences.some(({ citations }) =>
+      citations.some(({ document }) => documents[document]?.fact),
+    )
+  )
+    return {
+      failure: "missing_claim",
+      fixes: [
+        {
+          reason:
+            "missing_claim: no sentence states an approved claim. Add one sentence that states one approved claim and cites it.",
+        },
+      ],
+    };
   if (!("failure" in composed)) return composed;
   return {
     failure: composed.failure,
@@ -486,6 +533,7 @@ export const NOTE_JUDGE_SYSTEM = [
   "2. A post's requirement never proves the candidate's experience. Target citations support statements about the post, the company or the recipient only.",
   "3. Sentence-level opinions about the post, such as 'resonated with me' or 'caught my eye', are fine when the topic is cited from the post.",
   "4. Faithful to the claim: every approved claim was already checked against the sender's evidence and is complete as written. Compare each candidate sentence with the whole claim it cites. It is unsupported when it adds information the claim does not state, changes its meaning, or drops a condition, qualifier, scope or number that the claim states about what the sentence says. Leaving out an unrelated detail is fine when what remains still reads the same. When something is dropped, set missingQualifier to the short condition, qualifier, scope or number the sentence must add, and name it in the reason.",
+  "5. A sentence that states the sender's intention, plan or commitment, such as applying, following up or sending something, is unsupported unless a candidate citation states it.",
   "missingQualifier: null unless rule 4 applies. It is always null for a supported sentence.",
   "Relevance: score 1 to 5 how well the candidate facts used match the job requirement lines (1 unrelated, 3 a real but partial match, 5 a direct match to a central requirement). Score 4 or 5 only if the used facts are the best available approved facts for the requirement lines.",
   "betterFacts: the approved facts marked not used that answer a stated requirement line better than the used facts do, each with that requirement line. Use only ids from <approved_facts>. Empty when the used facts are the best available.",
@@ -705,7 +753,10 @@ export function decideNote(
     return entry && !entry.used ? [{ ...entry, requirement }] : [];
   });
   const unfaithful = fixes.length > 0;
-  const weak = judgement.relevance < 3 && postIsSubstantive(post);
+  // A vague post explains a weak match, but never an unrelated note.
+  const unrelated = judgement.relevance === 1;
+  const weak =
+    unrelated || (judgement.relevance < 3 && postIsSubstantive(post));
   if (weak)
     fixes.push(
       {
@@ -715,7 +766,6 @@ export function decideNote(
         reason: `better claim: the post's requirement "${entry.requirement}" is answered better by the approved claim "${entry.title}: ${entry.short ?? entry.content}" (document ${entry.documents.join(" or ")}). Replace a candidate sentence with it, citing that document. Do not add a sentence: the length budget still applies.`,
       })),
     );
-  const unrelated = weak && judgement.relevance === 1;
   return {
     outcome: unfaithful || unrelated ? "reject" : weak ? "improve" : "release",
     unrelated: unrelated && !unfaithful,

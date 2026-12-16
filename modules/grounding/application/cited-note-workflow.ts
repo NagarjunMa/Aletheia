@@ -13,6 +13,7 @@ import {
   noteJudgeTool,
   parseCitedSentences,
   parseJudgement,
+  removeFraming,
   writerContent,
   type CitedNoteInput,
   type CitedSentence,
@@ -35,6 +36,10 @@ import { createWorkflowCaller } from "./workflow-caller";
 
 export const CITED_NOTE_VERSION = "cited-note-1";
 const JUDGE_MAX_TOKENS = 1_500;
+/** Kept back from an optional rewrite so the faithful first draft can still be sent. */
+const RELEASE_RESERVE_MS = 3_000;
+/** A rewrite and its judge call rarely finish in less, so a shorter attempt is wasted spend. */
+const MIN_OPTIONAL_REWRITE_MS = 5_000;
 
 /** A note that still said more than the approved claims support after its one rewrite. */
 export class CitedNoteUnsupportedError extends Error {
@@ -132,12 +137,18 @@ export async function runCitedNote(
   const malformed = () => new AtomicClaimValidationError("CLAIM_SCHEMA");
   const rejection = (failure: NoteFailure | NoteDecision) => {
     if (failure === "over_limit") return new ReviewedNoteLimitError(note.limit);
-    if (typeof failure === "object" && failure.unrelated)
+    if (
+      failure === "missing_claim" ||
+      (typeof failure === "object" && failure.unrelated)
+    )
       return new ReviewedDraftGap([1]);
+    // The model's fault, not the user's claims.
+    if (failure === "bad_citation" || failure === "unsafe_output")
+      return new AtomicClaimValidationError("CLAIM_SUPPORT");
     return new CitedNoteUnsupportedError();
   };
 
-  async function write(revision?: NoteRevision) {
+  async function write(revision?: NoteRevision, until?: number) {
     const reply = await caller.call(
       revision ? "repair" : "writer",
       input.writerTokens,
@@ -148,9 +159,11 @@ export async function runCitedNote(
           maxTokens: input.writerTokens,
           temperature: 0.3,
         }),
+      until,
     );
-    const sentences = parseCitedSentences(reply);
-    if (!sentences) throw malformed();
+    const parsed = parseCitedSentences(reply);
+    if (!parsed) throw malformed();
+    const sentences = removeFraming(parsed);
     // The greeting stays through the first length check; only a rewrite may lose it.
     const kept = dropExtraClaims(sentences, documents, note, Boolean(revision));
     return {
@@ -159,7 +172,11 @@ export async function runCitedNote(
     };
   }
 
-  async function judge(sentences: readonly CitedSentence[], again: boolean) {
+  async function judge(
+    sentences: readonly CitedSentence[],
+    again: boolean,
+    until?: number,
+  ) {
     const reply = await caller.call(
       again ? "reverify" : "verifier",
       JUDGE_MAX_TOKENS,
@@ -172,6 +189,7 @@ export async function runCitedNote(
           maxTokens: JUDGE_MAX_TOKENS,
           temperature: 0,
         }),
+      until,
     );
     const block =
       reply.stop_reason === "tool_use"
@@ -189,7 +207,10 @@ export async function runCitedNote(
     return decideNote(judgement, sentences, documents, note.post);
   }
 
-  async function release({ note: body, patternCount, sentences }: Draft) {
+  async function release(
+    { note: body, patternCount, sentences }: Draft,
+    reasonCodes: readonly string[],
+  ) {
     const usedSources = [
       ...new Map(
         sentences.flatMap(({ citations }) =>
@@ -200,11 +221,15 @@ export async function runCitedNote(
         ),
       ).values(),
     ];
+    // checkNote guarantees a claim; an empty list would make the approval recheck meaningless.
+    if (!usedSources.length)
+      throw new AtomicClaimValidationError("CLAIM_SUPPORT");
     input.observeCheck?.("approval_refresh");
     await caller.withinBudget(caller.signal, () =>
       input.evidence.recheck(usedSources, [body], caller.signal),
     );
     caller.remaining();
+    record("release", reasonCodes);
     return {
       drafts: [
         {
@@ -244,8 +269,7 @@ export async function runCitedNote(
     const draft: Draft = { ...first.checked, sentences: first.sentences };
     const decision = await judge(first.sentences, false);
     if (decision.outcome === "release") {
-      record("release", decision.advisories);
-      return release(draft);
+      return release(draft, decision.advisories);
     }
     if (decision.outcome === "improve") faithful = draft;
     record("rewrite", [
@@ -258,14 +282,23 @@ export async function runCitedNote(
     };
   }
 
+  // An optional rewrite may not use the time the faithful draft needs to be sent.
+  const until = faithful ? input.deadline - RELEASE_RESERVE_MS : undefined;
+  if (
+    faithful &&
+    until !== undefined &&
+    until - performance.now() < MIN_OPTIONAL_REWRITE_MS
+  )
+    return release(faithful, ["first_draft"]);
+
   try {
-    const second = await write(revision);
+    const second = await write(revision, until);
     if ("failure" in second.checked) {
       record("reject", [second.checked.failure]);
       throw rejection(second.checked.failure);
     }
     // A rewrite is always judged: the first verdict says nothing about new wording.
-    const decision = await judge(second.sentences, true);
+    const decision = await judge(second.sentences, true, until);
     if (decision.outcome === "reject") {
       record("reject", [
         decision.unrelated ? "irrelevant" : "claim_unsupported",
@@ -273,13 +306,14 @@ export async function runCitedNote(
       ]);
       throw rejection(decision);
     }
-    record("release", decision.advisories);
-    return await release({ ...second.checked, sentences: second.sentences });
+    return await release(
+      { ...second.checked, sentences: second.sentences },
+      decision.advisories,
+    );
   } catch (error) {
     // The rewrite was optional, so any failure in it falls back to the faithful first draft.
     // release() still enforces cancellation, the deadline and current approvals.
     if (!faithful) throw error;
-    record("release", ["first_draft"]);
-    return release(faithful);
+    return release(faithful, ["first_draft"]);
   }
 }
