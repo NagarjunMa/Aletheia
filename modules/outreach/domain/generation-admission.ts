@@ -1,3 +1,8 @@
+import {
+  APPLICATION_ANSWER_MAX_WORDS,
+  APPLICATION_ANSWER_MIN_WORDS,
+  CITED_ANSWER_MAX_WORDS,
+} from "@/lib/ai/output-constraints";
 import { compareChromeExtensionVersions } from "@/lib/extension-contract";
 
 /** Server-owned estimated output work, never read from extension payloads. */
@@ -38,4 +43,34 @@ export function reviewedDraftBudgetMs(extensionVersion: string): number {
   ) < 0
     ? 24_000
     : 45_000;
+}
+
+/** The first extension that shows answers of up to 200 words and the newer gap reasons. */
+const LONG_ANSWER_EXTENSION_VERSION = "1.0.41";
+
+export type ApplicationAnswerContract = {
+  words: { minimum: number; maximum: number };
+  /** The extension can explain a missing story, motivation or opinion. */
+  specificGaps: boolean;
+};
+
+/** Older extensions reject an answer outside 50 to 150 words and ignore unknown gap reasons. */
+export function applicationAnswerContract(
+  extensionVersion: string,
+): ApplicationAnswerContract {
+  return compareChromeExtensionVersions(
+    extensionVersion,
+    LONG_ANSWER_EXTENSION_VERSION,
+  ) < 0
+    ? {
+        words: {
+          minimum: APPLICATION_ANSWER_MIN_WORDS,
+          maximum: APPLICATION_ANSWER_MAX_WORDS,
+        },
+        specificGaps: false,
+      }
+    : {
+        words: { minimum: 1, maximum: CITED_ANSWER_MAX_WORDS },
+        specificGaps: true,
+      };
 }

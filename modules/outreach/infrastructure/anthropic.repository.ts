@@ -1,3 +1,4 @@
+import type { CitedAnswerCall } from "@/modules/grounding/application/cited-answer-workflow";
 import type { CitedNoteCall } from "@/modules/grounding/application/cited-note-workflow";
 import type { ReviewedProviderCall } from "@/modules/grounding/application/reviewed-generation-workflow";
 import { reviewedDraftTool } from "@/modules/grounding/application/reviewed-draft";
@@ -279,8 +280,10 @@ export async function createReviewedWorkflowMessage(
   );
 }
 
-/** A cited LinkedIn note request: the writer (cited documents) or the judge (one tool). */
-export async function createCitedNoteMessage(input: CitedNoteCall) {
+/** A cited note or answer request: the writer (cited documents) or the judge (one tool). */
+export async function createCitedMessage(
+  input: CitedNoteCall | CitedAnswerCall,
+) {
   // The installed SDK types predate Citations and strict tools.
   const params = {
     model: CLAUDE_MODEL,

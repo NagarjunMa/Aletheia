@@ -4,6 +4,7 @@ import {
   outputWorkUnits,
   retryAfterSeconds,
   resolveWorkUnitLimit,
+  applicationAnswerContract,
   reviewedDraftBudgetMs,
 } from "./generation-admission";
 
@@ -32,6 +33,19 @@ describe("server-owned generation work policy", () => {
     expect(resolveWorkUnitLimit("7")).toBe(60);
     expect(resolveWorkUnitLimit("1")).toBe(60);
     expect(resolveWorkUnitLimit("1001")).toBe(60);
+  });
+});
+
+describe("application answer contract", () => {
+  it("keeps the old range for extensions that reject anything else", () => {
+    expect(applicationAnswerContract("1.0.40")).toEqual({
+      words: { minimum: 50, maximum: 150 },
+      specificGaps: false,
+    });
+    expect(applicationAnswerContract("1.0.41")).toEqual({
+      words: { minimum: 1, maximum: 200 },
+      specificGaps: true,
+    });
   });
 });
 

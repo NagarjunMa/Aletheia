@@ -155,6 +155,7 @@ import {
   outputWorkUnits,
   retryAfterSeconds,
   reviewedDraftBudgetMs,
+  applicationAnswerContract,
 } from "@/modules/outreach/domain/generation-admission";
 import {
   CLAUDE_MODEL,
@@ -163,7 +164,7 @@ import {
   createOutreachDraftMessage,
   createRecipientDigestMessage,
   createReviewedWorkflowMessage,
-  createCitedNoteMessage,
+  createCitedMessage,
   getColdEmailDraftToolInput,
   getLinkedinConnectionDraftToolInput,
   getLinkedinConnectionDraftDiagnostics,
@@ -518,6 +519,7 @@ async function handlePost(
       activity.answerCount =
         "questions" in parsed.data ? parsed.data.questions.length : 1;
       return generateYcApplication({
+        answerContract: applicationAnswerContract(contract.extensionVersion),
         onCreditReserved: (id) => {
           failureContext.debitId = id;
         },
@@ -1331,7 +1333,7 @@ async function handlePost(
           logger: log,
           observeCheck: timing.reviewedCheck,
           admit: admitContinuation,
-          provider: createCitedNoteMessage,
+          provider: createCitedMessage,
         })
       : naturalReviewed
         ? await runReviewedGeneration({

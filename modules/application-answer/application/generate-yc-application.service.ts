@@ -1,4 +1,11 @@
 import {
+  CITED_ANSWER_VERSION,
+  CitedAnswerGap,
+  citedAnswersApply,
+  runCitedAnswers,
+} from "@/modules/grounding/application/cited-answer-workflow";
+import { LEGACY_EXTENSION_VERSION } from "@/lib/extension-contract";
+import {
   REVIEWED_WORKFLOW_VERSION,
   ReviewedContinuationDenied,
   reviewedWorkflowEnabled,
@@ -69,9 +76,12 @@ import type { AuthenticatedExtensionUser } from "@/modules/outreach/domain/exten
 import {
   outputWorkUnits,
   retryAfterSeconds,
+  applicationAnswerContract,
+  type ApplicationAnswerContract,
 } from "@/modules/outreach/domain/generation-admission";
 import {
   CLAUDE_MODEL,
+  createCitedMessage,
   createReviewedWorkflowMessage,
   getAnthropicApiErrorStatus,
   isAnthropicTimeoutError,
@@ -145,6 +155,7 @@ export type GenerateYcApplicationDependencies = {
   startAttempt: typeof startGenerationAttempt;
   continueAttempt?: typeof admitGenerationContinuation;
   createReviewedMessage?: typeof createReviewedWorkflowMessage;
+  createCitedMessage?: typeof createCitedMessage;
   finishAttempt: typeof finishGenerationAttempt;
   refundCredits: (
     _credit: { userId: string; reservationId: string; amount: number },
@@ -163,6 +174,55 @@ export type GenerateYcApplicationDependencies = {
   randomUuid: () => string;
   model: string;
 };
+
+const GAP_GUIDANCE = {
+  experience: {
+    reason: "missing_reviewed_facts",
+    message:
+      "No approved claim shows this experience yet. Add it to a project.",
+  },
+  story: {
+    reason: "missing_story",
+    message:
+      "This question asks for a specific story. Add what happened, what you did and the result to a project.",
+  },
+  motivation: {
+    reason: "missing_motivation",
+    message: "Add your motivation and goals to your application profile.",
+  },
+  opinion: {
+    reason: "missing_opinion",
+    message:
+      "This question asks for your own opinion, so please write this one yourself.",
+  },
+  detail: {
+    reason: "incomplete_answer",
+    message: "Your claims do not have enough detail to answer this question.",
+  },
+} as const;
+
+/** One reason covers every affected question; different needs fall back to the general one. */
+function citedAnswerGapGuidance(
+  { gaps }: CitedAnswerGap,
+  specificGaps: boolean,
+) {
+  const [first] = gaps;
+  const shared =
+    first && gaps.every(({ need }) => need === first.need)
+      ? first.need
+      : "experience";
+  const { reason, message } = GAP_GUIDANCE[shared];
+  return {
+    message,
+    evidenceGap: {
+      reason:
+        specificGaps || reason === "incomplete_answer"
+          ? reason
+          : ("missing_reviewed_facts" as const),
+      questionNumbers: gaps.map(({ questionNumber }) => questionNumber),
+    },
+  };
+}
 
 const defaultDependencies: GenerateYcApplicationDependencies = {
   prepareGrounding: prepareYcGroundingContext,
@@ -286,6 +346,8 @@ export async function generateYcApplication(
     operationId?: string;
     corsHeaders: Record<string, string>;
     applicationBaseUrl: string;
+    /** What the calling extension can display; older ones by default. */
+    answerContract?: ApplicationAnswerContract;
     rhetoricalPlans?: boolean;
     qualityHooks?: GenerationQualityHooks;
     onCreditReserved?: (_id: string) => void;
@@ -307,6 +369,8 @@ export async function generateYcApplication(
     dependencies.billingEnabled ||
     (Boolean(meteredTestUserId) && input.caller.userId === meteredTestUserId);
   const isBatch = "questions" in input.request;
+  const answerContract =
+    input.answerContract ?? applicationAnswerContract(LEGACY_EXTENSION_VERSION);
   const questions =
     "questions" in input.request
       ? input.request.questions
@@ -378,11 +442,15 @@ export async function generateYcApplication(
     const observeCheck = reviewedEvidence ? timing?.reviewedCheck : undefined;
     const reviewedWorkflowRoute = reviewedWorkflowEnabled();
     const naturalReviewed = reviewedEvidence && reviewedWorkflowRoute;
+    const citedAnswers =
+      isBatch && reviewedEvidence && citedAnswersApply(reviewedEvidence);
     if (reviewedEvidence)
       timing?.config({
-        claimSelection: naturalReviewed
-          ? "reviewed_workflow"
-          : "reviewed_draft",
+        claimSelection: citedAnswers
+          ? "cited_answer"
+          : naturalReviewed
+            ? "reviewed_workflow"
+            : "reviewed_draft",
       });
     timing?.metrics({
       sourceChars: context.sources.reduce(
@@ -678,37 +746,59 @@ export async function generateYcApplication(
     timing?.enter("model");
     const startedAt = dependencies.now();
     modelRequested = true;
-    const workflow = naturalReviewed
-      ? await runReviewedGeneration({
-          category: "yc_application",
+    const admitContinuation: Parameters<
+      typeof runReviewedGeneration
+    >[0]["admit"] = (step, units, signal) =>
+      (dependencies.continueAttempt ?? admitGenerationContinuation)(
+        input.caller.userId,
+        admission.attemptId,
+        step,
+        units,
+        operationLog,
+        signal,
+      );
+    const workflow = citedAnswers
+      ? await runCitedAnswers({
           questions: questions.map((question, index) => ({
             id: `q${index + 1}`,
             question,
           })),
-          opportunity: input.request.jd,
+          jobDescription: input.request.jd,
           evidence: reviewedEvidence,
-          userPrompt: prompt.userPrompt,
-          writerTokens: getApplicationOutputBudget(
-            isBatch ? questions.length : undefined,
-          ),
+          words: answerContract.words,
+          writerTokens: getApplicationOutputBudget(questions.length),
           deadline: workflowDeadline,
           ...(input.signal ? { requestSignal: input.signal } : {}),
           logger: operationLog,
           ...(observeCheck ? { observeCheck } : {}),
           assertFraming: assertApplicationAnswerFraming,
-          admit: (step, units, signal) =>
-            (dependencies.continueAttempt ?? admitGenerationContinuation)(
-              input.caller.userId,
-              admission.attemptId,
-              step,
-              units,
-              operationLog,
-              signal,
-            ),
-          provider:
-            dependencies.createReviewedMessage ?? createReviewedWorkflowMessage,
+          admit: admitContinuation,
+          provider: dependencies.createCitedMessage ?? createCitedMessage,
         })
-      : undefined;
+      : naturalReviewed
+        ? await runReviewedGeneration({
+            category: "yc_application",
+            questions: questions.map((question, index) => ({
+              id: `q${index + 1}`,
+              question,
+            })),
+            opportunity: input.request.jd,
+            evidence: reviewedEvidence,
+            userPrompt: prompt.userPrompt,
+            writerTokens: getApplicationOutputBudget(
+              isBatch ? questions.length : undefined,
+            ),
+            deadline: workflowDeadline,
+            ...(input.signal ? { requestSignal: input.signal } : {}),
+            logger: operationLog,
+            ...(observeCheck ? { observeCheck } : {}),
+            assertFraming: assertApplicationAnswerFraming,
+            admit: admitContinuation,
+            provider:
+              dependencies.createReviewedMessage ??
+              createReviewedWorkflowMessage,
+          })
+        : undefined;
     const message =
       workflow?.message ??
       (await dependencies.createMessage({
@@ -837,12 +927,12 @@ export async function generateYcApplication(
     const questionByAnswer = new Map<string, number>();
     const normalizedQuestions = questions.map(normalizeClaimText);
     const checkDistinct = (
-      claims: Parameters<typeof ycClaimSignature>[0],
+      claims: Parameters<typeof ycClaimSignature>[0] | undefined,
       group: number | undefined,
       body?: string,
     ) => {
       if (group === undefined) return;
-      const signatures = [ycClaimSignature(claims)];
+      const signatures = claims ? [ycClaimSignature(claims)] : [];
       if (body)
         signatures.push(
           `body:${normalizeClaimText(body).replace(/\s+/gu, " ")}`,
@@ -866,11 +956,14 @@ export async function generateYcApplication(
         validationStage = "grounding";
         observeCheck?.("answer_distinctness");
         checkDistinct(
-          workflow
-            ? draft.usedSources.map(({ content }) => ({
-                supporting_excerpt: content,
-              }))
-            : draft.claims,
+          // Two cited answers may share a source, such as the user's motivation.
+          citedAnswers
+            ? undefined
+            : workflow
+              ? draft.usedSources.map(({ content }) => ({
+                  supporting_excerpt: content,
+                }))
+              : draft.claims,
           normalizedQuestions.indexOf(normalizedQuestions[index]!) + 1,
           workflow ? draft.body : undefined,
         );
@@ -961,15 +1054,17 @@ export async function generateYcApplication(
         evalMetadata: {
           generationId,
           quality,
-          promptVersion: workflow
-            ? REVIEWED_WORKFLOW_VERSION
-            : reviewedEvidence
-              ? REVIEWED_DRAFT_PROMPT_VERSION
-              : rhetoricalPlans
-                ? RHETORICAL_YC_PROMPT_VERSION
-                : reviewedOptions
-                  ? YC_REVIEWED_BATCH_PROMPT_VERSION
-                  : YC_APPLICATION_PROMPT_VERSION,
+          promptVersion: citedAnswers
+            ? CITED_ANSWER_VERSION
+            : workflow
+              ? REVIEWED_WORKFLOW_VERSION
+              : reviewedEvidence
+                ? REVIEWED_DRAFT_PROMPT_VERSION
+                : rhetoricalPlans
+                  ? RHETORICAL_YC_PROMPT_VERSION
+                  : reviewedOptions
+                    ? YC_REVIEWED_BATCH_PROMPT_VERSION
+                    : YC_APPLICATION_PROMPT_VERSION,
           model: dependencies.model,
           category: "yc_application",
           generationTimeMs: processingTime,
@@ -1012,6 +1107,29 @@ export async function generateYcApplication(
           billing: "none",
         },
         { status: 400, headers: input.corsHeaders },
+      );
+    }
+    if (error instanceof CitedAnswerGap) {
+      timing?.failure("INSUFFICIENT_GROUNDING");
+      timing?.enter("refund");
+      const compensation = await releaseReservations({
+        dependencies,
+        caller: input.caller,
+        reservedCredit,
+        rateReservationId,
+        reason: "reviewed_evidence_gap",
+        logger: operationLog,
+      });
+      return NextResponse.json(
+        {
+          success: false,
+          code: "INSUFFICIENT_GROUNDING",
+          error: "More detail needed",
+          ...citedAnswerGapGuidance(error, answerContract.specificGaps),
+          applicationProfileUrl: profileUrl(input.applicationBaseUrl, true),
+          ...compensation,
+        },
+        { status: 422, headers: input.corsHeaders },
       );
     }
     if (error instanceof ReviewedDraftGap) {

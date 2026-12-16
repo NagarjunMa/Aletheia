@@ -1,5 +1,6 @@
 import {
   collectReviewedEvidence,
+  personalSources,
   reviewedDraftsEnabled,
   recheckReviewedEvidence,
   safeReviewedDraftInput,
@@ -98,6 +99,7 @@ export async function prepareYcGroundingContext(
         reviewedEvidence: {
           ...reviewedEvidence,
           candidateName: candidate.identity.fullName,
+          personal: personalSources(candidate),
           recheck: recheckReviewedEvidence(load),
         },
         question: input.question,

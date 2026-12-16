@@ -20,6 +20,7 @@ import {
 } from "./sanitize-yc-application-output";
 import { createGenerationTiming } from "@/lib/generation-timing";
 import { createLogger } from "@/lib/logger";
+import { applicationAnswerContract } from "@/modules/outreach/domain/generation-admission";
 import { sanitizeLogFields } from "@/lib/logging-core";
 import { prepareFactReview } from "@/lib/candidate-profile/fact-review";
 import { buildYcGroundingContext } from "./build-yc-grounding-context";
@@ -4448,4 +4449,167 @@ describe("ALE-80 Overjet reviewed drafting and skip", () => {
       expect(logs).not.toContain(story.id);
     },
   );
+});
+
+describe("cited application answers", () => {
+  const job = "Northwind builds agents for finance teams. You will write SQL.";
+  const statement =
+    "I wrote SQL checks that compare nightly ledger loads with bank files.";
+  const motivation = "I want to work close to customers.";
+  const questions = ["Have you used SQL, and how?", "Why Northwind?"];
+  const candidate = {
+    identity: { fullName: "Dana Sample", linkedinUrl: "" },
+    resume: { source: "none" as const, text: "" },
+    profile: candidateProfileInputSchema.parse({
+      startupMotivation: motivation,
+    }),
+    confirmedEvidence: [
+      {
+        ...candidateEvidenceInputSchema.parse({
+          title: "Ledger checks",
+          kind: "technical_project",
+          actions: "I worked on ledger checks.",
+          confirmed: true,
+        }),
+        id: "ae900000-1111-4111-8111-111111111111",
+        approvedClaims: [
+          {
+            id: "ae900000-2222-4222-8222-222222222222",
+            shortId: "ae900000-3333-4333-8333-333333333333",
+            kind: "action" as const,
+            statement,
+          },
+        ],
+      },
+    ],
+  };
+  const usage = { input_tokens: 10, output_tokens: 5 };
+  const cite = (text: string, ...quotes: [string, number][]) => ({
+    type: "text",
+    text,
+    citations: quotes.map(([cited_text, document_index]) => ({
+      type: "char_location",
+      cited_text,
+      document_index,
+    })),
+  });
+  const plain = (text: string) => ({ type: "text", text });
+  const why =
+    "I want to work close to customers, and Northwind builds agents for finance teams.";
+  const second = [
+    plain('<answer id="q2">'),
+    cite(
+      why,
+      [motivation, 1],
+      ["Northwind builds agents for finance teams.", 2],
+    ),
+    plain("</answer>"),
+  ];
+  const writerReply = (missing?: string) => ({
+    stop_reason: "end_turn",
+    usage,
+    content: [
+      plain('<answer id="q1">'),
+      cite(statement, [statement, 0]),
+      plain("</answer>"),
+      ...(missing ? [plain(`<missing id="q2" need="${missing}"/>`)] : second),
+    ],
+  });
+  const judgeReply = {
+    stop_reason: "tool_use",
+    usage,
+    content: [
+      {
+        type: "tool_use",
+        name: "return_answer_judgements",
+        input: {
+          answers: ["q1", "q2"].map((id) => ({
+            id,
+            sentences: [
+              {
+                index: 0,
+                verdict: "supported",
+                reason: "",
+                missingQualifier: null,
+              },
+            ],
+            answered: "full",
+            missingParts: [],
+            padded: false,
+          })),
+        },
+      },
+    ],
+  };
+  async function run(version: string, missing?: string) {
+    for (const flag of [
+      "REVIEWED_DRAFTS_ENABLED",
+      "REVIEWED_WRITER_VERIFIER_ENABLED",
+      "CITED_ANSWERS_ENABLED",
+    ])
+      vi.stubEnv(flag, "true");
+    const only = (id: string) => ({
+      ...judgeReply,
+      content: judgeReply.content.map((block) => ({
+        ...block,
+        input: {
+          answers: block.input.answers.filter((answer) => answer.id === id),
+        },
+      })),
+    });
+    const createCitedMessage = vi
+      .fn()
+      .mockResolvedValueOnce(writerReply(missing))
+      .mockResolvedValueOnce(missing ? only("q1") : judgeReply);
+    const deps = dependencies({
+      prepareGrounding: (input) =>
+        prepareYcGroundingContext(input, {
+          loadCandidateData: async () => candidate as never,
+          recordGrounding: () => {},
+        }),
+      continueAttempt: vi.fn().mockResolvedValue({ allowed: true }),
+      createCitedMessage,
+    });
+    try {
+      const response = await generateYcApplication(
+        {
+          caller,
+          request: { category: "yc_application", questions, jd: job },
+          answerContract: applicationAnswerContract(version),
+          corsHeaders: {},
+          applicationBaseUrl: "https://aletheia.live",
+        },
+        deps,
+      );
+      return { response, body: await response.json(), deps };
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+
+  it("answers an experience and a why question, shorter than 50 words", async () => {
+    const { response, body } = await run("1.0.41");
+    expect(response.status, JSON.stringify(body)).toBe(200);
+    expect(body.answers.map((answer: { body: string }) => answer.body)).toEqual(
+      [statement, why],
+    );
+    expect(body.evalMetadata.promptVersion).toBe("cited-answer-1");
+    expect(JSON.stringify(body)).not.toMatch(/evidence:|profile\.motivation/u);
+  });
+
+  it("names the missing opinion, refunds, and lets the question be skipped", async () => {
+    const { response, body, deps } = await run("1.0.41", "opinion");
+    expect(response.status).toBe(422);
+    expect(body).toMatchObject({
+      code: "INSUFFICIENT_GROUNDING",
+      evidenceGap: { reason: "missing_opinion", questionNumbers: [2] },
+      message: expect.stringMatching(/your own opinion/u),
+    });
+    expect(deps.refundCredits).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends an older extension only a reason it understands", async () => {
+    const { body } = await run("1.0.40", "opinion");
+    expect(body.evidenceGap.reason ?? body.code).not.toBe("missing_opinion");
+  });
 });

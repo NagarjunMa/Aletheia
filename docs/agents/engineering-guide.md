@@ -10,6 +10,10 @@ Automatic claims (`AUTO_CLAIMS_ENABLED`, default off) judge extracted claims and
 approve only faithful ones after a confirmed save; its statement-length
 migration is not applied. See the "Automatic claims" section of the same document.
 
+Cited application answers (`CITED_ANSWERS_ENABLED`, default off) answer up to five
+questions from approved claims and saved motivation. See the
+[contract, outcomes and rollback](../operations/cited-application-answers.md).
+
 Cited LinkedIn notes (`CITED_NOTES_ENABLED`, default off) build a note from approved
 claims with Citations and one judge. See the
 [contract, outcomes and rollback](../operations/cited-linkedin-notes.md).

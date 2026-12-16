@@ -5,9 +5,16 @@ import {
   resolveOutputConstraint,
   type LinkedinConnectionNoteLimit,
 } from "@/lib/ai/output-constraints";
-import { escapeForXmlTag } from "@/lib/ai/prompts/linkedin-connection";
 import { inspectGroundedText } from "@/lib/ai/sanitizer";
 import { createReviewedFactRanker } from "@/modules/candidate-context/application/rank-evidence";
+import {
+  escapeAttribute,
+  escapeData,
+  numbersIn,
+  parseCitedSentences,
+  strictObject,
+  type CitedSentence,
+} from "./cited-text";
 import { assertGroundedBodyLimit } from "./finalize-grounded-output";
 import {
   composeLinkedinNote,
@@ -38,17 +45,8 @@ export type CitedNoteInput = {
   excludedClaims: readonly string[];
 };
 
-export type CitedSentence = {
-  index: number;
-  text: string;
-  citations: { citedText: string; document: number }[];
-};
 export type NoteFix = { sentence?: number; reason: string };
 
-const escapeData = (text: string) =>
-  escapeForXmlTag(text).replace(/</gu, "&lt;").replace(/>/gu, "&gt;");
-const escapeAttribute = (text: string) =>
-  escapeData(text.replace(/&/gu, "&amp;")).replace(/"/gu, "&quot;");
 const wordsIn = (text = "") => text.split(/\s+/u).filter(Boolean).length;
 const linesOf = (text: string) =>
   text
@@ -86,6 +84,8 @@ export function postRequirements(post: string) {
 export const postIsSubstantive = (post: string) =>
   requirementSections(post).length > 0 ||
   wordsIn(post) >= SUBSTANTIVE_POST_WORDS;
+
+export { parseCitedSentences, type CitedSentence };
 
 // --- Documents -------------------------------------------------------------
 
@@ -247,68 +247,6 @@ export function writerContent(
   ];
 }
 
-// The installed SDK types predate Citations, so the reply is parsed from its raw shape.
-const writerReplySchema = z.object({
-  stop_reason: z.enum(["end_turn", "stop_sequence"]),
-  content: z.array(
-    z.object({
-      type: z.literal("text"),
-      text: z.string(),
-      citations: z
-        .array(
-          z.object({
-            type: z.literal("char_location"),
-            cited_text: z.string(),
-            document_index: z.number().int().min(0),
-          }),
-        )
-        .nullish(),
-    }),
-  ),
-});
-const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
-
-/**
- * Splits the reply into sentences. A sentence gets the citations of every text block that
- * shares a visible character with it, so a sentence built from several blocks keeps them all.
- * Undefined when the reply is truncated, refused, empty or not cited text.
- */
-export function parseCitedSentences(
-  reply: unknown,
-): CitedSentence[] | undefined {
-  const parsed = writerReplySchema.safeParse(reply);
-  if (!parsed.success) return undefined;
-  let offset = 0;
-  const blocks = parsed.data.content.map(({ text, citations }) => {
-    const start = offset;
-    offset += text.length;
-    return { start, end: offset, citations: citations ?? [] };
-  });
-  const whole = parsed.data.content.map(({ text }) => text).join("");
-  const sentences: CitedSentence[] = [];
-  for (const { segment, index: start } of segmenter.segment(whole)) {
-    const text = segment.trim();
-    if (!/[\p{L}\p{N}]/u.test(text)) continue;
-    const citations = new Map<string, CitedSentence["citations"][number]>();
-    for (const block of blocks) {
-      const from = Math.max(start, block.start);
-      const to = Math.min(start + segment.length, block.end);
-      if (to <= from || !/\S/u.test(whole.slice(from, to))) continue;
-      for (const { cited_text, document_index } of block.citations)
-        citations.set(`${document_index}\u0000${cited_text}`, {
-          citedText: cited_text,
-          document: document_index,
-        });
-    }
-    sentences.push({
-      index: sentences.length,
-      text,
-      citations: [...citations.values()],
-    });
-  }
-  return sentences.length ? sentences : undefined;
-}
-
 /**
  * Removes a greeting, closing or sender commitment the writer added anyway, with the rule the
  * existing workflow uses. The server owns the framing, and the user never stated an intention.
@@ -335,13 +273,6 @@ export function removeFraming(
 }
 
 // --- Server checks ---------------------------------------------------------
-
-const numbersIn = (text: string) =>
-  new Set(
-    (text.match(/\d[\d,]*(?:\.\d+)?%?/gu) ?? []).map((number) =>
-      number.replace(/,/gu, "").replace(/%$/u, ""),
-    ),
-  );
 
 export type NoteFailure =
   | "missing_claim"
@@ -559,21 +490,15 @@ const judgementSchema = z.strictObject({
 });
 export type NoteJudgement = z.infer<typeof judgementSchema>;
 
-const object = (properties: Record<string, unknown>) => ({
-  type: "object",
-  additionalProperties: false,
-  required: Object.keys(properties),
-  properties,
-});
 /** Strict schemas check shape only; the server enforces the rest. */
 export const noteJudgeTool = {
   name: NOTE_JUDGE_TOOL_NAME,
   description: "Return the complete judgement of the note.",
   strict: true,
-  input_schema: object({
+  input_schema: strictObject({
     sentences: {
       type: "array",
-      items: object({
+      items: strictObject({
         index: { type: "integer" },
         verdict: {
           type: "string",
@@ -586,7 +511,7 @@ export const noteJudgeTool = {
     relevance: { type: "integer", enum: [1, 2, 3, 4, 5] },
     betterFacts: {
       type: "array",
-      items: object({
+      items: strictObject({
         factId: { type: "string" },
         requirement: { type: "string" },
       }),

@@ -321,21 +321,21 @@ describe("calculateCharCount", () => {
     expect(result.isOverLimit).toBe(false);
   });
 
-  it("yc_application: reports the 50-150 word target", () => {
+  it("yc_application: reports the 200 word limit", () => {
     const result = calculateCharCount(
       Array.from({ length: 72 }, (_, index) => `word${index}`).join(" "),
       "yc_application",
     );
 
     expect(result.count).toBe(72);
-    expect(result.displayText).toBe("72 words · 50–150");
+    expect(result.displayText).toBe("72 words · up to 200");
     expect(result.isOverLimit).toBe(false);
     expect(result.isNearLimit).toBe(false);
   });
 
-  it("yc_application: flags answers above 150 words", () => {
+  it("yc_application: flags answers above 200 words", () => {
     const result = calculateCharCount(
-      Array.from({ length: 151 }, (_, index) => `word${index}`).join(" "),
+      Array.from({ length: 201 }, (_, index) => `word${index}`).join(" "),
       "yc_application",
     );
 
@@ -787,6 +787,21 @@ describe("application evidence guidance", () => {
       { reason: "missing_rationale", questionNumbers: [2] },
       2,
       /Question 2 needs the reason behind the decision.*problem or trade-off/u,
+    ],
+    [
+      { reason: "missing_opinion", questionNumbers: [2] },
+      2,
+      /Question 2 asks for your own opinion.*write this one yourself/u,
+    ],
+    [
+      { reason: "missing_motivation", questionNumbers: [2] },
+      2,
+      /Question 2 asks why you are interested.*motivation and goals/u,
+    ],
+    [
+      { reason: "missing_story", questionNumbers: [1, 2] },
+      2,
+      /^Questions 1 and 2 ask for a specific story/u,
     ],
     [
       { reason: "shared_coverage" },

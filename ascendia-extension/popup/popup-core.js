@@ -16,8 +16,7 @@ export const DEFAULT_YC_APPLICATION_QUESTION =
 export const YC_APPLICATION_JOB_DESCRIPTION_MAX_CHARS = 20000;
 export const YC_APPLICATION_QUESTION_MIN_CHARS = 10;
 export const YC_APPLICATION_QUESTION_MAX_CHARS = 1000;
-export const YC_APPLICATION_MIN_WORDS = 50;
-export const YC_APPLICATION_MAX_WORDS = 150;
+export const YC_APPLICATION_MAX_WORDS = 200;
 
 /** Personal reminder only. Never use this result to gate an API request. */
 export function isPersonalUsageReminderReached(dailyUsage, settings) {
@@ -94,8 +93,8 @@ export function parseGenerationResponse(output, expectedQuestions) {
         answer.questionId !== `q${index + 1}` ||
         typeof answer.body !== "string" ||
         answer.body.length > 3000 ||
-        countWords(answer.body) < 50 ||
-        countWords(answer.body) > 150 ||
+        countWords(answer.body) < 1 ||
+        countWords(answer.body) > YC_APPLICATION_MAX_WORDS ||
         answer.word_count !== countWords(answer.body) ||
         answer.character_count !== answer.body.length ||
         (!restored &&
@@ -147,7 +146,7 @@ export function calculateCharCount(text, category, connectionNoteLimit) {
       break;
     case YC_APPLICATION_CATEGORY:
       isOverLimit = count > YC_APPLICATION_MAX_WORDS;
-      displayText = `${count} words · ${YC_APPLICATION_MIN_WORDS}–${YC_APPLICATION_MAX_WORDS}`;
+      displayText = `${count} words · up to ${YC_APPLICATION_MAX_WORDS}`;
       break;
     default:
       displayText = `${count} chars`;
@@ -345,6 +344,12 @@ export function getApplicationEvidenceGuidance(response, questions, ordinals) {
   if (gap.reason === "missing_rationale") {
     return `${subject} ${single ? "needs" : "need"} the reason behind the decision. What specific problem or trade-off led to your choice? Add and review that reason in your application profile, then generate again.`;
   }
+  if (gap.reason === "missing_opinion")
+    return `${subject} ${single ? "asks" : "ask"} for your own opinion. Please write ${single ? "this one" : "these"} yourself.`;
+  if (gap.reason === "missing_motivation")
+    return `${subject} ${single ? "asks" : "ask"} why you are interested. Add your motivation and goals in your application profile, then generate again.`;
+  if (gap.reason === "missing_story")
+    return `${subject} ${single ? "asks" : "ask"} for a specific story. Add what happened, what you did and the result to a project, then generate again.`;
   const need =
     gap.reason === "incomplete_answer"
       ? "more reviewed detail for a complete answer"
