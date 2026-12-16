@@ -77,20 +77,27 @@ export function createWorkflowCaller<Phase extends string>(input: {
       signal: AbortSignal;
       logger: SafeLogger;
     }) => Promise<Anthropic.Messages.Message>,
+    /** An earlier deadline for an optional call, leaving time for what follows it. */
+    until = input.deadline,
   ) {
-    remaining();
+    const left = () => {
+      const time = Math.min(remaining(), Math.floor(until - performance.now()));
+      if (time < 1) throw new Anthropic.APIConnectionTimeoutError();
+      return time;
+    };
+    const budget = AbortSignal.any([signal, AbortSignal.timeout(left())]);
     if (step >= MAX_WORKFLOW_CALLS)
       throw new AtomicClaimValidationError("CLAIM_SUPPORT");
     step++;
     if (step > 1) {
-      const admission = await withinBudget(signal, () =>
-        input.admit(step, outputWorkUnits(maxTokens), signal),
+      const admission = await withinBudget(budget, () =>
+        input.admit(step, outputWorkUnits(maxTokens), budget),
       );
-      remaining();
+      left();
       if (!admission.allowed) throw new ReviewedContinuationDenied(admission);
     }
-    const timeout = Math.min(45_000, remaining());
-    const callSignal = AbortSignal.any([signal, AbortSignal.timeout(timeout)]);
+    const timeout = Math.min(45_000, left());
+    const callSignal = AbortSignal.any([budget, AbortSignal.timeout(timeout)]);
     input.observeCheck?.("provider_response");
     phase = nextPhase;
     const callStarted = performance.now();
