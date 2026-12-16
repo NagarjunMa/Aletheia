@@ -39,8 +39,9 @@ export type VerifiedClaim = ClaimDraft & {
 
 const EXTRACTION_TIMEOUT_MS = 30_000;
 const EXTRACTION_MAX_TOKENS = 2_000;
-/** Room for up to 24 claims of up to 400 characters each. */
-const REPAIR_MAX_TOKENS = 5_000;
+/** Room for up to 24 claims of up to 400 characters each, with their spans. */
+const REPAIR_MAX_TOKENS = 8_000;
+const MAX_SOURCE_SPAN = 600;
 const PROMPT_FIELDS = [
   "title",
   "context",
@@ -147,13 +148,19 @@ function isUnsafe(text: string): boolean {
   );
 }
 
-type Dependencies = { client?: Pick<Anthropic, "messages"> };
+type Dependencies = {
+  client?: Pick<Anthropic, "messages">;
+  /** Time the caller has left; the request never waits longer than 30s. */
+  timeoutMs?: number;
+};
 
 type ExtractionRequest = {
   system: string;
   tool: typeof TOOL;
   maxTokens: number;
   maxClaims: number;
+  /** Refuse a reply that was cut off, refused or otherwise incomplete. */
+  completeOnly: boolean;
 };
 
 /** One provider request; returns the unvalidated claim items. */
@@ -181,7 +188,15 @@ async function requestClaims(
         tools: [request.tool],
         tool_choice: toolChoice,
       },
-      { timeout: EXTRACTION_TIMEOUT_MS },
+      {
+        timeout: Math.max(
+          1,
+          Math.min(
+            EXTRACTION_TIMEOUT_MS,
+            dependencies.timeoutMs ?? EXTRACTION_TIMEOUT_MS,
+          ),
+        ),
+      },
     );
   } catch {
     // Provider messages can echo request content; never propagate them.
@@ -190,6 +205,12 @@ async function requestClaims(
       "Claim extraction failed",
     );
   }
+  // A truncated reply can hold a statement cut mid-sentence.
+  if (request.completeOnly && response?.stop_reason !== "tool_use")
+    throw new ClaimExtractionError(
+      "EXTRACTION_INVALID",
+      "Claim extraction returned an incomplete response",
+    );
 
   const content: unknown[] = Array.isArray(response?.content)
     ? response.content
@@ -224,6 +245,7 @@ export async function extractClaims(
     tool: TOOL,
     maxTokens: EXTRACTION_MAX_TOKENS,
     maxClaims: MAX_APPROVED_CLAIMS_PER_SOURCE,
+    completeOnly: false,
   });
 
   const claims: VerifiedClaim[] = [];
@@ -308,6 +330,11 @@ const REPAIR_TOOL: typeof TOOL = {
               description:
                 "Optional. Only when the whole claim fits in at most 12 words with nothing lost.",
             },
+            source_span: {
+              type: "string",
+              description:
+                "The shortest text copied verbatim from that field that supports the claim, at most 300 characters.",
+            },
           },
         },
       },
@@ -358,6 +385,7 @@ export async function extractClaimsWithRepair(
     tool: REPAIR_TOOL,
     maxTokens: REPAIR_MAX_TOKENS,
     maxClaims: MAX_CLAIMS_PER_SOURCE,
+    completeOnly: true,
   });
 
   const claims: VerifiedClaim[] = [];
@@ -381,6 +409,7 @@ export async function extractClaimsWithRepair(
     if (
       statement.length < MIN_CLAIM_STATEMENT ||
       statement.length > MAX_AUTO_CLAIM_STATEMENT ||
+      wire.data.source_span.length > MAX_SOURCE_SPAN ||
       isUnsafe(statement) ||
       (shortStatement !== undefined && isUnsafe(shortStatement))
     ) {

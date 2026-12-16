@@ -270,10 +270,14 @@ describe("extractClaims", () => {
 });
 
 describe("extractClaimsWithRepair", () => {
+  const toolReply = (claims: unknown[], stop_reason = "tool_use") => ({
+    ...reply(claims),
+    stop_reason,
+  });
   const repair = (claims: unknown[], source = fields) =>
     extractClaimsWithRepair(
       { fields: source },
-      { client: client(reply(claims)) as never },
+      { client: client(toolReply(claims)) as never },
     );
 
   it("keeps a claim and drops only an over-long or too-short short statement", async () => {
@@ -408,7 +412,7 @@ describe("extractClaimsWithRepair", () => {
   });
 
   it("tells the model to split, never trim, and to omit a lossy short statement", async () => {
-    const c = client(reply([]));
+    const c = client(toolReply([]));
     await extractClaimsWithRepair({ fields }, { client: c as never });
     const [params, options] = firstCall(c);
     const system = String(params.system);
@@ -450,5 +454,56 @@ describe("extractClaimsWithRepair", () => {
         { client: client(reply([], "text")) as never },
       ),
     ).rejects.toMatchObject({ code: "EXTRACTION_INVALID" });
+  });
+
+  it.each(["max_tokens", "refusal", "end_turn", undefined])(
+    "throws EXTRACTION_INVALID and returns no claim when the reply stopped with %s",
+    async (stopReason) => {
+      // A cut-off reply can hold a statement that ends mid-sentence.
+      const response = { ...reply([good]), stop_reason: stopReason };
+      const error = await extractClaimsWithRepair(
+        { fields },
+        { client: client(response) as never },
+      ).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ClaimExtractionError);
+      expect(error).toMatchObject({ code: "EXTRACTION_INVALID" });
+      expect((error as Error).message).not.toContain("latency");
+    },
+  );
+
+  it("rejects a claim whose span is over 600 characters", async () => {
+    const out = await repair([
+      { ...good, short_statement: undefined, source_span: "x ".repeat(301) },
+      good,
+    ]);
+    expect(out.claims).toHaveLength(1);
+    expect(out.rejected).toBe(1);
+  });
+
+  it("allows 8,000 output tokens and asks for the shortest supporting span", async () => {
+    const c = client(toolReply([]));
+    await extractClaimsWithRepair({ fields }, { client: c as never });
+    const [params] = firstCall(c);
+    expect(params.max_tokens).toBe(8_000);
+    const span =
+      params.tools[0].input_schema.properties.claims.items.properties
+        .source_span.description;
+    expect(span).toContain("shortest");
+    expect(span).toContain("300 characters");
+  });
+
+  it("uses a shorter request timeout when the caller has less time left", async () => {
+    const c = client(toolReply([]));
+    await extractClaimsWithRepair(
+      { fields },
+      { client: c as never, timeoutMs: 12_345 },
+    );
+    expect(firstCall(c)[1]).toEqual({ timeout: 12_345 });
+    const capped = client(toolReply([]));
+    await extractClaimsWithRepair(
+      { fields },
+      { client: capped as never, timeoutMs: 90_000 },
+    );
+    expect(firstCall(capped)[1]).toEqual({ timeout: 30_000 });
   });
 });

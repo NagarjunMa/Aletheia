@@ -141,7 +141,11 @@ function invalid(): ClaimJudgeError {
   );
 }
 
-type Dependencies = { client?: Pick<Anthropic, "messages"> };
+type Dependencies = {
+  client?: Pick<Anthropic, "messages">;
+  /** Time the caller has left; the request never waits longer than 30s. */
+  timeoutMs?: number;
+};
 
 /**
  * One request that rates every claim against the evidence. The result has one
@@ -181,7 +185,15 @@ export async function judgeClaims(
     } as unknown as Anthropic.Messages.MessageCreateParamsNonStreaming;
     response = await (dependencies.client ?? getClient()).messages.create(
       params,
-      { timeout: JUDGE_TIMEOUT_MS },
+      {
+        timeout: Math.max(
+          1,
+          Math.min(
+            JUDGE_TIMEOUT_MS,
+            dependencies.timeoutMs ?? JUDGE_TIMEOUT_MS,
+          ),
+        ),
+      },
     );
   } catch {
     // Provider messages can echo request content; never propagate them.
