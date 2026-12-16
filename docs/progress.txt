@@ -3051,3 +3051,8 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 2026-12-16 — First-time guide (feat/first-time-guide, local, not pushed)
 - Dashboard "Getting started" checklist (ticks from existing data; no new query, flag or migration), a short first-visit tour, and per-field help with live counters. Limits come from shared constants; the empty-state card was removed. The claims step is left out when claim ingestion is off.
 - Known gaps: "first note" uses 30-day activity (nothing writes generated_drafts), so a returning inactive user who never saw the guide may see it unfinished. No live dev-server check; verified in the browser harness at 375px and desktop.
+
+2026-12-16 — Milestone confirmations (feat/milestone-confirmations, local, not pushed)
+- Toasts and one dialog at a time confirm résumé, profile, project, claims and setup milestones. Rules are pure helpers (lib/onboarding/milestones.ts, notification-queue.ts); components/notifications shows them with the installed Radix packages. A dialog waits while a form is open or has unsaved changes and becomes a toast after 60 seconds. Every confirmed project has a lasting claims label. No flag, migration, dependency or AI call was added.
+- A résumé that is not verified for review now says to upload it again instead of offering an action that fails. listUserResumes reads review_source_verified in its existing query; the verification rule is unchanged.
+- Known gap: claims left pending in an earlier session show as "No claims yet", because the page loads approved claims only. Verified in the browser harnesses with mocked actions; no live dev-server or VoiceOver check.

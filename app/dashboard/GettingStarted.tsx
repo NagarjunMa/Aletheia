@@ -13,6 +13,8 @@ import {
   useStoredValue,
   writeStoredValue,
 } from "@/lib/onboarding/use-stored-value";
+import { setupMilestone } from "@/lib/onboarding/milestones";
+import { useNotify } from "@/components/notifications/NotificationProvider";
 import FirstVisitTour, { TOUR_REPLAY_EVENT } from "./FirstVisitTour";
 import styles from "./dashboard.module.css";
 
@@ -97,10 +99,11 @@ export default function GettingStarted({
 }) {
   const stored = useStoredValue(listKey(ownerId));
   const installed = useStoredValue(extensionKey(ownerId)) === "1";
-  const { steps, completed, total, allDone } = gettingStartedSteps({
+  const guide = gettingStartedSteps({
     ...input,
     extensionSeen: input.extensionSeen || installed,
   });
+  const { steps, completed, total, allDone } = guide;
   const finishedNow =
     stored !== null &&
     allDone &&
@@ -118,6 +121,18 @@ export default function GettingStarted({
     else if (stored === "open" && !allDone)
       writeStoredValue(listKey(ownerId), "");
   }, [finishedNow, stored, allDone, ownerId]);
+
+  const notify = useNotify();
+  const doneBefore = useRef<string[] | null>(null);
+  useEffect(() => {
+    // Before storage is read, the extension step is not known yet.
+    if (stored === null) return;
+    const milestone = setupMilestone(doneBefore.current, guide);
+    doneBefore.current = guide.steps
+      .filter(({ status }) => status === "done")
+      .map(({ id }) => id);
+    if (milestone) notify(milestone);
+  }, [stored, guide, notify]);
 
   useEffect(() => {
     if (!focusNext.current) return;

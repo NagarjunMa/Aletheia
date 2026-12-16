@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import ShaderBackground from "@/components/ShaderBackground";
 import ProfileForm from "./ProfileForm";
+import NotificationProvider from "@/components/notifications/NotificationProvider";
 import ResumeManager from "./ResumeManager";
 import { listUserResumes, MAX_RESUMES_PER_USER } from "@/lib/resumes/service";
 
@@ -141,10 +142,12 @@ export default async function ProfilePage() {
           initialTargetJobDescription={profile?.target_job_description ?? ""}
         />
 
-        <ResumeManager
-          initialResumes={resumes}
-          maxResumes={MAX_RESUMES_PER_USER}
-        />
+        <NotificationProvider>
+          <ResumeManager
+            initialResumes={resumes}
+            maxResumes={MAX_RESUMES_PER_USER}
+          />
+        </NotificationProvider>
       </div>
     </div>
   );

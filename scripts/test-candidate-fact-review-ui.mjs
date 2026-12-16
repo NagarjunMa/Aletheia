@@ -35,6 +35,7 @@ const output = await build({
     import {useEffect,useState} from 'react'; import {createRoot} from 'react-dom/client';
     import FactReview from './app/profile/application/FactReview';
     import ApplicationProfileEditor from './app/profile/application/ApplicationProfileEditor';
+    import NotificationProvider from './components/notifications/NotificationProvider';
     import {candidateProfileInputSchema} from './lib/candidate-profile/schema';
     const original={id:'11111111-1111-4111-8111-111111111111',kind:'technical_project',title:'Policy prototype',context:'Training only; not production.',actions:'I built a policy-grounded prototype.',outcome:'',metrics:[],skills:[],links:[],confirmed:true,sortOrder:0,updatedAt:'2026-10-07T00:00:00.000Z'};
     window.testEvidence=original; window.savedReviews=[];
@@ -50,7 +51,7 @@ const output = await build({
       const applicationProfile = { evidence: projects };
       const user = { id: 'editor-test-account' };
       const resume = new URLSearchParams(location.search).has('resume');
-      return <main className="product-shell"><ApplicationProfileEditor key={${dashboardEditorKey}} initialProfile={candidateProfileInputSchema.parse({})} initialEvidence={projects} hasPrimaryResume={resume} uploadedPrimaryResumeId={resume ? original.id : undefined}/></main>;
+      return <NotificationProvider><main className="product-shell"><ApplicationProfileEditor key={${dashboardEditorKey}} initialProfile={candidateProfileInputSchema.parse({})} initialEvidence={projects} hasPrimaryResume={resume} uploadedPrimaryResumeId={resume ? original.id : undefined}/></main></NotificationProvider>;
     }
     const editor = new URLSearchParams(location.search).has('editor');
     createRoot(document.getElementById('root')).render(
@@ -76,6 +77,16 @@ const output = await build({
         api.onLoad({ filter: /^claim-actions$/, namespace: "mock" }, () => ({
           contents:
             "export async function suggestClaims(){throw new Error('Action outside test scope')};export async function generateClaims(){throw new Error('Action outside test scope')};export async function loadClaims(){throw new Error('Action outside test scope')};export async function saveClaimReview(){throw new Error('Action outside test scope')}",
+        }));
+        api.onResolve({ filter: /^next\/link$/ }, () => ({
+          path: "link",
+          namespace: "mock",
+        }));
+        api.onLoad({ filter: /^link$/, namespace: "mock" }, () => ({
+          loader: "jsx",
+          resolveDir: process.cwd(),
+          contents:
+            "export default function Link({children,...props}){return <a {...props}>{children}</a>}",
         }));
         api.onResolve({ filter: /^next\/navigation$/ }, () => ({
           path: "router",
@@ -428,7 +439,9 @@ try {
   ).toBeVisible();
   await review.getByRole("checkbox", { name: "Confirm fact 2" }).check();
   await saveResume.click();
-  await expect(review.getByRole("status")).toHaveText("Résumé facts saved.");
+  await expect(
+    resumePage.getByRole("region", { name: /Notifications/u }),
+  ).toContainText("1 fact can now be used in drafts.");
   await reveal.click();
   const first = review.getByRole("checkbox", { name: "Confirm fact 1" });
   await expect(first).toBeChecked();

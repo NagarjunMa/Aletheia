@@ -29,6 +29,7 @@ import {
   resumeReviewInputSchema,
   suggestResumeFactExcerpts,
 } from "@/lib/candidate-profile/resume-fact-review";
+import { RESUME_UPLOAD_AGAIN_MESSAGE } from "@/lib/candidate-profile/resume-availability";
 
 const log = createLogger("candidate-profile-actions");
 const profileCategorySchema = z.enum([
@@ -107,12 +108,13 @@ export async function loadResumeFactReview() {
     }
     return {
       ok: false as const,
-      error:
-        "Review needs a verified primary résumé. Upload an updated file and make it primary. To use the identical file, keep a local copy, remove the older upload, then upload it again.",
+      reason: "unverified" as const,
+      error: RESUME_UPLOAD_AGAIN_MESSAGE,
     };
   } catch {
     return {
       ok: false as const,
+      reason: "error" as const,
       error: "Could not load résumé suggestions. Refresh and try again.",
     };
   }

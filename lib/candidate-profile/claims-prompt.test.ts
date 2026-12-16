@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { evidenceReviewSource } from "./fact-review";
 import type { CandidateEvidenceRecord } from "./service";
 import {
+  claimsPill,
   claimsProgress,
   claimsPromptState,
   claimsRunLabel,
@@ -351,5 +352,59 @@ describe("projects whose claims wait for review", () => {
     expect(
       claimsRunLabel({ state: "done", approved: 5, pending: 0, replaced: 0 }),
     ).toBe("5 claims ready");
+  });
+});
+
+describe("claimsPill", () => {
+  const item = record("a", {
+    title: "T",
+    actions: "Built it",
+    context: "",
+    outcome: "",
+    metrics: [],
+    skills: [],
+    links: [],
+  });
+  const done = (approved: number, pending: number, source?: string) => ({
+    state: "done" as const,
+    approved,
+    pending,
+    source: source ?? evidenceReviewSource(item),
+  });
+
+  it("has nothing to say about an unconfirmed project", () => {
+    expect(claimsPill({ ...item, confirmed: false })).toBeNull();
+  });
+
+  it("counts saved claims, whatever the last run did", () => {
+    const saved = { ...item, approvedClaims: [claim] };
+    const view = { state: "view", label: "1 claim", action: "View" };
+    expect(claimsPill(saved)).toEqual(view);
+    expect(claimsPill(saved, { state: "failed" })).toEqual(view);
+    expect(claimsPill(saved, { state: "working" })?.state).toBe("working");
+  });
+
+  it("uses a finished run until the page reloads its claims", () => {
+    expect(claimsPill(item, done(4, 1))).toMatchObject({
+      state: "view",
+      label: "4 claims",
+    });
+    expect(claimsPill(item, done(0, 2))?.state).toBe("review");
+    expect(claimsPill(item, done(0, 0))).toMatchObject({
+      state: "create",
+      label: "No claims found",
+    });
+  });
+
+  it("ignores a run on older text and offers to create claims", () => {
+    expect(claimsPill(item, done(4, 0, "older text"))).toEqual({
+      state: "create",
+      label: "No claims yet",
+      action: "Create",
+    });
+    expect(claimsPill(item, { state: "failed" })).toMatchObject({
+      state: "create",
+      action: "Try again",
+    });
   });
 });
