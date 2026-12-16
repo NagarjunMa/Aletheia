@@ -6,6 +6,9 @@ Evidence claim ingestion lets users approve atomic claims extracted from a
 project or résumé, behind two flags that default off. See the
 [contract, rollback and known gaps](../operations/evidence-claim-ingestion.md).
 The migration is not applied and review is pending.
+Automatic claims (`AUTO_CLAIMS_ENABLED`, default off) judge extracted claims and
+approve only faithful ones after a confirmed save; its statement-length
+migration is not applied. See the "Automatic claims" section of the same document.
 
 ALE-85 extends the [shared reviewed verification workflow](../operations/ale-85-shared-verification.md)
 to email and InMail behind a separate server flag. Its acceptance gate remains open.
