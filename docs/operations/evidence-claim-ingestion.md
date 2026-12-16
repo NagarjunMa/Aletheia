@@ -129,6 +129,10 @@ Regex qualifier and name checks blocked 10 or more faithful claims and missed
     project every time. Strict schemas cannot carry `maxItems` or length
     keywords, so the 24-claim limit is stated in the prompt and the tool text
     and enforced by the server; more than 24 claims still fails the run.
+  - In that strict schema `short_statement` is required and nullable. When it
+    was optional, the model left it out of every claim (0 of 128 in a live
+    run); required with null allowed, it writes one where the claim can be
+    shortened without loss (8 of 14 on one project) and null otherwise.
   - Seen in a live run and tolerated on this path only: the claims array sent
     as a JSON string is parsed (anything but an array still fails), and a
     `short_statement` of null, empty or whitespace means no short statement.

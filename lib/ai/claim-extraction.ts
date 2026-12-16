@@ -336,7 +336,7 @@ const REPAIR_SYSTEM = [
   "Keep every condition, qualifier, scope and number (prototype, simulated, team scope, dates) inside the claim it belongs to.",
   "Return as many claims as the text supports, and fewer for thin text. Never pad.",
   `A statement that would exceed ${MAX_CLAIM_STATEMENT} characters must be split into complete claims, each keeping its own conditions and numbers. Never trim a statement to fit.`,
-  "Give short_statement only when the claim fits in at most 12 words with no condition, qualifier, scope or number lost. Otherwise omit short_statement.",
+  "Give short_statement only when the claim fits in at most 12 words with no condition, qualifier, scope or number lost. Otherwise set short_statement to null.",
   `source_span must be copied verbatim from the named field. Return at most ${MAX_CLAIMS_PER_SOURCE} claims. Call submit_claims once.`,
 ].join("\n");
 
@@ -358,6 +358,13 @@ const REPAIR_TOOL: ExtractionTool = {
         description: `At most ${MAX_CLAIMS_PER_SOURCE} claims.`,
         items: {
           ...TOOL.input_schema.properties.claims.items,
+          required: [
+            "statement",
+            "short_statement",
+            "kind",
+            "source_field",
+            "source_span",
+          ],
           properties: {
             ...TOOL.input_schema.properties.claims.items.properties,
             statement: {
@@ -365,10 +372,12 @@ const REPAIR_TOOL: ExtractionTool = {
               description:
                 "One complete assertion, first person, with its own conditions and numbers. Split instead of trimming.",
             },
+            // Required and nullable: when it was optional, strict mode made
+            // the model leave it out of every claim.
             short_statement: {
-              type: "string",
+              type: ["string", "null"],
               description:
-                "Optional. Only when the whole claim fits in at most 12 words with nothing lost. Omit it when it does not apply; do not send null or an empty string.",
+                "The same claim in at most 12 words with no condition, qualifier, scope or number lost; null when it cannot be shortened without losing any of those.",
             },
             source_span: {
               type: "string",

@@ -560,15 +560,20 @@ describe("extractClaimsWithRepair", () => {
     },
   );
 
-  it("tells the model to omit a short statement that does not apply", async () => {
+  it("requires a nullable short statement so the model still writes one", async () => {
     const c = client(toolReply([]));
     await extractClaimsWithRepair({ fields }, { client: c as never });
     const [params] = firstCall(c);
-    expect(String(params.system)).toContain("omit short_statement");
-    expect(
-      params.tools[0].input_schema.properties.claims.items.properties
-        .short_statement.description,
-    ).toContain("Omit it");
+    const items = params.tools[0].input_schema.properties.claims.items;
+    expect(items.required).toContain("short_statement");
+    expect(items.properties.short_statement.type).toEqual(["string", "null"]);
+    expect(items.properties.short_statement.description).toBe(
+      "The same claim in at most 12 words with no condition, qualifier, scope or number lost; null when it cannot be shortened without losing any of those.",
+    );
+    const system = String(params.system);
+    expect(system).toContain("set short_statement to null");
+    expect(system).not.toContain("omit short_statement");
+    expect(JSON.stringify(params.tools[0])).not.toContain("do not send null");
   });
 
   it("keeps the manual path strict about both shapes", async () => {
@@ -601,6 +606,7 @@ describe("extractClaimsWithRepair", () => {
     expect(items.additionalProperties).toBe(false);
     expect(items.required).toEqual([
       "statement",
+      "short_statement",
       "kind",
       "source_field",
       "source_span",
@@ -627,5 +633,13 @@ describe("extractClaimsWithRepair", () => {
     expect(tool.input_schema.properties.claims).not.toHaveProperty(
       "description",
     );
+    const items = tool.input_schema.properties.claims.items;
+    expect(items.required).toEqual([
+      "statement",
+      "kind",
+      "source_field",
+      "source_span",
+    ]);
+    expect(items.properties.short_statement.type).toBe("string");
   });
 });
