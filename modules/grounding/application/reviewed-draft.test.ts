@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   collectReviewedEvidence,
+  recheckReviewedEvidence,
   ReviewedContextTooLargeError,
   reviewedDraftPrompt,
   reviewedLinkedinRecipient,
@@ -19,6 +20,7 @@ import {
   isLinkConnective,
 } from "./reviewed-draft";
 import { NEUTRAL_FRAMING } from "../domain/atomic-claim";
+import type { CandidateGroundingData } from "@/modules/candidate-context/domain/candidate-context.types";
 import {
   candidateEvidenceInputSchema,
   candidateProfileInputSchema,
@@ -1433,4 +1435,110 @@ describe("LinkedIn link connectives (ALE-85 Q3)", () => {
         );
     },
   );
+});
+
+describe("approved claims over the input limit", () => {
+  const CLAIMS = 12;
+  const entry = (project: number, special?: string) => ({
+    ...candidateEvidenceInputSchema.parse({
+      title: `System ${project}`,
+      kind: "technical_project",
+      actions: `I worked on system ${project}.`,
+      confirmed: true,
+    }),
+    id: `project-${project}`,
+    sortOrder: project,
+    approvedClaims: Array.from({ length: CLAIMS }, (_, c) => ({
+      id: `claim-${project}-${c}`,
+      shortId: `short-${project}-${c}`,
+      kind: "action" as const,
+      // The relevant claim is last, so keeping the first ones would lose it.
+      statement:
+        special && c === CLAIMS - 1
+          ? special
+          : `I tidied cupboard ${c} in building ${project}.`,
+      shortStatement: `Tidied cupboard ${c} of ${project}.`,
+    })),
+  });
+  const candidateWith = (
+    confirmedEvidence: CandidateGroundingData["confirmedEvidence"],
+  ) => ({
+    identity: { fullName: "", linkedinUrl: "" },
+    profile: candidateProfileInputSchema.parse({}),
+    resume: { text: "", source: "none" as const },
+    confirmedEvidence,
+  });
+  const KAFKA = "I built a Kafka streaming pipeline for ticket scans.";
+  const projects = Array.from({ length: 10 }, (_, p) =>
+    entry(p, p === 9 ? KAFKA : undefined),
+  );
+  const target = { primary: "Build Kafka streaming pipelines." };
+
+  it("keeps the claims that match the post instead of failing", () => {
+    const { facts, sources } = collectReviewedEvidence(
+      candidateWith(projects),
+      undefined,
+      { target },
+    );
+    expect(facts.length).toBeLessThanOrEqual(48);
+    expect(facts.length).toBeGreaterThan(40);
+    expect(facts.map(({ content }) => content)).toContain(KAFKA);
+    // Every project keeps a claim, and a claim keeps both of its forms.
+    expect(new Set(facts.map(({ rootId }) => rootId)).size).toBe(10);
+    for (const { id } of facts)
+      if (id.includes("claim-"))
+        expect(facts.map((fact) => fact.id)).toContain(
+          id.replace("claim-", "short-"),
+        );
+    // A source holds exactly its kept facts.
+    expect(sources.map(({ content }) => content).join("\n")).toBe(
+      facts.map(({ content }) => content).join("\n"),
+    );
+  });
+
+  it("stays within the character limit with long statements", () => {
+    const long = projects.map((project) => ({
+      ...project,
+      approvedClaims: project.approvedClaims.map((claim) => ({
+        ...claim,
+        statement: `${claim.statement} ${"under a stated condition ".repeat(14)}`,
+      })),
+    }));
+    const { facts } = collectReviewedEvidence(candidateWith(long), undefined, {
+      target,
+    });
+    expect(facts.length).toBeGreaterThan(0);
+    expect(
+      facts.reduce((sum, fact) => sum + JSON.stringify(fact).length, 0),
+    ).toBeLessThanOrEqual(18_000);
+  });
+
+  it("changes nothing under the limit", () => {
+    const small = candidateWith(projects.slice(8));
+    expect(collectReviewedEvidence(small, undefined, { target })).toEqual(
+      collectReviewedEvidence(small),
+    );
+  });
+
+  it("keeps both selected projects", () => {
+    const ids = [projects[0]!.id, projects[9]!.id];
+    const { facts } = collectReviewedEvidence(candidateWith(projects), ids, {
+      target,
+    });
+    expect(new Set(facts.map(({ rootId }) => rootId))).toEqual(
+      new Set(ids.map((id) => `evidence:${id}`)),
+    );
+  });
+
+  it("still approves used facts on recheck when their projects exceed the limit", async () => {
+    const candidate = candidateWith(projects);
+    const { facts } = collectReviewedEvidence(candidate, undefined, { target });
+    await expect(
+      recheckReviewedEvidence(async () => candidate)(facts),
+    ).resolves.toBeUndefined();
+    const withdrawn = candidateWith(projects.slice(0, 9));
+    await expect(
+      recheckReviewedEvidence(async () => withdrawn)(facts),
+    ).rejects.toThrow();
+  });
 });

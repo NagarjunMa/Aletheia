@@ -303,3 +303,14 @@ Do these in order, after the claims code and the claims prompt are merged to `ma
 5. **Watch:** error codes on the claim actions (content-free), daily-limit hits, and extraction failures for the first day.
 
 Rollback: set both flags to false and redeploy. The tables stay dormant and nothing reads them. Do not drop the tables.
+
+## Claims and the generation input limit
+
+One request accepts at most 48 reviewed facts and 18,000 characters. Approved claims count twice
+when they have a short statement, so about three projects with 12 claims each exceed it. Until
+2026-12-16 that failed every reviewed note, email and application answer with
+`400 REVIEWED_CONTEXT_TOO_LARGE`. Now, when claims exceed the limit, whole-field facts are kept,
+then the best claim of each project, then the remaining claims, best match for the job post or
+question first. A claim keeps both of its forms. Evidence without claims still needs a smaller
+selection, as before. Rechecking approvals after a draft is not limited, because it sends nothing
+to a model.

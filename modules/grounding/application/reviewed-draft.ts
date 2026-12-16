@@ -18,6 +18,7 @@ import {
   resolveSelectedEvidence,
   SelectedEvidenceUnavailableError,
 } from "@/modules/candidate-context/application/selected-evidence";
+import { createReviewedFactRanker } from "@/modules/candidate-context/application/rank-evidence";
 import type { OutputConstraint } from "@/lib/ai/output-constraints";
 import {
   MAX_ATOMIC_CLAIMS,
@@ -71,9 +72,79 @@ export class ReviewedDraftGap extends Error {
   }
 }
 
+const MAX_REVIEWED_INPUT_FACTS = 48;
+const MAX_REVIEWED_INPUT_CHARS = 18_000;
+const factChars = (fact: ReviewedFact) => JSON.stringify(fact).length;
+
+/** One approved claim (its full and short statements) or one whole-field fact. */
+type FactGroup = { facts: ReviewedFact[]; claim: boolean };
+
+/**
+ * Approved claims can outgrow the input limit. Whole-field facts are kept, then the best
+ * claim of each project, then the remaining claims, best match for the target first.
+ * Without claims the limit is unchanged: the caller must select fewer stories.
+ */
+function withinInputLimit(
+  groups: readonly FactGroup[],
+  target?: Parameters<typeof createReviewedFactRanker>[0],
+): FactGroup[] {
+  let count = 0;
+  let chars = 0;
+  const kept = new Set<FactGroup>();
+  const add = (group: FactGroup) => {
+    const size = group.facts.reduce((sum, fact) => sum + factChars(fact), 0);
+    if (
+      count + group.facts.length > MAX_REVIEWED_INPUT_FACTS ||
+      chars + size > MAX_REVIEWED_INPUT_CHARS
+    )
+      return false;
+    count += group.facts.length;
+    chars += size;
+    kept.add(group);
+    return true;
+  };
+  for (const group of groups)
+    if (!group.claim && !add(group)) throw new ReviewedContextTooLargeError();
+  const claims = groups.filter(({ claim }) => claim);
+  if (!claims.every(add)) {
+    for (const group of claims) kept.delete(group);
+    count = 0;
+    chars = 0;
+    for (const { facts } of kept) {
+      count += facts.length;
+      chars += facts.reduce((sum, fact) => sum + factChars(fact), 0);
+    }
+    const score = createReviewedFactRanker(target ?? { primary: "" });
+    const ranked = claims
+      .map((group) => ({
+        group,
+        score: Math.max(...group.facts.map(({ content }) => score(content))),
+      }))
+      .sort((a, b) => b.score - a.score);
+    const roots = new Set<string>();
+    const best = ranked.filter(({ group }) => {
+      const { rootId } = group.facts[0]!;
+      return !roots.has(rootId) && roots.add(rootId);
+    });
+    for (const { group } of [...best, ...ranked])
+      if (!kept.has(group)) add(group);
+    if (!kept.size) throw new ReviewedContextTooLargeError();
+  }
+  return groups.filter((group) => kept.has(group));
+}
+
 export function collectReviewedEvidence(
   candidate: CandidateGroundingData,
   selectedIds?: readonly string[],
+  {
+    target,
+    bounded = true,
+  }: {
+    /** What the draft answers. Decides which claims stay when they exceed the limit. */
+    target?: Parameters<typeof createReviewedFactRanker>[0];
+    /** False only to re-read current approvals; those facts never reach a model. */
+    bounded?: boolean;
+  } = {},
 ) {
   const excludedClaims = candidate.profile.excludedClaims;
   const eligible = candidate.confirmedEvidence.filter(
@@ -93,9 +164,7 @@ export function collectReviewedEvidence(
     : eligible;
   const requiredRoots = selected?.map(({ id }) => `evidence:${id}`) ?? [];
   const projectTitles = new Map<string, string>();
-  const facts: ReviewedFact[] = [];
-  const sources: CandidateGroundingSource[] = [];
-  let chars = 0;
+  const groups: FactGroup[] = [];
   for (const entry of entries) {
     const fields = evidenceFactFields(entry);
     const rootId = `evidence:${entry.id}`;
@@ -105,7 +174,13 @@ export function collectReviewedEvidence(
         ? entry.title
         : undefined;
     const included = !selected || selectedSet.has(entry.id);
-    const start = facts.length;
+    const claimIds = new Map(
+      entry.approvedClaims?.flatMap(({ id, shortId }) => [
+        [id, id],
+        [shortId, id],
+      ]),
+    );
+    const claimGroups = new Map<string, FactGroup>();
     for (const fact of readFactReview(entry, entry.factReview)) {
       if (!fields.includes(fact.excerpt)) continue;
       const content = normalizeVerbatimClaimText(fact.excerpt);
@@ -124,23 +199,32 @@ export function collectReviewedEvidence(
         content,
         title: safeTitle ?? "Reviewed experience",
       };
-      chars += JSON.stringify(source).length;
-      if (facts.length >= 48 || chars > 18_000)
-        throw new ReviewedContextTooLargeError();
-      facts.push(source);
+      const claimId = claimIds.get(fact.id);
+      const group = claimId ? claimGroups.get(claimId) : undefined;
+      if (group) {
+        group.facts.push(source);
+        continue;
+      }
+      const added = { facts: [source], claim: Boolean(claimId) };
+      if (claimId) claimGroups.set(claimId, added);
+      groups.push(added);
     }
-    if (facts.length > start)
-      sources.push({
-        id: rootId,
-        type: "evidence",
-        label: facts[start]!.title,
-        content: facts
-          .slice(start)
-          .map(({ content }) => content)
-          .join("\n"),
-        priority: 1,
-      });
   }
+  const facts = (bounded ? withinInputLimit(groups, target) : groups).flatMap(
+    (group) => group.facts,
+  );
+  const sources = [
+    ...new Set(facts.map(({ rootId }) => rootId)),
+  ].map<CandidateGroundingSource>((rootId) => {
+    const own = facts.filter((fact) => fact.rootId === rootId);
+    return {
+      id: rootId,
+      type: "evidence",
+      label: own[0]!.title,
+      content: own.map(({ content }) => content).join("\n"),
+      priority: 1,
+    };
+  });
   if (
     !includesSelectedEvidence(
       requiredRoots,
@@ -163,12 +247,16 @@ export function recheckReviewedEvidence(
     try {
       const candidate = await load(signal);
       const roots = new Set(used.map(({ rootId }) => rootId));
-      const current = collectReviewedEvidence({
-        ...candidate,
-        confirmedEvidence: candidate.confirmedEvidence.filter(({ id }) =>
-          roots.has(`evidence:${id}`),
-        ),
-      });
+      const current = collectReviewedEvidence(
+        {
+          ...candidate,
+          confirmedEvidence: candidate.confirmedEvidence.filter(({ id }) =>
+            roots.has(`evidence:${id}`),
+          ),
+        },
+        undefined,
+        { bounded: false },
+      );
       const byId = new Map(current.facts.map((fact) => [fact.id, fact]));
       const isExcluded = claimExclusionCheck(current.excludedClaims);
       if (
