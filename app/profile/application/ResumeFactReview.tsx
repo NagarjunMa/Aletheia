@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { CANDIDATE_FACT_KINDS } from "@/lib/candidate-profile/fact-review";
 import type { ResumeReviewChoice } from "@/lib/candidate-profile/resume-fact-review";
 import { loadResumeFactReview, saveResumeFactReview } from "./actions";
-import ClaimReview from "./ClaimReview";
+import ClaimReview, { type ClaimTaskQueue } from "./ClaimReview";
 
 const claimsEnabled =
   process.env.NEXT_PUBLIC_CLAIM_INGESTION_ENABLED === "true";
@@ -20,9 +20,11 @@ const button =
 export default function ResumeFactReview({
   resumeId,
   autoClaims = false,
+  enqueueClaimTask,
 }: {
   resumeId: string;
   autoClaims?: boolean;
+  enqueueClaimTask?: ClaimTaskQueue;
 }) {
   const id = useId();
   const [review, setReview] = useState<Review | null>(null);
@@ -310,6 +312,7 @@ export default function ResumeFactReview({
               sourceKind="resume"
               sourceId={resumeId}
               autoClaims={autoClaims}
+              {...(enqueueClaimTask && { enqueueClaimTask })}
               onClose={() => setClaimsOpen(false)}
             />
           )}

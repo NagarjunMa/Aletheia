@@ -22,6 +22,7 @@ import {
 import type { CandidateEvidenceRecord } from "@/lib/candidate-profile/service";
 import {
   MAX_FACT_EXCERPT,
+  evidenceReviewSource,
   readFactReview,
 } from "@/lib/candidate-profile/fact-review";
 import FactReview from "./FactReview";
@@ -130,20 +131,33 @@ export default function ApplicationProfileEditor({
     total: number;
   } | null>(null);
   const [claimsMessage, setClaimsMessage] = useState<string>();
-  const claimQueue = useRef<Promise<void>>(Promise.resolve());
+  const claimQueue = useRef<Promise<unknown>>(Promise.resolve());
+
+  /**
+   * Every claim run on this page goes through one queue, so two runs for the
+   * same source never overlap from this browser.
+   */
+  function enqueueClaimTask<T>(task: () => Promise<T>): Promise<T> {
+    const result = claimQueue.current.then(task);
+    claimQueue.current = result.catch(() => undefined);
+    return result;
+  }
 
   /** Runs one project at a time; never blocks a save or opens a review. */
-  function createClaims(ids: string[], bulk = false) {
-    if (!autoClaims || !ids.length) return;
+  function createClaims(records: CandidateEvidenceRecord[], bulk = false) {
+    if (!autoClaims || !records.length) return;
     setClaimsMessage(undefined);
     setClaimRuns((current) => ({
       ...current,
-      ...Object.fromEntries(ids.map((id) => [id, { state: "working" }])),
+      ...Object.fromEntries(
+        records.map(({ id }) => [id, { state: "working" }]),
+      ),
     }));
-    if (bulk) setBulkClaimRun({ done: 0, total: ids.length });
-    claimQueue.current = claimQueue.current.then(async () => {
+    if (bulk) setBulkClaimRun({ done: 0, total: records.length });
+    void enqueueClaimTask(async () => {
       let stopped = false;
-      for (const [index, id] of ids.entries()) {
+      for (const [index, record] of records.entries()) {
+        const { id } = record;
         let status: ClaimsRunStatus = { state: "failed" };
         if (!stopped) {
           try {
@@ -156,6 +170,9 @@ export default function ApplicationProfileEditor({
                 state: "done",
                 approved: result.approved,
                 pending: result.pending,
+                replaced: result.replaced,
+                // Remembered so unchanged text is not generated again.
+                source: evidenceReviewSource(record),
               };
             } else {
               setClaimsMessage(result.error);
@@ -170,7 +187,7 @@ export default function ApplicationProfileEditor({
           }
         }
         setClaimRuns((current) => ({ ...current, [id]: status }));
-        if (bulk) setBulkClaimRun({ done: index + 1, total: ids.length });
+        if (bulk) setBulkClaimRun({ done: index + 1, total: records.length });
       }
       if (bulk) setBulkClaimRun(null);
     });
@@ -229,9 +246,10 @@ export default function ApplicationProfileEditor({
           shouldGenerateClaimsAfterSave(
             evidence.find(({ id }) => id === saved.id),
             saved,
+            claimRuns[saved.id],
           )
         )
-          createClaims([saved.id]);
+          createClaims([saved]);
         setEvidence((items) =>
           items.some(({ id }) => id === saved.id)
             ? items.map((item) => (item.id === saved.id ? saved : item))
@@ -300,10 +318,16 @@ export default function ApplicationProfileEditor({
         {autoClaims && (
           <AutoClaimsPrompt
             evidence={evidence}
+            runs={claimRuns}
             disabled={evidencePending}
             run={bulkClaimRun}
             {...(claimsMessage && { message: claimsMessage })}
-            onCreateAll={(ids) => createClaims(ids, true)}
+            onCreateAll={(ids) =>
+              createClaims(
+                evidence.filter(({ id }) => ids.includes(id)),
+                true,
+              )
+            }
           />
         )}
         <div className="space-y-3">
@@ -634,6 +658,7 @@ export default function ApplicationProfileEditor({
                 key={uploadedPrimaryResumeId}
                 resumeId={uploadedPrimaryResumeId}
                 autoClaims={autoClaims}
+                enqueueClaimTask={enqueueClaimTask}
               />
             )}
 
@@ -748,13 +773,14 @@ export default function ApplicationProfileEditor({
                           evidence={item}
                           initialClaimsOpen={claimsIntentId === item.id}
                           autoClaims={autoClaims}
+                          enqueueClaimTask={enqueueClaimTask}
                           onClose={() => closeReview(item.id)}
                           onEdit={() => editEvidence(item)}
                           onReload={() => router.refresh()}
                           onSaved={(saved) => {
                             // The review just confirmed this project.
                             if (!item.confirmed && saved.confirmed)
-                              createClaims([saved.id]);
+                              createClaims([saved]);
                             setEvidence((current) =>
                               current.map((entry) =>
                                 entry.id === saved.id ? saved : entry,

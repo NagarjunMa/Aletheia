@@ -33,16 +33,33 @@ export function claimsPromptState(
   };
 }
 
+export type ClaimsRunStatus =
+  | { state: "working" }
+  | {
+      state: "done";
+      approved: number;
+      pending: number;
+      /** Previously approved claims the run replaced. */
+      replaced?: number;
+      /** `evidenceReviewSource` of the text the run read. */
+      source?: string;
+    }
+  | { state: "failed" };
+
 export type ClaimsProgress = {
   /**
    * `banner` is the full prompt, `chip` the one-line form after "Not now",
+   * `review` means the only work left is reviewing pending claims, and
    * `complete` means every confirmed project has claims.
    */
-  view: "hidden" | "banner" | "chip" | "complete";
+  view: "hidden" | "banner" | "chip" | "review" | "complete";
   /** Confirmed projects. */
   total: number;
   withClaims: number;
+  /** Projects with no claims at all for their current text. */
   needing: number;
+  /** Projects whose claims for the current text wait for the user's review. */
+  review: number;
   needingIds: string[];
   percent: number;
   label: string;
@@ -51,53 +68,74 @@ export type ClaimsProgress = {
 /**
  * Progress for automatic claims. The prompt never fully hides while a
  * confirmed project has no approved claims; "Not now" only collapses it.
+ * `runs` holds this page session's finished runs: a project whose run left
+ * pending claims needs a review, not another run.
  */
 export function claimsProgress(
   evidence: readonly CandidateEvidenceRecord[],
   dismissedCount = 0,
+  runs: Readonly<Record<string, ClaimsRunStatus>> = {},
 ): ClaimsProgress {
   const total = evidence.filter((item) => item.confirmed).length;
-  const needingIds = evidenceNeedingClaims(evidence).map(({ id }) => id);
+  const unclaimed = evidenceNeedingClaims(evidence);
+  const awaitingReview = unclaimed.filter((item) => {
+    const run = runs[item.id];
+    return (
+      run?.state === "done" &&
+      run.pending > 0 &&
+      run.source === evidenceReviewSource(item)
+    );
+  });
+  const needingIds = unclaimed
+    .filter((item) => !awaitingReview.includes(item))
+    .map(({ id }) => id);
   const needing = needingIds.length;
-  const withClaims = total - needing;
+  const review = awaitingReview.length;
+  const withClaims = total - unclaimed.length;
   return {
     view:
       total === 0
         ? "hidden"
         : needing === 0
-          ? "complete"
+          ? review
+            ? "review"
+            : "complete"
           : needing > dismissedCount
             ? "banner"
             : "chip",
     total,
     withClaims,
     needing,
+    review,
     needingIds,
     percent: total ? Math.round((withClaims / total) * 100) : 0,
-    label: `${withClaims} of ${total} ${total === 1 ? "project has" : "projects have"} claims`,
+    label:
+      `${withClaims} of ${total} ${total === 1 ? "project has" : "projects have"} claims` +
+      (review
+        ? ` · ${review} ${review === 1 ? "needs" : "need"} your review`
+        : ""),
   };
 }
 
 /**
  * Whether a just-saved project needs a claims run: it is confirmed, and its
- * text changed or it has no approved claims yet.
+ * text changed or it has no approved claims yet. A run that already finished
+ * on the same text this session is not repeated, whatever it produced.
  */
 export function shouldGenerateClaimsAfterSave(
   previous: CandidateEvidenceRecord | undefined,
   saved: CandidateEvidenceRecord,
+  lastRun?: ClaimsRunStatus,
 ): boolean {
   if (!saved.confirmed) return false;
+  const source = evidenceReviewSource(saved);
+  if (lastRun?.state === "done" && lastRun.source === source) return false;
   return !(
     previous?.confirmed &&
     previous.approvedClaims?.length &&
-    evidenceReviewSource(previous) === evidenceReviewSource(saved)
+    evidenceReviewSource(previous) === source
   );
 }
-
-export type ClaimsRunStatus =
-  | { state: "working" }
-  | { state: "done"; approved: number; pending: number }
-  | { state: "failed" };
 
 const plural = (count: number) =>
   `${count} ${count === 1 ? "claim" : "claims"}`;
@@ -105,10 +143,11 @@ const plural = (count: number) =>
 export function claimsRunLabel(status: ClaimsRunStatus): string {
   if (status.state === "working") return "Creating claims…";
   if (status.state === "failed") return "Could not create claims";
-  const { approved, pending } = status;
+  const { approved, pending, replaced } = status;
+  const replacing = replaced ? `, replacing ${replaced} approved earlier` : "";
   if (approved)
-    return `${plural(approved)} ready${pending ? `, ${pending} to review` : ""}`;
+    return `${plural(approved)} ready${pending ? `, ${pending} to review` : ""}${replacing}`;
   if (pending)
-    return `${plural(pending)} ${pending === 1 ? "needs" : "need"} your review`;
+    return `${plural(pending)} ${pending === 1 ? "needs" : "need"} your review${replacing}`;
   return "No claims could be created from this text";
 }

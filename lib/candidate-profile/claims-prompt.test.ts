@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { evidenceReviewSource } from "./fact-review";
 import type { CandidateEvidenceRecord } from "./service";
 import {
   claimsProgress,
@@ -121,6 +122,7 @@ describe("claimsProgress", () => {
       total: 5,
       withClaims: 3,
       needing: 2,
+      review: 0,
       needingIds: ["b", "d"],
       percent: 60,
       label: "3 of 5 projects have claims",
@@ -238,5 +240,116 @@ describe("claimsRunLabel", () => {
       "No claims could be created from this text",
     );
     expect(claimsRunLabel({ state: "failed" })).toBe("Could not create claims");
+  });
+});
+
+describe("projects whose claims wait for review", () => {
+  const base = {
+    kind: "achievement",
+    title: "Cache layer",
+    context: "",
+    actions: "I built a cache.",
+    outcome: "",
+    metrics: [],
+    skills: [],
+    links: [],
+  } as Partial<CandidateEvidenceRecord>;
+  const source = evidenceReviewSource(record("a", base));
+  const pendingRun = {
+    state: "done",
+    approved: 0,
+    pending: 3,
+    source,
+  } as const;
+
+  it("counts a project with pending claims for its current text as needing review", () => {
+    const progress = claimsProgress(
+      [
+        record("a", base),
+        record("b", base),
+        record("c", { approvedClaims: [claim] }),
+      ],
+      0,
+      { a: pendingRun },
+    );
+    expect(progress).toMatchObject({
+      view: "banner",
+      total: 3,
+      withClaims: 1,
+      needing: 1,
+      review: 1,
+      needingIds: ["b"],
+      label: "1 of 3 projects have claims · 1 needs your review",
+    });
+  });
+
+  it("shows a review state, not completion, when only reviews remain", () => {
+    const progress = claimsProgress([record("a", base), record("b", base)], 0, {
+      a: pendingRun,
+      b: pendingRun,
+    });
+    expect(progress).toMatchObject({
+      view: "review",
+      needing: 0,
+      review: 2,
+      needingIds: [],
+      label: "0 of 2 projects have claims · 2 need your review",
+    });
+  });
+
+  it("ignores a run for older text, a run with nothing pending and a failed run", () => {
+    const list = [record("a", { ...base, actions: "I built a Redis cache." })];
+    for (const run of [
+      pendingRun,
+      {
+        state: "done",
+        approved: 0,
+        pending: 0,
+        source: evidenceReviewSource(list[0]!),
+      },
+      { state: "failed" },
+      { state: "working" },
+    ] as const)
+      expect(claimsProgress(list, 0, { a: run })).toMatchObject({
+        view: "banner",
+        needing: 1,
+        review: 0,
+      });
+  });
+
+  it("does not start another run for text a run already completed on", () => {
+    const saved = record("a", base);
+    for (const run of [
+      pendingRun,
+      { state: "done", approved: 0, pending: 0, source },
+      { state: "done", approved: 4, pending: 0, source },
+    ] as const)
+      expect(shouldGenerateClaimsAfterSave(saved, saved, run)).toBe(false);
+  });
+
+  it("starts a run after a failed run or when the text changed since the last run", () => {
+    const saved = record("a", base);
+    expect(
+      shouldGenerateClaimsAfterSave(saved, saved, { state: "failed" }),
+    ).toBe(true);
+    expect(
+      shouldGenerateClaimsAfterSave(
+        saved,
+        record("a", { ...base, outcome: "It was faster." }),
+        pendingRun,
+      ),
+    ).toBe(true);
+  });
+
+  it("says how many approved claims a run replaced", () => {
+    expect(
+      claimsRunLabel({ state: "done", approved: 5, pending: 0, replaced: 3 }),
+    ).toBe("5 claims ready, replacing 3 approved earlier");
+    expect(
+      claimsRunLabel({ state: "done", approved: 5, pending: 2, replaced: 1 }),
+    ).toBe("5 claims ready, 2 to review, replacing 1 approved earlier");
+    expect(
+      claimsRunLabel({ state: "done", approved: 5, pending: 0, replaced: 0 }),
+    ).toBe("5 claims ready");
   });
 });

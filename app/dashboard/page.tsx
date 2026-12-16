@@ -25,7 +25,6 @@ export default async function DashboardPage() {
     process.env.NEXT_PUBLIC_CLAIM_INGESTION_ENABLED === "true";
   return (
     <DashboardView
-      autoClaimsEnabled={autoClaims}
       key={user.id}
       ownerId={user.id}
       name={data.profileName || user.email?.split("@")[0] || "there"}
