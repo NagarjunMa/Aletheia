@@ -28,6 +28,7 @@ export default function FactReview({
   onEdit,
   onReload,
   initialClaimsOpen = false,
+  autoClaims = false,
 }: {
   evidence: CandidateEvidenceRecord;
   onSaved: (_evidence: CandidateEvidenceRecord) => void;
@@ -35,6 +36,7 @@ export default function FactReview({
   onEdit?: () => void;
   onReload?: () => void;
   initialClaimsOpen?: boolean;
+  autoClaims?: boolean;
 }) {
   // Claims are reviewed in ClaimReview; this editor saves only v1 facts.
   const existing = readV1FactReview(evidence, evidence.factReview);
@@ -425,6 +427,7 @@ export default function FactReview({
             <ClaimReview
               sourceKind="evidence"
               sourceId={evidence.id}
+              autoClaims={autoClaims}
               onClose={() => setClaimsOpen(false)}
             />
           )}

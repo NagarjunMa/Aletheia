@@ -12,6 +12,7 @@ import {
 import { Card } from "@/components/ui/card";
 import SignOutButton from "@/components/SignOutButton";
 import type { DashboardMetrics } from "@/modules/dashboard/domain/dashboard-metrics";
+import { claimsProgress } from "@/lib/candidate-profile/claims-prompt";
 import type { DashboardData } from "./load-dashboard";
 import ProfileBeam, { RefreshDashboard } from "./ProfileBeam";
 import CreditsPanel from "./CreditsPanel";
@@ -28,7 +29,31 @@ type Props = {
   email: string;
   data: DashboardData;
   candidateEditor: ReactNode;
+  /** Server flag for automatic claims; off renders no claims notice. */
+  autoClaimsEnabled?: boolean;
 };
+
+/** One line, from the evidence the dashboard already loaded. */
+function ClaimsNotice({
+  evidence,
+}: {
+  evidence: NonNullable<DashboardData["application"]>["evidence"];
+}) {
+  const progress = claimsProgress(evidence);
+  if (!progress.needing) return null;
+  return (
+    <p className={styles.claimsNotice}>
+      <span>{progress.label}</span>
+      <span className={styles.barTrack} aria-hidden="true">
+        <span style={{ width: `${progress.percent}%` }} />
+      </span>
+      <Link className={styles.actionLink} href="/profile/application">
+        Create claims
+        <ArrowUpRight size={14} aria-hidden="true" />
+      </Link>
+    </p>
+  );
+}
 
 function MetricCard({
   title,
@@ -201,6 +226,7 @@ export default function DashboardView({
   email,
   data,
   candidateEditor,
+  autoClaimsEnabled = false,
 }: Props) {
   const { metrics, application, resumes, recent } = data;
   const primary = resumes?.find((resume) => resume.is_primary);
@@ -235,6 +261,9 @@ export default function DashboardView({
         </header>
 
         <ProfileBeam profile={metrics?.profile ?? null} />
+        {autoClaimsEnabled && application && (
+          <ClaimsNotice evidence={application.evidence} />
+        )}
 
         <div className={styles.periodRow}>
           <div>

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import ApplicationProfileEditor from "@/app/profile/application/ApplicationProfileEditor";
 import DashboardView from "./DashboardView";
 import { loadDashboard } from "./load-dashboard";
+import { isAutoClaimsEnabled } from "@/lib/candidate-profile/claim-flags";
 
 export const dynamic = "force-dynamic";
 
@@ -16,8 +17,12 @@ export default async function DashboardPage() {
   const data = await loadDashboard(supabase, user.id);
   const primary = data.resumes?.find((resume) => resume.is_primary);
   const applicationProfile = data.application;
+  const autoClaims =
+    isAutoClaimsEnabled() &&
+    process.env.NEXT_PUBLIC_CLAIM_INGESTION_ENABLED === "true";
   return (
     <DashboardView
+      autoClaimsEnabled={autoClaims}
       key={user.id}
       ownerId={user.id}
       name={data.profileName || user.email?.split("@")[0] || "there"}
@@ -30,6 +35,7 @@ export default async function DashboardPage() {
             initialProfile={applicationProfile.profile}
             initialEvidence={applicationProfile.evidence}
             hasPrimaryResume={Boolean(primary)}
+            autoClaimsEnabled={autoClaims}
             {...(primary?.has_storage_file && {
               uploadedPrimaryResumeId: primary.id,
             })}

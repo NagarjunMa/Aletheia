@@ -4,11 +4,13 @@ import { useEffect, useId, useRef, useState } from "react";
 import {
   CLAIM_KINDS,
   MAX_APPROVED_CLAIMS_PER_SOURCE,
+  MAX_AUTO_CLAIM_STATEMENT,
   MAX_CLAIM_STATEMENT,
   MAX_SHORT_STATEMENT,
   type ClaimKind,
 } from "@/lib/candidate-profile/claims";
 import {
+  generateClaims,
   loadClaims,
   saveClaimReview,
   suggestClaims,
@@ -16,6 +18,7 @@ import {
   type ClaimSourceKind,
   type ClaimView,
 } from "./claim-actions";
+import { claimsRunLabel } from "@/lib/candidate-profile/claims-prompt";
 import {
   claimWarningMessages,
   submittableClaimCards,
@@ -72,11 +75,17 @@ export default function ClaimReview({
   sourceKind,
   sourceId,
   onClose,
+  autoClaims = false,
 }: {
   sourceKind: ClaimSourceKind;
   sourceId: string;
   onClose: () => void;
+  /** Create claims that are checked and approved automatically. */
+  autoClaims?: boolean;
 }) {
+  const maxStatement = autoClaims
+    ? MAX_AUTO_CLAIM_STATEMENT
+    : MAX_CLAIM_STATEMENT;
   const formId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const busy = useRef(false);
@@ -143,6 +152,23 @@ export default function ClaimReview({
         text: result.suggested
           ? `${result.suggested} suggested. Review each before approving.`
           : "No new claims were suggested. You can add claims manually.",
+        error: false,
+      });
+    });
+
+  const generate = () =>
+    run(async () => {
+      const result = await generateClaims({ sourceKind, sourceId });
+      if (!result.ok) {
+        setMessage({ text: MESSAGES[result.code], error: true });
+        return;
+      }
+      hash.current = result.sourceHash;
+      setCards(toCards(result.claims));
+      setLoaded(true);
+      setWarnings([]);
+      setMessage({
+        text: `${claimsRunLabel({ state: "done", approved: result.approved, pending: result.pending })}.`,
         error: false,
       });
     });
@@ -255,14 +281,14 @@ export default function ClaimReview({
               id={`${formId}-statement-${index}`}
               className={control}
               rows={3}
-              maxLength={MAX_CLAIM_STATEMENT}
+              maxLength={maxStatement}
               value={card.statement}
               onChange={(event) =>
                 edit(card.key, { statement: event.target.value })
               }
             />
             <p className="text-xs text-muted-foreground">
-              {card.statement.length} of {MAX_CLAIM_STATEMENT} characters
+              {card.statement.length} of {maxStatement} characters
             </p>
             <label
               className="block text-sm"
@@ -362,10 +388,10 @@ export default function ClaimReview({
         <button
           type="button"
           disabled={pending}
-          onClick={suggest}
+          onClick={autoClaims ? generate : suggest}
           className="rounded-lg border border-accent/25 px-3 py-2 text-sm font-medium text-accent disabled:opacity-50"
         >
-          Suggest claims
+          {autoClaims ? "Create claims" : "Suggest claims"}
         </button>
         <button
           type="button"
