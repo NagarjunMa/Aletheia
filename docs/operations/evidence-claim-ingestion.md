@@ -98,8 +98,17 @@ Regex qualifier and name checks blocked 10 or more faithful claims and missed
 ### Behavior
 
 - `generateClaims({ sourceKind, sourceId })` has the same authentication,
-  ownership check and daily quota as `suggestClaims`. One run reserves one
-  quota unit and makes at most two model calls: extraction, then the judge.
+  ownership check and daily quota as `suggestClaims`. One quota unit covers one
+  run, which makes up to two model calls: extraction, then the judge. The
+  default of 20 units a day therefore allows up to 40 model calls per user.
+- Time limit: a run has 50 seconds in total. Each model call gets the remaining
+  time, at most 30 seconds. If fewer than 15 seconds remain before the judge
+  call, the judge is skipped and the claims are stored as pending
+  (`judgeOutcome` `deadline`). The dashboard page sets `maxDuration = 60` for
+  its server actions.
+- A reply that did not end with `tool_use` (cut off at the 8,000-token limit,
+  refused or otherwise incomplete) fails extraction and stores nothing, so a
+  statement cut mid-sentence cannot be stored.
 - Extraction (`extractClaimsWithRepair`) repairs format problems instead of
   rejecting the claim:
   - A short statement outside 8–90 characters is dropped; the claim is kept.
@@ -111,7 +120,9 @@ Regex qualifier and name checks blocked 10 or more faithful claims and missed
   - A span is located exactly, then with the tolerant matcher (curly quotes,
     whitespace, compatibility forms). If it is not found, is too short, or does
     not hold the claim's numbers, the claim is kept with a 0/0 span, so later
-    edits are checked against the whole source.
+    edits are checked against the whole source. The model is asked for the
+    shortest supporting span (300 characters); a span over 600 characters
+    rejects the claim.
   - Schema, unsafe-text and injection checks are unchanged.
 - The judge (`lib/ai/claim-judge.ts`) makes one strict forced-tool call at
   temperature 0 with a 30-second timeout and no retries. Evidence and claims
@@ -122,19 +133,26 @@ Regex qualifier and name checks blocked 10 or more faithful claims and missed
   (`approved_at = now()`, `user_edited = false`). A statement that is not
   faithful is discarded. A short statement that is not faithful is stored as
   null.
-- Fallback: if the judge errors, times out, is cut off, refuses or returns
-  unusable output, the extracted claims are stored as pending, as
-  `suggestClaims` does, and existing approved claims are left in place. Nothing
-  is approved without a faithful verdict.
+- Fallback: if the judge errors, times out, is cut off, refuses, returns
+  unusable output or is skipped for lack of time, the extracted claims are
+  stored as pending, as `suggestClaims` does, and existing approved claims are
+  left in place. Nothing is approved without a faithful verdict.
 - Regeneration: rows with `user_edited = true` are never deleted or
-  overwritten, and an identical generated statement is skipped. Unedited rows,
-  pending or approved, are replaced by the new batch (insert first, then
-  delete). If the run stores nothing, existing rows stay.
+  overwritten, and an identical generated statement is skipped. A statement
+  repeated within one batch is stored once. After the new batch is inserted,
+  every other unedited row for the source is deleted, including rows a
+  concurrent run stored in the meantime, so overlapping runs end with one batch
+  (the run that finishes last wins). If the run stores nothing, existing rows
+  stay. The result and the status line say how many previously approved claims
+  were replaced.
 - Limits: 24 claims and 12 approved claims per source. Approved claims the
-  user edited count toward the 12. Faithful claims over the approved limit are
-  stored as pending, in extraction order.
+  user edited count toward the 12. Faithful claims are ordered by where they
+  appear in the evidence (field order title, context, actions, outcome,
+  metrics, skills, résumé, then position in the field; a claim with no located
+  span sorts at the start of its field). Claims past the approved limit are
+  stored as pending in that order.
 - Log event `candidate_claims.generate`: outcome, `judgeOutcome`
-  (`success`, `failed`, `invalid`, `skipped`), extracted, rejected, judged,
+  (`success`, `failed`, `invalid`, `skipped`, `deadline`), extracted, rejected, judged,
   approved, pending and discarded counts, `shortsDropped`, the repair counts and
   `durationMs`. No text is logged.
 
@@ -142,16 +160,24 @@ Regex qualifier and name checks blocked 10 or more faithful claims and missed
 
 - After a project is saved confirmed, or confirmed through fact review, the
   browser calls `generateClaims` for it. The save does not wait. The entry shows
-  "Creating claims…" and then the result. An unchanged save of a project that
-  already has approved claims does not regenerate.
+  "Creating claims…" and then the result. There is no automatic re-run when the
+  text is unchanged and the project has approved claims, or when a run already
+  finished on that text in this page session (thin text, everything discarded
+  or a judge failure). The "Create claims" buttons can still re-run.
+- All runs started from the page, including the claim review's button, go
+  through one queue in the browser, so they do not overlap. Runs from two tabs
+  can overlap; the server-side cleanup above makes them converge.
 - The prompt moves to the top of the profile editor and shows "X of Y projects
   have claims" with a progress bar. "Create claims" runs every project that
   needs claims, one at a time, and opens no review. "Not now" collapses it to
-  one line that keeps the count. It stops on the daily limit.
+  one line that keeps the count. It stops on the daily limit. It is the only
+  progress display; the dashboard has no separate notice.
+- A project whose run left pending claims for its current text is shown as
+  "N need your review", not as needing claims, and "Create claims" skips it.
+  This is known only for runs made in the current page session; after a reload
+  such a project counts as needing claims again.
 - The résumé uses the same action from the "Create claims" button in its claim
   review. Nothing runs on upload.
-- The dashboard shows a one-line notice with the same count, computed from the
-  evidence it already loads. No query was added.
 - The claim review stays the place to view, edit and delete claims, and accepts
   statements up to 400 characters while the flag is on. A user edit sets
   `user_edited = true` and is not judged.
@@ -171,10 +197,11 @@ Each production step needs explicit authorization. None is done.
 ### Rollback
 
 Set `AUTO_CLAIMS_ENABLED=false` and redeploy. Stored claims stay approved and
-delivered. Leave the migration applied. Known limit: with the flag off the
-claim review accepts statements up to 200 characters again, so a review that
-contains a longer automatic claim cannot be saved until that claim is
-shortened in the review or the flag is back on.
+delivered. Leave the migration applied. With the flag off the claim review
+accepts statements up to 200 characters for approving, keeping or editing, but
+it can still delete (reject) a stored claim of any stored length. A review that
+keeps or approves a longer automatic claim unchanged cannot be saved: delete
+that claim, shorten it, or turn the flag back on.
 
 ### Known gaps
 
@@ -189,7 +216,11 @@ shortened in the review or the flag is back on.
 4. Generation is started by the browser. Closing the page before it finishes
    can leave a project without claims; the prompt still counts it.
 5. The prompt and the dashboard notice do not count the résumé.
-6. Writes are not atomic, as in gap 3 below.
+6. The insert and the delete are still two writes. Duplicate approved batches
+   from overlapping runs are fixed: each run removes every unedited row outside
+   its own batch. If a run's delete fails after its insert, extra unedited rows
+   can remain until the next run.
+7. No browser check of the new screens has been made.
 
 ## Rollback
 
