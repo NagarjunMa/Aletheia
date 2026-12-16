@@ -390,10 +390,29 @@ describe("cited application answers", () => {
     expect((await result).drafts[0]!.body).toBe(whyLine.text);
   });
 
-  it("never keeps the text around an untrue sentence that is not the ending", async () => {
+  it("puts the approved claim back when its sentence stays untrue", async () => {
     const reply = write({
       id: "q1",
-      lines: [say("I led the bank.", SQL), say(SQL)],
+      lines: [say("I wrote SQL checks for nightly loads.", SQL), say(AGENT)],
+    });
+    const bad = judge({
+      q1: {
+        sentences: {
+          0: { verdict: "unsupported", missingQualifier: "three-month pilot" },
+        },
+      },
+    });
+    const { result, calls } = run([EXPERIENCE], [reply, bad, reply, bad]);
+    const [answer] = (await result).drafts;
+    expect(answer!.body).toBe(`${SQL} ${AGENT}`);
+    expect(answer!.claims[0]!.supporting_excerpt).toBe(SQL);
+    expect(calls).toHaveLength(4);
+  });
+
+  it("never keeps an untrue sentence that rests on several sources", async () => {
+    const reply = write({
+      id: "q1",
+      lines: [say("I led the bank.", [SQL, AGENT]), say(SQL)],
     });
     const bad = judge({ q1: { sentences: { 0: { verdict: "unsupported" } } } });
     const { result } = run([EXPERIENCE], [reply, bad, reply, bad]);
