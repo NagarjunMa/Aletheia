@@ -50,7 +50,9 @@ export function safeReviewedDraftInput(text: string) {
   return !scanForInjection(stripSurrogates(text)).triggered;
 }
 
-type ReviewedFact = AtomicSource & { rootId: string; title: string };
+export type ReviewedFact = AtomicSource & { rootId: string; title: string };
+/** An approved claim: its full statement and, when nothing is lost, its short one. */
+export type ReviewedClaim = { statement: ReviewedFact; short?: ReviewedFact };
 export type ReviewedEvidence = ReturnType<typeof collectReviewedEvidence> & {
   recheck: ReturnType<typeof recheckReviewedEvidence>;
   candidateName?: string;
@@ -210,9 +212,15 @@ export function collectReviewedEvidence(
       groups.push(added);
     }
   }
-  const facts = (bounded ? withinInputLimit(groups, target) : groups).flatMap(
-    (group) => group.facts,
-  );
+  const kept = bounded ? withinInputLimit(groups, target) : groups;
+  const facts = kept.flatMap((group) => group.facts);
+  // Only when every fact is an approved claim; a mix keeps the whole-field workflow.
+  const claims: ReviewedClaim[] = kept.every((group) => group.claim)
+    ? kept.map(({ facts: [statement, short] }) => ({
+        statement: statement!,
+        ...(short ? { short } : {}),
+      }))
+    : [];
   const sources = [
     ...new Set(facts.map(({ rootId }) => rootId)),
   ].map<CandidateGroundingSource>((rootId) => {
@@ -232,7 +240,14 @@ export function collectReviewedEvidence(
     )
   )
     throw new SelectedEvidenceUnavailableError();
-  return { facts, sources, excludedClaims, requiredRoots, projectTitles };
+  return {
+    facts,
+    sources,
+    excludedClaims,
+    requiredRoots,
+    projectTitles,
+    ...(claims.length ? { claims } : {}),
+  };
 }
 
 // A review can change while Claude is drafting. Recheck only the roots used.
