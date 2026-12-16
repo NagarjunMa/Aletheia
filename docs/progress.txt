@@ -3047,3 +3047,7 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 2026-12-16 — LinkedIn note time limit (local, not pushed)
 - A production note that needed a rewrite returned a 504 at the 24-second limit. Extension 1.0.40 waits 60 seconds for a draft, and the server gives it 45; older extensions keep 24.
 - The note judge explains only failing sentences and uses short claim numbers. Live run: 16 of 16 answerable released, 0 unfaithful on 11 negatives, median 4.5 seconds (was 7.2), slowest 10.6 (was 16.2).
+
+2026-12-16 — First-time guide (feat/first-time-guide, local, not pushed)
+- Dashboard "Getting started" checklist (ticks from existing data; no new query, flag or migration), a short first-visit tour, and per-field help with live counters. Limits come from shared constants; the empty-state card was removed. The claims step is left out when claim ingestion is off.
+- Known gaps: "first note" uses 30-day activity (nothing writes generated_drafts), so a returning inactive user who never saw the guide may see it unfinished. No live dev-server check; verified in the browser harness at 375px and desktop.

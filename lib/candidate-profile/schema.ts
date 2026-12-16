@@ -22,13 +22,30 @@ export const TARGET_COMPANY_STAGES = [
   "any",
 ] as const;
 
+export const MAX_EVIDENCE_TITLE = 160;
+export const MIN_EVIDENCE_TITLE = 2;
+export const MIN_EVIDENCE_ACTIONS = 12;
+export const EVIDENCE_LIST_LIMITS = {
+  metrics: { items: 8, perItem: 240 },
+  skills: { items: 20, perItem: 120 },
+  links: { items: 5 },
+} as const;
+export const PROFILE_TEXT_LIMITS = {
+  currentRole: 160,
+  currentResponsibilities: 3000,
+  startupMotivation: 2000,
+  careerGoals: 2000,
+} as const;
+export const EXCLUDED_CLAIMS_LIMITS = { items: 20, perItem: 300 } as const;
+export const MAX_EVIDENCE_URL = 2048;
+
 const trimmedList = (itemMax: number, listMax: number) =>
   z.array(z.string().trim().min(1).max(itemMax)).max(listMax).default([]);
 
 const optionalUrl = z
   .string()
   .trim()
-  .max(2048)
+  .max(MAX_EVIDENCE_URL)
   .refine(
     (value) => value === "" || z.string().url().safeParse(value).success,
     {
@@ -39,10 +56,26 @@ const optionalUrl = z
 
 export const candidateProfileInputSchema = z
   .object({
-    currentRole: z.string().trim().max(160).default(""),
-    currentResponsibilities: z.string().trim().max(3000).default(""),
-    startupMotivation: z.string().trim().max(2000).default(""),
-    careerGoals: z.string().trim().max(2000).default(""),
+    currentRole: z
+      .string()
+      .trim()
+      .max(PROFILE_TEXT_LIMITS.currentRole)
+      .default(""),
+    currentResponsibilities: z
+      .string()
+      .trim()
+      .max(PROFILE_TEXT_LIMITS.currentResponsibilities)
+      .default(""),
+    startupMotivation: z
+      .string()
+      .trim()
+      .max(PROFILE_TEXT_LIMITS.startupMotivation)
+      .default(""),
+    careerGoals: z
+      .string()
+      .trim()
+      .max(PROFILE_TEXT_LIMITS.careerGoals)
+      .default(""),
     targetRoles: trimmedList(120, 10),
     targetCompanyStages: z
       .array(z.enum(TARGET_COMPANY_STAGES))
@@ -56,7 +89,10 @@ export const candidateProfileInputSchema = z
     workAuthorization: z.string().trim().max(500).default(""),
     relocationPreference: z.enum(RELOCATION_PREFERENCES).default("open"),
     availability: z.string().trim().max(500).default(""),
-    excludedClaims: trimmedList(300, 20),
+    excludedClaims: trimmedList(
+      EXCLUDED_CLAIMS_LIMITS.perItem,
+      EXCLUDED_CLAIMS_LIMITS.items,
+    ),
   })
   .strict();
 
@@ -67,7 +103,7 @@ export const candidateEvidenceInputSchema = z
   .object({
     id: z.string().uuid().optional(),
     kind: z.enum(CANDIDATE_EVIDENCE_KINDS),
-    title: z.string().trim().min(2).max(160),
+    title: z.string().trim().min(MIN_EVIDENCE_TITLE).max(MAX_EVIDENCE_TITLE),
     context: z
       .string()
       .trim()
@@ -76,18 +112,24 @@ export const candidateEvidenceInputSchema = z
     actions: z
       .string()
       .trim()
-      .min(12)
+      .min(MIN_EVIDENCE_ACTIONS)
       .max(MAX_FACT_EXCERPT, factFieldTooLong("What you personally did")),
     outcome: z
       .string()
       .trim()
       .max(MAX_FACT_EXCERPT, factFieldTooLong("Outcome"))
       .default(""),
-    metrics: trimmedList(240, 8),
-    skills: trimmedList(120, 20),
+    metrics: trimmedList(
+      EVIDENCE_LIST_LIMITS.metrics.perItem,
+      EVIDENCE_LIST_LIMITS.metrics.items,
+    ),
+    skills: trimmedList(
+      EVIDENCE_LIST_LIMITS.skills.perItem,
+      EVIDENCE_LIST_LIMITS.skills.items,
+    ),
     links: z
       .array(optionalUrl.refine((value) => value !== ""))
-      .max(5)
+      .max(EVIDENCE_LIST_LIMITS.links.items)
       .default([]),
     confirmed: z.boolean().default(false),
     sortOrder: z.number().int().min(0).max(99).default(0),

@@ -26,6 +26,12 @@ import {
   readFactReview,
 } from "@/lib/candidate-profile/fact-review";
 import FactReview from "./FactReview";
+import ClaimsExplainer from "./ClaimsExplainer";
+import { FieldCounter, FieldHelp, helpIds } from "./FieldHelp";
+import {
+  FIELD_GUIDANCE,
+  type FieldGuide,
+} from "@/lib/onboarding/field-guidance";
 import ResumeFactReview from "./ResumeFactReview";
 import ClaimsPrompt, { AutoClaimsPrompt } from "./ClaimsPrompt";
 import { generateClaims } from "./claim-actions";
@@ -330,6 +336,7 @@ export default function ApplicationProfileEditor({
             }
           />
         )}
+        {autoClaims && <ClaimsExplainer auto />}
         <div className="space-y-3">
           <ProfileSection
             category={PROFILE_CATEGORY_OPTIONS[0]}
@@ -349,6 +356,7 @@ export default function ApplicationProfileEditor({
               label="Current role"
               value={profile.currentRole}
               maxLength={160}
+              guide={FIELD_GUIDANCE.currentRole}
               placeholder="Platform Engineer"
               onChange={(value) => updateProfile("currentRole", value)}
             />
@@ -357,6 +365,7 @@ export default function ApplicationProfileEditor({
               label="Current responsibilities"
               value={profile.currentResponsibilities}
               maxLength={3000}
+              guide={FIELD_GUIDANCE.currentResponsibilities}
               rows={5}
               placeholder="Describe what you own, who you work with, and the systems or outcomes you are accountable for."
               onChange={(value) =>
@@ -437,6 +446,7 @@ export default function ApplicationProfileEditor({
               label="Why startups and early-stage companies?"
               value={profile.startupMotivation}
               maxLength={2000}
+              guide={FIELD_GUIDANCE.startupMotivation}
               rows={4}
               placeholder="Explain what genuinely attracts you to the pace, ownership, customer proximity, or stage."
               onChange={(value) => updateProfile("startupMotivation", value)}
@@ -571,6 +581,7 @@ export default function ApplicationProfileEditor({
               id="excluded-claims"
               label="Excluded claims or topics"
               hint="One per line; up to 20"
+              guide={FIELD_GUIDANCE.excludedClaims}
               value={profile.excludedClaims}
               maxItems={20}
               placeholder={"People management\nFundraising experience"}
@@ -595,6 +606,8 @@ export default function ApplicationProfileEditor({
             }}
           />
         )}
+
+        {claimsEnabled && !autoClaims && <ClaimsExplainer auto={false} />}
 
         <details
           id="evidence"
@@ -634,6 +647,7 @@ export default function ApplicationProfileEditor({
               </div>
               <button
                 type="button"
+                data-tour="projects"
                 disabled={
                   Boolean(editor || reviewId) ||
                   evidencePending ||
@@ -962,6 +976,7 @@ function TextField({
   placeholder,
   maxLength,
   type = "text",
+  guide,
   onChange,
 }: {
   id: string;
@@ -970,6 +985,7 @@ function TextField({
   placeholder: string;
   maxLength: number;
   type?: "text" | "url";
+  guide?: FieldGuide;
   onChange: (_value: string) => void;
 }) {
   return (
@@ -977,15 +993,20 @@ function TextField({
       <label htmlFor={id} className="text-sm font-semibold text-white">
         {label}
       </label>
+      {guide && <FieldHelp id={id} guide={guide} />}
       <input
         id={id}
         type={type}
+        aria-describedby={
+          guide ? `${helpIds(id).help} ${helpIds(id).counter}` : undefined
+        }
         value={value}
         maxLength={maxLength}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
         className={inputClass}
       />
+      {guide && <FieldCounter id={id} value={value} limit={guide.limit} />}
     </div>
   );
 }
@@ -998,6 +1019,7 @@ function TextAreaField({
   hint,
   maxLength,
   rows,
+  guide,
   onChange,
 }: {
   id: string;
@@ -1007,28 +1029,32 @@ function TextAreaField({
   hint?: string | undefined;
   maxLength: number;
   rows: number;
+  guide?: FieldGuide;
   onChange: (_value: string) => void;
 }) {
   return (
     <div>
-      <div className="flex items-end justify-between gap-3">
-        <label htmlFor={id} className="text-sm font-semibold text-white">
-          {label}
-        </label>
-        <span className="text-[11px] text-muted-foreground">
-          {value.length.toLocaleString()} / {maxLength.toLocaleString()}
-        </span>
-      </div>
+      <label htmlFor={id} className="text-sm font-semibold text-white">
+        {label}
+      </label>
+      {guide && <FieldHelp id={id} guide={guide} />}
       <textarea
         id={id}
         value={value}
         maxLength={maxLength}
         rows={rows}
         placeholder={placeholder}
-        aria-describedby={hint ? `${id}-hint` : undefined}
+        aria-describedby={[
+          guide && helpIds(id).help,
+          hint && `${id}-hint`,
+          helpIds(id).counter,
+        ]
+          .filter(Boolean)
+          .join(" ")}
         onChange={(event) => onChange(event.target.value)}
         className={`${inputClass} resize-y leading-6`}
       />
+      <FieldCounter id={id} value={value} limit={{ max: maxLength }} />
       {hint && (
         <p
           id={`${id}-hint`}
@@ -1048,10 +1074,12 @@ function ListField({
   value,
   maxItems,
   placeholder,
+  guide,
   onChange,
 }: {
   id: string;
   label: string;
+  guide?: FieldGuide;
   hint: string;
   value: string[];
   maxItems: number;
@@ -1066,10 +1094,16 @@ function ListField({
         <label htmlFor={id} className="text-sm font-semibold text-white">
           {label}
         </label>
-        <span className="text-[11px] text-muted-foreground">{hint}</span>
+        {!guide && (
+          <span className="text-[11px] text-muted-foreground">{hint}</span>
+        )}
       </div>
+      {guide && <FieldHelp id={id} guide={guide} />}
       <textarea
         id={id}
+        aria-describedby={
+          guide ? `${helpIds(id).help} ${helpIds(id).counter}` : undefined
+        }
         value={draft}
         rows={3}
         placeholder={placeholder}
@@ -1079,6 +1113,7 @@ function ListField({
         }}
         className={`${inputClass} resize-y leading-6`}
       />
+      {guide && <FieldCounter id={id} value={draft} limit={guide.limit} />}
     </div>
   );
 }
@@ -1176,6 +1211,7 @@ function EvidenceEditor({
           label="Short title"
           value={value.title}
           maxLength={160}
+          guide={FIELD_GUIDANCE.title}
           placeholder={
             aiGuidance
               ? "Regression testing with AI"
@@ -1195,8 +1231,9 @@ function EvidenceEditor({
       )}
 
       <p className="mt-4 text-xs leading-5 text-muted-foreground">
-        Keep each field to one or two sentences ({MAX_FACT_EXCERPT} characters
-        at most). Add another project entry for more work.
+        Short, specific entries work best. Each field becomes facts and claims
+        Aletheia can cite. Nothing is used unless it comes from what you enter
+        here.
       </p>
       <div className="mt-5 grid gap-5">
         <TextAreaField
@@ -1205,6 +1242,7 @@ function EvidenceEditor({
           hint={aiGuidance?.context}
           value={value.context}
           maxLength={MAX_FACT_EXCERPT}
+          guide={FIELD_GUIDANCE.context}
           rows={3}
           placeholder={
             aiGuidance
@@ -1221,6 +1259,7 @@ function EvidenceEditor({
           hint={aiGuidance?.actions}
           value={value.actions}
           maxLength={MAX_FACT_EXCERPT}
+          guide={FIELD_GUIDANCE.actions}
           rows={5}
           placeholder={
             aiGuidance
@@ -1235,6 +1274,7 @@ function EvidenceEditor({
           hint={aiGuidance?.outcome}
           value={value.outcome}
           maxLength={MAX_FACT_EXCERPT}
+          guide={FIELD_GUIDANCE.outcome}
           rows={3}
           placeholder={
             aiGuidance
@@ -1248,6 +1288,7 @@ function EvidenceEditor({
             id="evidence-metrics"
             label="Metrics"
             hint="Up to 8"
+            guide={FIELD_GUIDANCE.metrics}
             value={value.metrics}
             maxItems={8}
             placeholder={"Only verified numbers\nHours to minutes"}
@@ -1257,6 +1298,7 @@ function EvidenceEditor({
             id="evidence-skills"
             label="Skills and tools"
             hint="Up to 20"
+            guide={FIELD_GUIDANCE.skills}
             value={value.skills}
             maxItems={20}
             placeholder={"System design\nCI/CD"}
@@ -1266,6 +1308,7 @@ function EvidenceEditor({
             id="evidence-links"
             label="Proof links"
             hint="Up to 5"
+            guide={FIELD_GUIDANCE.links}
             value={value.links}
             maxItems={5}
             placeholder="https://github.com/..."

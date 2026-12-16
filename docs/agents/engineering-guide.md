@@ -155,7 +155,7 @@ app/
   api/{auth/me,health,feedback}/
   auth/{login,register,callback,forgot-password,reset-password}/
   {dashboard,profile,settings}/
-  dashboard/EmptyState.tsx  ← first-login CTA (Phase 30)
+  dashboard/GettingStarted.tsx, FirstVisitTour.tsx  ← setup checklist and first-visit tour
   demo/{page.tsx,sample-data.ts}  ← public no-auth sample (Phase 30)
   status/page.tsx               ← public build version + SHA (Phase 30)
   privacy/page.tsx              ← legal (Phase 29)

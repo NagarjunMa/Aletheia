@@ -1992,3 +1992,9 @@
     transform: none;
   }
 }
+
+/* The area the first-visit tour is pointing at. */
+[data-tour-active] {
+  outline: 2px solid #78b49b;
+  outline-offset: 4px;
+}

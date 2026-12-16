@@ -20,9 +20,8 @@ export default async function DashboardPage() {
   const data = await loadDashboard(supabase, user.id);
   const primary = data.resumes?.find((resume) => resume.is_primary);
   const applicationProfile = data.application;
-  const autoClaims =
-    isAutoClaimsEnabled() &&
-    process.env.NEXT_PUBLIC_CLAIM_INGESTION_ENABLED === "true";
+  const claimsOn = process.env.NEXT_PUBLIC_CLAIM_INGESTION_ENABLED === "true";
+  const autoClaims = claimsOn && isAutoClaimsEnabled();
   return (
     <DashboardView
       key={user.id}
@@ -30,6 +29,7 @@ export default async function DashboardPage() {
       name={data.profileName || user.email?.split("@")[0] || "there"}
       email={user.email ?? ""}
       data={data}
+      claims={autoClaims ? "auto" : claimsOn ? "manual" : "off"}
       candidateEditor={
         applicationProfile && data.resumes !== null ? (
           <ApplicationProfileEditor
