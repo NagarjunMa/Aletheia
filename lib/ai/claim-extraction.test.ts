@@ -584,4 +584,48 @@ describe("extractClaimsWithRepair", () => {
     );
     expect(out).toMatchObject({ claims: [], rejected: 1 });
   });
+
+  it("sends a strict tool with no keyword strict mode rejects", async () => {
+    const c = client(toolReply([]));
+    await extractClaimsWithRepair({ fields }, { client: c as never });
+    const [params] = firstCall(c);
+    expect(params.tools).toHaveLength(1);
+    const tool = params.tools[0];
+    expect(tool).toMatchObject({ name: "submit_claims", strict: true });
+    const schema = JSON.stringify(tool.input_schema);
+    for (const keyword of ["maxItems", "minItems", "maxLength", "minLength"])
+      expect(schema).not.toContain(keyword);
+    expect(tool.input_schema.additionalProperties).toBe(false);
+    expect(tool.input_schema.required).toEqual(["claims"]);
+    const items = tool.input_schema.properties.claims.items;
+    expect(items.additionalProperties).toBe(false);
+    expect(items.required).toEqual([
+      "statement",
+      "kind",
+      "source_field",
+      "source_span",
+    ]);
+    // The cap is stated in words, since the schema cannot carry it.
+    expect(tool.input_schema.properties.claims.description).toContain(
+      "At most 24 claims",
+    );
+    expect(String(params.system)).toContain("Return at most 24 claims");
+  });
+
+  it("still fails the run when more than 24 claims come back", async () => {
+    await expect(repair(Array(25).fill(good))).rejects.toMatchObject({
+      code: "EXTRACTION_INVALID",
+    });
+  });
+
+  it("leaves the manual tool non-strict with its item limit", async () => {
+    const c = client(reply([]));
+    await extractClaims({ fields }, { client: c as never });
+    const tool = firstCall(c)[0].tools[0];
+    expect(tool).not.toHaveProperty("strict");
+    expect(tool.input_schema.properties.claims.maxItems).toBe(12);
+    expect(tool.input_schema.properties.claims).not.toHaveProperty(
+      "description",
+    );
+  });
 });

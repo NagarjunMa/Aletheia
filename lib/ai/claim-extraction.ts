@@ -154,9 +154,12 @@ type Dependencies = {
   timeoutMs?: number;
 };
 
+/** The installed SDK types predate `strict`, so the tool is cast when sent. */
+type ExtractionTool = Anthropic.Messages.Tool & { strict?: boolean };
+
 type ExtractionRequest = {
   system: string;
-  tool: typeof TOOL;
+  tool: ExtractionTool;
   maxTokens: number;
   maxClaims: number;
   /**
@@ -188,7 +191,7 @@ async function requestClaims(
         temperature: 0,
         system: request.system,
         messages: [{ role: "user", content: buildUserPrompt(fields) }],
-        tools: [request.tool],
+        tools: [request.tool as Anthropic.Messages.Tool],
         tool_choice: toolChoice,
       },
       {
@@ -337,14 +340,22 @@ const REPAIR_SYSTEM = [
   `source_span must be copied verbatim from the named field. Return at most ${MAX_CLAIMS_PER_SOURCE} claims. Call submit_claims once.`,
 ].join("\n");
 
-const REPAIR_TOOL: typeof TOOL = {
-  ...TOOL,
+/**
+ * Strict mode makes the model return a real array. Without it, text holding
+ * double quotes came back as a string with unescaped quotes that cannot be
+ * parsed. Strict schemas reject `maxItems` and length keywords, so the limits
+ * are stated in words here and enforced by the server after the reply.
+ */
+const REPAIR_TOOL: ExtractionTool = {
+  name: TOOL.name,
+  description: TOOL.description,
+  strict: true,
   input_schema: {
-    ...TOOL.input_schema,
+    type: "object",
     properties: {
       claims: {
-        ...TOOL.input_schema.properties.claims,
-        maxItems: MAX_CLAIMS_PER_SOURCE,
+        type: "array",
+        description: `At most ${MAX_CLAIMS_PER_SOURCE} claims.`,
         items: {
           ...TOOL.input_schema.properties.claims.items,
           properties: {
@@ -368,6 +379,8 @@ const REPAIR_TOOL: typeof TOOL = {
         },
       },
     },
+    required: ["claims"],
+    additionalProperties: false,
   },
 };
 
