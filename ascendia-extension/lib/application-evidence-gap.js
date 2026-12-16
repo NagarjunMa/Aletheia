@@ -21,6 +21,9 @@ export function readApplicationEvidenceGap({ status, code, evidenceGap } = {}) {
       "missing_reviewed_facts",
       "missing_rationale",
       "incomplete_answer",
+      "missing_story",
+      "missing_motivation",
+      "missing_opinion",
     ].includes(reason) ||
     !Array.isArray(questionNumbers) ||
     questionNumbers.length < 1 ||

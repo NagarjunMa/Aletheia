@@ -3057,3 +3057,7 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 - A résumé that is not verified for review now says to upload it again instead of offering an action that fails. listUserResumes reads review_source_verified in its existing query; the verification rule is unchanged.
 - Review fix: a claims run replaced by a later edit, or whose project was deleted or made a draft again, reports nothing, and is skipped if it has not started. Saving unchanged text during a run no longer starts a second one.
 - Known gap: claims left pending in an earlier session show as "No claims yet", because the page loads approved claims only. Verified in the browser harnesses with mocked actions; no live dev-server or VoiceOver check.
+
+2026-12-16 — Cited application answers (local, not pushed, flag off)
+- Application answers move to citations and one judge behind CITED_ANSWERS_ENABLED. "Why" questions can use the saved motivation and goals. The judge also checks that every part of a question is answered.
+- Answers may be up to 200 words (extension 1.0.41); older extensions keep 50 to 150. A missing story, motivation or opinion is named instead of a 502. Not measured live. See docs/operations/cited-application-answers.md.

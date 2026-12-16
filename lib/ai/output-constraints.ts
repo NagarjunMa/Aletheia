@@ -26,6 +26,8 @@ export const AVG_CHARS_PER_WORD = 6;
 export const EMAIL_SUBJECT_MAX_CHARACTERS = 160;
 export const APPLICATION_ANSWER_MIN_WORDS = 50;
 export const APPLICATION_ANSWER_MAX_WORDS = 150;
+/** Cited answers follow the question's length; this is only the ceiling. */
+export const CITED_ANSWER_MAX_WORDS = 200;
 export const APPLICATION_ANSWER_MAX_CHARACTERS = 3_000;
 
 export function resolveOutputConstraint(input: {

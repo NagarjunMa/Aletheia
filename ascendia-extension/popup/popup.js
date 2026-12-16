@@ -15,6 +15,7 @@ import {
   parseApplicationQuestions,
   selectApplicationQuestions,
   skippableApplicationQuestions,
+  YC_APPLICATION_MAX_WORDS,
   projectApplicationSlots,
   buildApplicationAuthDraft,
   readApplicationAuthDraft,
@@ -1349,7 +1350,7 @@ function displayOutput(output, target = null, applicationSlots = null) {
   updateCharacterCountDisplay(messageBody, processedOutput.category);
   if (processedOutput.answers) {
     const count = document.getElementById("messageCharCount");
-    count.textContent = `${processedOutput.answers.length} answers · 50–150 words each`;
+    count.textContent = `${processedOutput.answers.length} answers · up to ${YC_APPLICATION_MAX_WORDS} words each`;
     count.className = "char-count-display";
     count.style.color = "";
     count.style.borderColor = "";
@@ -2363,14 +2364,16 @@ function displayValidationFeedback(output) {
       output.word_count ||
         calculateCharCount(output.body || "", category).count,
     ];
-    const isWithinRange = counts.every((count) => count >= 50 && count <= 150);
+    const isWithinRange = counts.every(
+      (count) => count >= 1 && count <= YC_APPLICATION_MAX_WORDS,
+    );
     feedbackItems.push({
       icon: isWithinRange ? "✅" : "⚠️",
       text: output.answers
         ? `${counts.length} answers within their word limits`
         : `${counts[0]} words`,
       status: isWithinRange ? "success" : "warning",
-      details: "Required range: 50–150 words per answer",
+      details: `Up to ${YC_APPLICATION_MAX_WORDS} words per answer`,
     });
   }
 

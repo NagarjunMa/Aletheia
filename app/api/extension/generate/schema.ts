@@ -6,6 +6,7 @@ import {
   APPLICATION_ANSWER_MAX_CHARACTERS,
   APPLICATION_ANSWER_MAX_WORDS,
   APPLICATION_ANSWER_MIN_WORDS,
+  CITED_ANSWER_MAX_WORDS,
   LINKEDIN_BASIC_CONNECTION_MAX_CHARACTERS,
   LINKEDIN_CONNECTION_MAX_CHARACTERS,
 } from "@/lib/ai/output-constraints";
@@ -217,7 +218,7 @@ const applicationAnswerSchema = z
         (body) => body.length <= APPLICATION_ANSWER_MAX_CHARACTERS,
         "Answer exceeds the character limit",
       ),
-    word_count: z.number().int().min(50).max(150),
+    word_count: z.number().int().min(1).max(CITED_ANSWER_MAX_WORDS),
     character_count: z.number().int().nonnegative(),
   })
   .strict()
@@ -286,7 +287,7 @@ export const ycApplicationPublicSuccessSchema = z
     category: z.literal("yc_application"),
     body: z.string().trim().min(1).max(22_000),
     answers: z.array(applicationAnswerSchema).min(1).max(5).optional(),
-    word_count: z.number().int().min(YC_APPLICATION_MIN_WORDS).max(22_000),
+    word_count: z.number().int().min(1).max(22_000),
     character_count: z.number().int().nonnegative(),
     usage: z
       .object({
@@ -316,6 +317,7 @@ export const ycApplicationPublicSuccessSchema = z
         });
       }
     } else if (
+      value.word_count < YC_APPLICATION_MIN_WORDS ||
       value.word_count > YC_APPLICATION_MAX_WORDS ||
       value.body.length > APPLICATION_ANSWER_MAX_CHARACTERS
     ) {
@@ -443,6 +445,9 @@ export const applicationEvidenceGapSchema = z.union([
         "missing_reviewed_facts",
         "missing_rationale",
         "incomplete_answer",
+        "missing_story",
+        "missing_motivation",
+        "missing_opinion",
       ]),
       questionNumbers: evidenceQuestionNumbers,
     })

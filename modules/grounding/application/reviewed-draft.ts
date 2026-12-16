@@ -56,6 +56,8 @@ export type ReviewedClaim = { statement: ReviewedFact; short?: ReviewedFact };
 export type ReviewedEvidence = ReturnType<typeof collectReviewedEvidence> & {
   recheck: ReturnType<typeof recheckReviewedEvidence>;
   candidateName?: string;
+  /** The user's saved motivation and goals; application answers only. */
+  personal?: ReviewedFact[];
 };
 
 export class ReviewedContextTooLargeError extends Error {
@@ -250,6 +252,39 @@ export function collectReviewedEvidence(
   };
 }
 
+/**
+ * The user's own words about what they want. They answer "why" questions and are never
+ * evidence of work. Text that fails the checks approved facts pass is left out.
+ */
+export function personalSources({
+  profile,
+}: Pick<CandidateGroundingData, "profile">): ReviewedFact[] {
+  const isExcluded = claimExclusionCheck(profile.excludedClaims);
+  return (
+    [
+      ["motivation", "Motivation", profile.startupMotivation],
+      ["goals", "Career goals", profile.careerGoals],
+    ] as const
+  ).flatMap(([key, title, raw]) => {
+    const content = normalizeVerbatimClaimText(raw);
+    return content &&
+      isGroundedTextSafe(normalizeClaimText(content), "general") &&
+      safeReviewedDraftInput(content) &&
+      !isExcluded(content)
+      ? [
+          {
+            id: `profile.${key}`,
+            rootId: `profile.${key}`,
+            scope: "candidate" as const,
+            kind: "preference" as const,
+            content,
+            title,
+          },
+        ]
+      : [];
+  });
+}
+
 // A review can change while Claude is drafting. Recheck only the roots used.
 export function recheckReviewedEvidence(
   load: (_signal?: AbortSignal) => Promise<CandidateGroundingData>,
@@ -272,7 +307,12 @@ export function recheckReviewedEvidence(
         undefined,
         { bounded: false },
       );
-      const byId = new Map(current.facts.map((fact) => [fact.id, fact]));
+      const byId = new Map(
+        [...current.facts, ...personalSources(candidate)].map((fact) => [
+          fact.id,
+          fact,
+        ]),
+      );
       const isExcluded = claimExclusionCheck(current.excludedClaims);
       if (
         !bodies.some(isExcluded) &&

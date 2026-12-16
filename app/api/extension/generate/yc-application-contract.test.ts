@@ -377,12 +377,11 @@ describe("ALE-37 ordered public answer collection", () => {
   });
 
   it.each([
-    [49, false],
-    [50, true],
-    [51, true],
-    [149, true],
-    [150, true],
-    [151, false],
+    [1, true],
+    [49, true],
+    [199, true],
+    [200, true],
+    [201, false],
   ])(
     "validates a %i-word answer independently of the batch total",
     (count, accepted) => {
