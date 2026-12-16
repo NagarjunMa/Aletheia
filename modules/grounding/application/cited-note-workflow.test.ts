@@ -565,6 +565,33 @@ describe("independent review regressions", () => {
   });
 });
 
+describe("a short judge answer", () => {
+  it("gives the judge short claim numbers instead of long ids, and maps them back", async () => {
+    const { result, calls } = run([
+      draft(reference, claimLine(DOCS)),
+      verdict({ relevance: 2, better: (ids) => ids }),
+      faithful,
+      verdict(),
+    ]);
+    await result;
+    const prompt = String(calls[1]!.content);
+    expect(
+      [...prompt.matchAll(/<fact id="([^"]+)"/gu)].map(([, id]) => id),
+    ).toEqual(["c1", "c2"]);
+    expect(prompt).not.toContain("evidence:");
+    expect(JSON.stringify(calls[2]!.content)).toContain(
+      `better claim: the post's requirement`,
+    );
+    expect(JSON.stringify(calls[2]!.content)).toContain(KAFKA_SHORT);
+  });
+
+  it("asks for a reason only when a sentence fails", async () => {
+    const { result, calls } = run([faithful, verdict()]);
+    await result;
+    expect(calls[1]!.system).toMatch(/empty string for a supported sentence/iu);
+  });
+});
+
 describe("claims offered to the writer", () => {
   const input = (claims: Claim[], limit: 200 | 300) => ({
     claims: evidenceOf(claims).claims!,

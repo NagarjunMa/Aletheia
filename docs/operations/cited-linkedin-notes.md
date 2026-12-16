@@ -43,21 +43,31 @@ selected stories, no post, email, InMail and application answers.
 Relevance and style are the judge's opinion, so they do not refuse a faithful note. In the spike, two
 fully supported notes were refused as "unclear", and a note the user had rated relevant scored 2.
 
+## Time limit
+
+A reviewed email, InMail or LinkedIn draft gets 45 seconds when the request comes from extension
+1.0.40 or later, which waits 60 seconds. Older extensions stop waiting after 30, so they keep the
+24-second limit. Application answers are unchanged.
+
+In production on 2026-12-16 a note that needed a rewrite passed 24 seconds and returned a 504. The
+judge took 7 to 8 seconds per check. It now explains only failing sentences, names at most two better
+claims, and refers to claims as `c1`, `c2` instead of writing out long ids.
+
 ## Evidence
 
-This code, live, one run on 2026-12-16 over 26 invented cases and one real case, with claims from the
-production extractor and claim judge:
+This code (`cited-note-2`), live, one run on 2026-12-16 over 26 invented cases and one real case, with
+claims from the production extractor and claim judge and production-length ids:
 
-- 16 of 16 answerable cases released; the existing workflow released 9 of 16 on the same cases.
+- 16 of 16 answerable cases released. The workflow it replaces released 9 of 16 on the same cases.
 - No unfaithful note on 11 negative cases: 7 were corrected or written safely, 4 were refused. The
   invented-case notes were also read against their claims.
-- Median 7.2 seconds and 2 calls per released note; the slowest took 16.2 seconds and 4 calls.
+- Median 4.5 seconds and 2 calls per released note. The slowest took 10.6 seconds and 4 calls.
+  `cited-note-1` took a median of 7.2 and at most 16.2 seconds.
 
 ## Known limits
 
-- The run excludes the recipient digest, sign-in and data loading, which took about 6 to 7 seconds in
-  one production request. A note that needs four calls can come close to the 24-second deadline.
-- Human relevance ratings of these notes are pending. Several were scored a partial match.
+- The run excludes sign-in, data loading and the recipient digest, which take about 5 to 7 seconds.
+- Human relevance ratings of these notes are pending. Many were scored a partial match.
 - A condition saved as its own claim is not repeated when a note uses a different claim.
 - A user must have claims on every usable project before this path applies.
 - Judge verdicts vary between runs.

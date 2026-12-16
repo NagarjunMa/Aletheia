@@ -3043,3 +3043,7 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 - Fixed first: approved claims on about three projects exceeded the 48-fact input limit and failed every reviewed draft with REVIEWED_CONTEXT_TOO_LARGE. The best matches for the post are now kept.
 - Added the cited note path behind CITED_NOTES_ENABLED: citations per claim, structural checks, one judge using the claim judge's standard, one rewrite, clear 422s. The paid-call helper moved to workflow-caller.ts and is shared with the existing workflow.
 - Prototype measurement with generated claims: 0 unfaithful notes on 11 negatives; 13 of 16 answerable released, the other 3 released after style and weak relevance stopped refusing notes. Production code measured live on 2026-12-16: 16 of 16 answerable released, 0 unfaithful on 11 negatives, median 7.2 seconds. Human relevance rating pending. See docs/operations/cited-linkedin-notes.md.
+
+2026-12-16 — LinkedIn note time limit (local, not pushed)
+- A production note that needed a rewrite returned a 504 at the 24-second limit. Extension 1.0.40 waits 60 seconds for a draft, and the server gives it 45; older extensions keep 24.
+- The note judge explains only failing sentences and uses short claim numbers. Live run: 16 of 16 answerable released, 0 unfaithful on 11 negatives, median 4.5 seconds (was 7.2), slowest 10.6 (was 16.2).

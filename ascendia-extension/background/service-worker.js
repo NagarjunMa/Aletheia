@@ -1061,9 +1061,8 @@ async function handleGenerateRequest(
             // A repeated POST may reach the model again after an ambiguous
             // network failure. The server charges every model start.
             maxAttempts: 1,
-            ...(payload.category === "yc_application"
-              ? { timeoutMs: 120000 }
-              : {}),
+            // The server answers a draft within 45 seconds; a rewrite needs a second check.
+            timeoutMs: payload.category === "yc_application" ? 120000 : 60000,
             assertBeforeAttempt: async () => {
               const activeAuth =
                 explicit || focused
