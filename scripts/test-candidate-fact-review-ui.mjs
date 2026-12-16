@@ -75,7 +75,7 @@ const output = await build({
         }));
         api.onLoad({ filter: /^claim-actions$/, namespace: "mock" }, () => ({
           contents:
-            "export async function suggestClaims(){throw new Error('Action outside test scope')};export async function loadClaims(){throw new Error('Action outside test scope')};export async function saveClaimReview(){throw new Error('Action outside test scope')}",
+            "export async function suggestClaims(){throw new Error('Action outside test scope')};export async function generateClaims(){throw new Error('Action outside test scope')};export async function loadClaims(){throw new Error('Action outside test scope')};export async function saveClaimReview(){throw new Error('Action outside test scope')}",
         }));
         api.onResolve({ filter: /^next\/navigation$/ }, () => ({
           path: "router",
