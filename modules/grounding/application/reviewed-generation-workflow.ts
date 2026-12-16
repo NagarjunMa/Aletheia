@@ -13,7 +13,6 @@ import {
 import { recordMeasurement } from "@/lib/provider-attempt-timing";
 import type { SafeLogger } from "@/lib/logger";
 import type { ObserveReviewedCheck } from "@/lib/generation-timing";
-import { outputWorkUnits } from "@/modules/outreach/domain/generation-admission";
 import type { AttemptAdmissionResult } from "@/modules/outreach/domain/extension-generate.types";
 import { inspectGroundedText } from "@/lib/ai/sanitizer";
 import {
@@ -39,6 +38,7 @@ import {
   AtomicClaimValidationError,
   claimExclusionCheck,
 } from "./validate-atomic-claims";
+import { createWorkflowCaller } from "./workflow-caller";
 import {
   verifyReviewedParaphraseBatch,
   type AttributionRule,
@@ -92,13 +92,7 @@ type DraftRevision = {
   rejected: string[];
 };
 
-export class ReviewedContinuationDenied extends Error {
-  readonly admission: Extract<AttemptAdmissionResult, { allowed: false }>;
-  constructor(admission: Extract<AttemptAdmissionResult, { allowed: false }>) {
-    super("Reviewed generation continuation denied");
-    this.admission = admission;
-  }
-}
+export { ReviewedContinuationDenied } from "./workflow-caller";
 
 /** A LinkedIn note that cannot fit its character cap after the allowed edits. Maps to 422 guidance. */
 export class ReviewedNoteLimitError extends Error {
@@ -213,88 +207,15 @@ export async function runReviewedGeneration(
     ) => Promise<Anthropic.Messages.Message>;
   },
 ) {
-  const started = performance.now();
-  const usage = { input_tokens: 0, output_tokens: 0 };
-  let step = 0;
-  let phase: ProviderPhase;
-  let firstMessage: Anthropic.Messages.Message | undefined;
-  function remaining() {
-    if (input.requestSignal?.aborted) throw new Anthropic.APIUserAbortError();
-    const timeout = Math.floor(input.deadline - performance.now());
-    if (timeout < 1) throw new Anthropic.APIConnectionTimeoutError();
-    return timeout;
-  }
-  const deadlineSignal = AbortSignal.timeout(remaining());
-  const workflowSignal = input.requestSignal
-    ? AbortSignal.any([input.requestSignal, deadlineSignal])
-    : deadlineSignal;
-
-  async function withinBudget<T>(
-    signal: AbortSignal,
-    perform: () => Promise<T>,
-  ) {
-    const failure = () =>
-      input.requestSignal?.aborted
-        ? new Anthropic.APIUserAbortError()
-        : new Anthropic.APIConnectionTimeoutError();
-    if (signal.aborted) throw failure();
-    let abort!: () => void;
-    const deadline = new Promise<never>((_resolve, reject) => {
-      abort = () => reject(failure());
-      signal.addEventListener("abort", abort, { once: true });
-    });
-    try {
-      return await Promise.race([deadline, perform()]);
-    } finally {
-      signal.removeEventListener("abort", abort);
-    }
-  }
-
-  async function call(
-    nextPhase: ProviderPhase,
+  const caller = createWorkflowCaller<ProviderPhase>(input);
+  const { remaining, withinBudget, signal: workflowSignal } = caller;
+  const call = (
+    phase: ProviderPhase,
     request: Omit<ReviewedProviderCall, "timeout" | "signal" | "logger">,
-  ) {
-    remaining();
-    if (step >= 4) throw new AtomicClaimValidationError("CLAIM_SUPPORT");
-    step++;
-    if (step > 1) {
-      const admission = await withinBudget(workflowSignal, () =>
-        input.admit(step, outputWorkUnits(request.maxTokens), workflowSignal),
-      );
-      remaining();
-      if (!admission.allowed) throw new ReviewedContinuationDenied(admission);
-    }
-    const timeout = Math.min(45_000, remaining());
-    const signal = AbortSignal.any([
-      workflowSignal,
-      AbortSignal.timeout(timeout),
-    ]);
-    input.observeCheck?.("provider_response");
-    phase = nextPhase;
-    const callStarted = performance.now();
-    const message = await withinBudget(signal, () =>
-      input.provider({
-        ...request,
-        timeout,
-        signal,
-        logger: input.logger,
-      }),
+  ) =>
+    caller.call(phase, request.maxTokens, (options) =>
+      input.provider({ ...request, ...options }),
     );
-    remaining();
-    if (signal.aborted) throw new Anthropic.APIConnectionTimeoutError();
-    recordMeasurement(input.logger, {
-      event: "reviewed.workflow.step",
-      phase,
-      ordinal: step,
-      durationMs: Math.round(performance.now() - callStarted),
-      inputUnits: message.usage.input_tokens,
-      outputUnits: message.usage.output_tokens,
-    });
-    firstMessage ??= message;
-    usage.input_tokens += message.usage.input_tokens;
-    usage.output_tokens += message.usage.output_tokens;
-    return message;
-  }
   const hasOpportunity =
     input.category === "linkedin_connection" &&
     reviewedLinkedinOpportunity(input.opportunity).length > 0;
@@ -648,8 +569,7 @@ export async function runReviewedGeneration(
     recordMeasurement(input.logger, {
       event: "reviewed.workflow.decision",
       decisionVersion: 1,
-      ordinal: step,
-      phase,
+      ...caller.position(),
       result,
       reasonCodes: [...new Set(reasonCodes)],
       ...(limits.length ? { limits } : {}),
@@ -923,7 +843,6 @@ export async function runReviewedGeneration(
   decision("release", []);
   return {
     drafts,
-    message: { ...firstMessage!, usage },
-    processingTime: Math.round(performance.now() - started),
+    ...caller.result(),
   };
 }

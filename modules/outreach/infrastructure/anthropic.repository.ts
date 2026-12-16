@@ -1,3 +1,4 @@
+import type { CitedNoteCall } from "@/modules/grounding/application/cited-note-workflow";
 import type { ReviewedProviderCall } from "@/modules/grounding/application/reviewed-generation-workflow";
 import { reviewedDraftTool } from "@/modules/grounding/application/reviewed-draft";
 import {
@@ -276,6 +277,32 @@ export async function createReviewedWorkflowMessage(
     },
     { timeout: input.timeout, signal: input.signal },
   );
+}
+
+/** A cited LinkedIn note request: the writer (cited documents) or the judge (one tool). */
+export async function createCitedNoteMessage(input: CitedNoteCall) {
+  // The installed SDK types predate Citations and strict tools.
+  const params = {
+    model: CLAUDE_MODEL,
+    max_tokens: input.maxTokens,
+    temperature: input.temperature,
+    ...(input.system ? { system: input.system } : {}),
+    messages: [{ role: "user" as const, content: input.content }],
+    ...(input.tool
+      ? {
+          tools: [input.tool],
+          tool_choice: {
+            type: "tool" as const,
+            name: input.tool.name,
+            disable_parallel_tool_use: true,
+          },
+        }
+      : {}),
+  } as unknown as Anthropic.Messages.MessageCreateParamsNonStreaming;
+  return getAnthropic(input.logger).messages.create(params, {
+    timeout: input.timeout,
+    signal: input.signal,
+  });
 }
 
 /** One recipient digest request. The digest model rejects non-default sampling, so none is sent. */

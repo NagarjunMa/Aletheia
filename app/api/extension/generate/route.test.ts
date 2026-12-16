@@ -16,7 +16,7 @@ vi.mock(
   "@/modules/refund-review/infrastructure/refund-review.repository",
   () => ({ captureFailure: captureFailureMock }),
 );
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { generateRequestSchema } from "./schema";
 import {
   countWords,
@@ -2734,6 +2734,157 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
           }
         },
       );
+
+      describe("cited notes from approved claims", () => {
+        const statement =
+          "I built a red-team audit trail for a prototype AI agent.";
+        const claimed = () => {
+          const { factReview: _review, ...record } = reviewed(statement);
+          return {
+            ...record,
+            approvedClaims: [
+              {
+                id: "cccccccc-1111-4111-8111-111111111111",
+                shortId: "cccccccc-2222-4222-8222-222222222222",
+                kind: "action" as const,
+                statement,
+              },
+            ],
+          };
+        };
+        const usage = { input_tokens: 100, output_tokens: 50 };
+        const opening =
+          "Your work on tools that red team AI agents caught my eye.";
+        const quote = "building tools that red team autonomous AI agents.";
+        const writer = async () => ({
+          stop_reason: "end_turn",
+          usage,
+          content: [
+            {
+              type: "text",
+              text: `${opening} `,
+              citations: [
+                { type: "char_location", cited_text: quote, document_index: 1 },
+              ],
+            },
+            {
+              type: "text",
+              text: statement,
+              citations: [
+                {
+                  type: "char_location",
+                  cited_text: statement,
+                  document_index: 0,
+                },
+              ],
+            },
+          ],
+        });
+        const judge = (verdict: "supported" | "unsupported") => async () => ({
+          stop_reason: "tool_use",
+          usage,
+          content: [
+            {
+              type: "tool_use",
+              name: "return_judgement",
+              input: {
+                sentences: [0, 1].map((index) => ({
+                  index,
+                  verdict: index ? verdict : "supported",
+                  reason: "checked",
+                  missingQualifier: null,
+                })),
+                relevance: 4,
+                betterFacts: [],
+                readability: "clear",
+              },
+            },
+          ],
+        });
+        const send = () =>
+          POST(
+            makeRequest({
+              method: "POST",
+              headers: { authorization: "Bearer test" },
+              body: {
+                category: "linkedin_connection",
+                intent: "job_inquiry",
+                recipientFirstName: "Cal",
+                profileMarkdown: "Cal Carlisle\n\n" + sparseProfile,
+                jd: calPostBody,
+                connectionNoteLimit: 300,
+              },
+            }),
+          );
+        beforeEach(() => {
+          vi.stubEnv("REVIEWED_DRAFTS_ENABLED", "true");
+          vi.stubEnv("REVIEWED_WRITER_VERIFIER_ENABLED", "true");
+          vi.stubEnv("CITED_NOTES_ENABLED", "true");
+        });
+        afterEach(() => vi.unstubAllEnvs());
+
+        it("releases a note whose every sentence is cited and judged", async () => {
+          await useRealPreparation([], [claimed()]);
+          mockAnthropicCreate
+            .mockReset()
+            .mockImplementationOnce(async (call) => {
+              const documents = call.messages[0].content.filter(
+                (block: { type: string }) => block.type === "document",
+              );
+              expect(
+                documents.map(
+                  (block: { citations: unknown }) => block.citations,
+                ),
+              ).toEqual([{ enabled: true }, { enabled: true }]);
+              // Only approved claims and the post are sent, never the raw profile.
+              expect(JSON.stringify(call)).not.toContain("Cal Carlisle");
+              return writer();
+            })
+            .mockImplementationOnce(judge("supported"));
+          const response = await send();
+          expect(response.status).toBe(200);
+          const result = await response.json();
+          expect(result.body).toBe(
+            `Hi Cal, ${opening} ${statement} Would love to connect and learn more about the role.`,
+          );
+          expect(result.evalMetadata.promptVersion).toBe("cited-note-1");
+          expect(JSON.stringify(result)).not.toContain("evidence:");
+          expect(mockAnthropicCreate).toHaveBeenCalledTimes(2);
+        });
+
+        it("returns a clear 422, not a 502, when the rewrite is still unsupported", async () => {
+          await useRealPreparation([], [claimed()]);
+          mockAnthropicCreate
+            .mockReset()
+            .mockImplementationOnce(writer)
+            .mockImplementationOnce(judge("unsupported"))
+            .mockImplementationOnce(writer)
+            .mockImplementationOnce(judge("unsupported"));
+          const response = await send();
+          expect(response.status).toBe(422);
+          const result = await response.json();
+          expect(result).toMatchObject({
+            success: false,
+            code: "INSUFFICIENT_GROUNDING",
+            error: expect.stringMatching(/approved claims support/u),
+            quotaRestoration: "released",
+          });
+          expect(JSON.stringify(result)).not.toContain(statement);
+        });
+
+        it("keeps the existing workflow when the flag is off", async () => {
+          vi.stubEnv("CITED_NOTES_ENABLED", "false");
+          await useRealPreparation([], [claimed()]);
+          mockAnthropicCreate
+            .mockReset()
+            .mockImplementationOnce(async (call) => {
+              expect(call.tools[0].name).toBe("return_reviewed_wording");
+              throw new Error("stop after the first call");
+            });
+          await send();
+          expect(mockAnthropicCreate).toHaveBeenCalledTimes(1);
+        });
+      });
 
       it.each([200, 300] as const)(
         "ALE-85 returns note-limit guidance when a verified note cannot fit %i characters",

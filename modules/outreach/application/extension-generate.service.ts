@@ -17,6 +17,12 @@ import {
   validateReviewedDraft,
 } from "@/modules/grounding/application/reviewed-draft";
 import {
+  CITED_NOTE_VERSION,
+  CitedNoteUnsupportedError,
+  citedNoteApplies,
+  runCitedNote,
+} from "@/modules/grounding/application/cited-note-workflow";
+import {
   buildRecipientDigest,
   recipientDigestApplies,
   renderRecipientDigest,
@@ -156,6 +162,7 @@ import {
   createOutreachDraftMessage,
   createRecipientDigestMessage,
   createReviewedWorkflowMessage,
+  createCitedNoteMessage,
   getColdEmailDraftToolInput,
   getLinkedinConnectionDraftToolInput,
   getLinkedinConnectionDraftDiagnostics,
@@ -1263,13 +1270,25 @@ async function handlePost(
           maximum: constraint.maximum - signatureWords,
         })
       : { systemPrompt, userPrompt };
-    const promptVersion = naturalReviewed
-      ? recipientDigestUsed
-        ? REVIEWED_WORKFLOW_DIGEST_VERSION
-        : REVIEWED_WORKFLOW_VERSION
-      : reviewedEvidence
-        ? REVIEWED_DRAFT_PROMPT_VERSION
-        : outreachPromptVersion(rhetoricalPlans, Boolean(messageFocus));
+    const citedNote =
+      naturalReviewed &&
+      citedNoteApplies({
+        category,
+        post: jdForPrompt,
+        evidence: naturalReviewed,
+      })
+        ? naturalReviewed
+        : undefined;
+    if (citedNote) timing.config({ claimSelection: "cited_note" });
+    const promptVersion = citedNote
+      ? CITED_NOTE_VERSION
+      : naturalReviewed
+        ? recipientDigestUsed
+          ? REVIEWED_WORKFLOW_DIGEST_VERSION
+          : REVIEWED_WORKFLOW_VERSION
+        : reviewedEvidence
+          ? REVIEWED_DRAFT_PROMPT_VERSION
+          : outreachPromptVersion(rhetoricalPlans, Boolean(messageFocus));
     const focusMetadata = messageFocus
       ? { selectionStatus: "matched" as const }
       : {};
@@ -1281,49 +1300,72 @@ async function handlePost(
     if ("response" in admission) return admission.response;
     timing.enter("model");
     const startTime = Date.now();
-    const workflow = naturalReviewed
-      ? await runReviewedGeneration({
-          category,
-          emailMode,
-          conversation: sanitizedConversationContext,
-          ...(category === "cold_email"
-            ? { signature: groundedSignature(preparedGrounding.identity) }
-            : {}),
-          questions: [
-            {
-              id: "q1",
-              question: "Write a draft for the intended recipient and purpose.",
-            },
-          ],
-          opportunity: jdForPrompt,
+    const admitContinuation: Parameters<
+      typeof runReviewedGeneration
+    >[0]["admit"] = (step, units, signal) =>
+      admitGenerationContinuation(
+        authResult.userId,
+        admission.attemptId,
+        step,
+        units,
+        log,
+        signal,
+      );
+    const workflow = citedNote
+      ? await runCitedNote({
+          post: jdForPrompt,
+          ...(recipientDigestUsed ? { recipientDigest: recipientContext } : {}),
           ...(validatedData.recipientFirstName
             ? { recipientFirstName: validatedData.recipientFirstName }
             : {}),
-          intent: validatedData.intent ?? "networking",
           recipientContext,
-          ...(postPhrases?.length ? { postPhrases } : {}),
           connectionNoteLimit,
-          evidence: naturalReviewed,
-          userPrompt: activePrompt.userPrompt,
+          intent: validatedData.intent ?? "networking",
+          evidence: citedNote,
           writerTokens: getOutreachOutputBudget(category),
           deadline: workflowDeadline,
           requestSignal: request.signal,
           logger: log,
           observeCheck: timing.reviewedCheck,
-          observeRecipient: (recipientCorroboration) =>
-            timing.config({ recipientCorroboration }),
-          admit: (step, units, signal) =>
-            admitGenerationContinuation(
-              authResult.userId,
-              admission.attemptId,
-              step,
-              units,
-              log,
-              signal,
-            ),
-          provider: createReviewedWorkflowMessage,
+          admit: admitContinuation,
+          provider: createCitedNoteMessage,
         })
-      : undefined;
+      : naturalReviewed
+        ? await runReviewedGeneration({
+            category,
+            emailMode,
+            conversation: sanitizedConversationContext,
+            ...(category === "cold_email"
+              ? { signature: groundedSignature(preparedGrounding.identity) }
+              : {}),
+            questions: [
+              {
+                id: "q1",
+                question:
+                  "Write a draft for the intended recipient and purpose.",
+              },
+            ],
+            opportunity: jdForPrompt,
+            ...(validatedData.recipientFirstName
+              ? { recipientFirstName: validatedData.recipientFirstName }
+              : {}),
+            intent: validatedData.intent ?? "networking",
+            recipientContext,
+            ...(postPhrases?.length ? { postPhrases } : {}),
+            connectionNoteLimit,
+            evidence: naturalReviewed,
+            userPrompt: activePrompt.userPrompt,
+            writerTokens: getOutreachOutputBudget(category),
+            deadline: workflowDeadline,
+            requestSignal: request.signal,
+            logger: log,
+            observeCheck: timing.reviewedCheck,
+            observeRecipient: (recipientCorroboration) =>
+              timing.config({ recipientCorroboration }),
+            admit: admitContinuation,
+            provider: createReviewedWorkflowMessage,
+          })
+        : undefined;
     const response =
       workflow?.message ??
       (await createOutreachDraftMessage({
@@ -1852,6 +1894,7 @@ async function handlePost(
     else if (
       error instanceof ReviewedDraftGap ||
       error instanceof ReviewedNoteLimitError ||
+      error instanceof CitedNoteUnsupportedError ||
       error instanceof LinkedinGroundingUnavailableError
     )
       timing.failure("INSUFFICIENT_GROUNDING");
@@ -1939,6 +1982,20 @@ async function handlePost(
             reason: "note_limit",
             connectionNoteLimit: failureConnectionNoteLimit,
           },
+          ...compensation,
+        },
+        { status: 422, headers: corsHeaders },
+      );
+    if (error instanceof CitedNoteUnsupportedError)
+      return NextResponse.json(
+        {
+          success: false,
+          // The extension shows this sentence for a 422 without guidance.
+          error:
+            "The draft said more than your approved claims support, so it was not sent. Try again.",
+          message:
+            "The draft said more than your approved claims support, so it was not sent. Try again, or add a claim that fits this post.",
+          code: "INSUFFICIENT_GROUNDING",
           ...compensation,
         },
         { status: 422, headers: corsHeaders },

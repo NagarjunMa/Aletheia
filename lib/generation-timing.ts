@@ -39,7 +39,12 @@ const METRICS = [
 ] as const;
 const CONFIG_ENUMS = {
   messageFocus: ["enabled"],
-  claimSelection: ["reviewed_batch", "reviewed_draft", "reviewed_workflow"],
+  claimSelection: [
+    "reviewed_batch",
+    "reviewed_draft",
+    "reviewed_workflow",
+    "cited_note",
+  ],
   intent: ["networking", "referral", "mentorship", "job_inquiry"],
   mode: [
     "initial_outreach",
