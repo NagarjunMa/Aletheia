@@ -854,6 +854,9 @@ export async function generateYcApplication(
           usedSources: draft.usedSources,
           questionId: draft.id,
           body: draft.body,
+          ...("statedGap" in draft && draft.statedGap
+            ? { statedGap: draft.statedGap }
+            : {}),
           claims: draft.claims.map((claim) => ({
             ...claim,
             sourceIds: [claim.source_id],
@@ -976,6 +979,11 @@ export async function generateYcApplication(
           questionId,
           question,
           body: draft.body,
+          ...(answerContract.specificGaps &&
+          "statedGap" in draft &&
+          typeof draft.statedGap === "string"
+            ? { statedGap: draft.statedGap }
+            : {}),
           wordCount: countOutputUnits(draft.body, "words"),
           characterCount: draft.body.length,
           claims: draft.claims.map((claim) => ({
@@ -1020,6 +1028,9 @@ export async function generateYcApplication(
       body: answer.body,
       word_count: answer.wordCount,
       character_count: answer.characterCount,
+      ...("statedGap" in answer && answer.statedGap
+        ? { statedGap: answer.statedGap }
+        : {}),
     }));
     const body = formatApplicationAnswers(answers);
     const claims = validatedAnswers.flatMap((answer) => answer.claims);

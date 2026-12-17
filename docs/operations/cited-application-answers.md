@@ -28,6 +28,28 @@ story is selected. Every other case keeps the existing writer and verifier workf
 The user's motivation and goals are never evidence of work, and text that fails the injection, safety
 or exclusion checks is not used.
 
+## When no claim shows the experience asked about
+
+Application answers only. The user is not sent away to add work they have not done. The answer says so
+and offers the closest real work:
+
+> I do not have direct experience with Snowflake, but I have done closely related work. I wrote SQL
+> reports in Postgres ...
+
+- The server writes the first sentence, never the model. When claims show the skill only as a prototype,
+  pilot or test and the question asks for production, it says "I have not used X at production scale, but
+  I have worked with it in a smaller setting."
+- The judge sees every offered claim. It rejects the sentence if a claim does show the experience, and
+  scores how close the offered work is from 1 to 5. Below 3 it is not called related: the answer gets one
+  rewrite, then falls back to the plain statement alone.
+- The claim list can be incomplete. If the skill appears anywhere in the user's projects, skills, role or
+  résumé, the answer does not deny it and says "My most relevant experience for this is the following."
+  That text is checked by the server and never sent to the model.
+- Extension 1.0.41 shows a line under the answer asking the user to check the stated gap.
+
+The score is set when the question is asked, not when a claim is created, because closeness depends on
+the question. It needs no new claim data.
+
 ## Length
 
 An answer is as long as its question needs, up to 200 words. A lower limit stated in the question, such
@@ -39,7 +61,6 @@ question that asks for fewer words than that uses the existing workflow.
 
 | Need                       | Message                                        |
 | -------------------------- | ---------------------------------------------- |
-| No claim shows it          | Add it to a project                            |
 | A specific story           | Add what happened, what you did and the result |
 | Motivation                 | Add motivation and goals to the profile        |
 | The user's own opinion     | Please write this one yourself                 |
@@ -72,8 +93,8 @@ The fixes made after the independent review are covered by tests and have not be
 ## Known limits
 
 - No single live run covers the final version. Judge verdicts vary between runs.
-- A question about a tool the claims do not show, such as Snowflake, is refused even when related work
-  exists.
+- The stated-gap answers have not been run live. With an extension before 1.0.41 there is no line asking
+  the user to check them, and a plain statement under 50 words is refused.
 - "Why this company" answers match the user's general motivation to the job description. They do not
   contain a personal reason for that company.
 - One question that needs the user's input stops the whole batch until it is skipped or supported.

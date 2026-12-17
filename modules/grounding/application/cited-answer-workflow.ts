@@ -15,6 +15,7 @@ import {
   parseAnswers,
   repairedVersion,
   type AnswerFix,
+  type AnswerGap,
   type AnswerInput,
   type AnswerNeed,
   type AnswerQuestion,
@@ -85,13 +86,17 @@ type Draft = {
   sentences: CitedSentence[];
   body: string;
   patternCount: number;
+  gap?: AnswerGap;
+  opening?: string;
+  /** Missing experience the answer states; the user is asked to check it. */
+  statedGap?: string;
 };
 /** What is known about one question. `ready` is true and may be sent. */
 type Progress = {
   ready?: Draft;
   /** A repaired first draft. Never sent unless the judge passes its exact text. */
   repaired?: Draft;
-  revision?: { previous: string[]; fixes: AnswerFix[] };
+  revision?: { previous: string[]; gap?: AnswerGap; fixes: AnswerFix[] };
   need?: AnswerNeed | "detail";
   /** The model broke the format, so the user's saved facts are not to blame. */
   modelFault?: boolean;
@@ -120,6 +125,7 @@ export async function runCitedAnswers(
     excludedClaims: input.evidence.excludedClaims,
     words: input.words,
     storySelected: input.evidence.requiredRoots.length > 0,
+    ...(input.evidence.mentions ? { mentions: input.evidence.mentions } : {}),
   };
   const documents = answerDocuments(answer);
   const progress = new Map<string, Progress>(
@@ -168,6 +174,17 @@ export async function runCitedAnswers(
         // The writer's honest answer wins over a patched first draft.
         delete state.repaired;
         record(item.id, "missing", [`need_${item.need}`]);
+        // Lacking a skill is an honest answer, not something the user has to fix.
+        if (item.need === "experience" && !revisions)
+          state.revision = {
+            previous: [],
+            fixes: [
+              {
+                reason:
+                  "do not return this as missing. Use lacks with the question's own words, and answer with the candidate's closest work, or leave the answer empty if nothing is related.",
+              },
+            ],
+          };
         return [];
       }
       const checked = checkAnswer(item, documents, answer, input.assertFraming);
@@ -181,6 +198,7 @@ export async function runCitedAnswers(
       ].includes(checked.failure);
       state.revision = {
         previous: item.sentences.map(({ text }) => text),
+        ...(item.gap ? { gap: item.gap } : {}),
         fixes: checked.fixes,
       };
       return [];
@@ -237,24 +255,52 @@ export async function runCitedAnswers(
       } else if (!state.ready) {
         state.need = decision.unanswered ? "experience" : "detail";
         const sentences =
-          again || decision.unanswered
+          again || decision.unanswered || decision.tooFar
             ? undefined
             : repairedVersion(draft.sentences, judgement, documents);
         const checked =
           sentences &&
           checkAnswer(
-            { id: draft.id, sentences },
+            {
+              id: draft.id,
+              sentences,
+              ...(draft.gap ? { gap: draft.gap } : {}),
+            },
             documents,
             answer,
             input.assertFraming,
           );
         if (sentences && checked && !("failure" in checked))
-          state.repaired = { id: draft.id, sentences, ...checked };
+          state.repaired = {
+            id: draft.id,
+            sentences,
+            ...(draft.gap ? { gap: draft.gap } : {}),
+            ...checked,
+          };
+      }
+      // The judge confirmed the gap, so the plain statement of it is true on its own.
+      if (decision.tooFar && draft.gap && !state.ready) {
+        const plain = checkAnswer(
+          { id: draft.id, sentences: [], gap: draft.gap },
+          documents,
+          answer,
+          input.assertFraming,
+        );
+        if (!("failure" in plain)) {
+          state.ready = {
+            id: draft.id,
+            sentences: [],
+            gap: draft.gap,
+            ...plain,
+          };
+          delete state.need;
+        }
       }
       if (decision.outcome === "release") delete state.revision;
       else
         state.revision = {
           previous: draft.sentences.map(({ text }) => text),
+          ...(draft.gap ? { gap: draft.gap } : {}),
           fixes: decision.fixes,
         };
       record(
@@ -342,9 +388,11 @@ export async function runCitedAnswers(
   const used = factsIn(ready.flatMap(({ sentences }) => sentences));
   // The user picked a story, so at least one answer has to use it.
   const roots = new Set(used.map(({ rootId }) => rootId));
+  const cites = ready.filter(({ sentences }) => sentences.length);
   if (
-    !used.length ||
-    !input.evidence.requiredRoots.every((root) => roots.has(root))
+    cites.some(({ sentences }) => !factsIn(sentences).length) ||
+    (cites.length &&
+      !input.evidence.requiredRoots.every((root) => roots.has(root)))
   )
     throw new AtomicClaimValidationError("CLAIM_SUPPORT");
   input.observeCheck?.("approval_refresh");
@@ -358,9 +406,10 @@ export async function runCitedAnswers(
   caller.remaining();
   for (const { id } of ready) record(id, "release", []);
   return {
-    drafts: ready.map(({ id, body, patternCount, sentences }) => ({
+    drafts: ready.map(({ id, body, patternCount, sentences, statedGap }) => ({
       id,
       body,
+      ...(statedGap ? { statedGap } : {}),
       subject: undefined,
       usedSources: factsIn(sentences) as ReviewedFact[],
       fingerprintPatternCount: patternCount,

@@ -78,7 +78,9 @@ function evidenceOf({
 
 const usage = { input_tokens: 10, output_tokens: 5 };
 type Line = { text: string; cite?: string | string[]; from?: string };
-type Part = { id: string; lines: Line[] } | { id: string; need: string };
+type Part =
+  | { id: string; lines: Line[]; lacks?: string; lacksProduction?: string }
+  | { id: string; need: string };
 const say = (text: string, cite: string | string[] = text): Line => ({
   text,
   cite,
@@ -98,7 +100,9 @@ const write =
         "need" in part
           ? [plain(`<missing id="${part.id}" need="${part.need}"/>\n`)]
           : [
-              plain(`<answer id="${part.id}">`),
+              plain(
+                `<answer id="${part.id}"${part.lacks ? ` lacks="${part.lacks}"` : ""}${part.lacksProduction ? ` lacks_production="${part.lacksProduction}"` : ""}>`,
+              ),
               ...part.lines.map(({ text, cite, from }) => ({
                 type: "text",
                 text: `${text} `,
@@ -122,6 +126,8 @@ type Verdict = {
   answered?: string;
   missingParts?: string[];
   padded?: boolean;
+  openingTrue?: boolean;
+  closeness?: number;
 };
 const judge =
   (overrides: Record<string, Verdict> = {}) =>
@@ -151,6 +157,8 @@ const judge =
             answered: overrides[id!]?.answered ?? "full",
             missingParts: overrides[id!]?.missingParts ?? [],
             padded: overrides[id!]?.padded ?? false,
+            openingTrue: overrides[id!]?.openingTrue ?? true,
+            closeness: overrides[id!]?.closeness ?? 5,
           })),
         },
       },
@@ -519,6 +527,127 @@ describe("cited application answers", () => {
     );
     expect(JSON.stringify(info.mock.calls)).not.toMatch(
       /ledger|SQL|Northwind/u,
+    );
+  });
+});
+
+describe("experience the claims do not show", () => {
+  const SNOWFLAKE = "Do you have experience with Snowflake? Please describe.";
+  const OPENING =
+    "I do not have direct experience with Snowflake, but I have done closely related work.";
+  const related: Part = { id: "q1", lacks: "Snowflake", lines: [say(SQL)] };
+  const withMentions = (mentions: string) => ({
+    evidence: { ...evidenceOf().evidence, mentions },
+  });
+
+  it("says so plainly and offers the closest real work", async () => {
+    const { result, calls } = run([SNOWFLAKE], [write(related), judge()]);
+    const [answer] = (await result).drafts;
+    expect(answer!.body).toBe(`${OPENING} ${SQL}`);
+    expect(answer!.statedGap).toBe("Snowflake");
+    const prompt = String(calls[1]!.content);
+    expect(prompt).toContain(`<opening>${OPENING}</opening>`);
+    // The judge needs every claim to know that none shows it.
+    expect(prompt).toContain(`<claim project="Support agent">${AGENT}</claim>`);
+  });
+
+  it("separates a missing skill from one used below production scale", async () => {
+    const { result } = run(
+      ["Do you have production experience with SQL?"],
+      [write({ id: "q1", lacksProduction: "SQL", lines: [say(SQL)] }), judge()],
+    );
+    expect((await result).drafts[0]!.body).toBe(
+      `I have not used SQL at production scale, but I have worked with it in a smaller setting. ${SQL}`,
+    );
+  });
+
+  it("gives a short honest answer when nothing is close", async () => {
+    for (const replies of [
+      [write({ ...related, lines: [] } as Part), judge()],
+      [
+        write(related),
+        judge({ q1: { closeness: 1 } }),
+        write(related),
+        judge({ q1: { closeness: 2 } }),
+      ],
+    ]) {
+      const [answer] = (await run([SNOWFLAKE], replies).result).drafts;
+      expect(answer!.body).toBe(
+        "I do not have direct experience with Snowflake.",
+      );
+      expect(answer!.usedSources).toEqual([]);
+    }
+  });
+
+  it("never denies something the user mentions anywhere in their profile", async () => {
+    const { result } = run(
+      [SNOWFLAKE],
+      [write(related), judge()],
+      withMentions("Skills: dbt, Snowflake, Airflow"),
+    );
+    const [answer] = (await result).drafts;
+    expect(answer!.body).toBe(
+      `My most relevant experience for this is the following. ${SQL}`,
+    );
+    expect(answer!.statedGap).toBeUndefined();
+  });
+
+  it("checks each part of a longer gap, in singular or plural", async () => {
+    const question =
+      "Do you have experience with finance teams or systems such as NetSuite?";
+    const { result } = run(
+      [question],
+      [
+        write({
+          ...related,
+          lacks: "finance teams or systems such as NetSuite",
+        } as Part),
+        judge(),
+      ],
+      withMentions("Reports used by the finance team."),
+    );
+    expect((await result).drafts[0]!.body).not.toContain("I do not have");
+  });
+
+  it("answers directly when the judge finds a claim that shows it", async () => {
+    const { result, calls } = run(
+      [SNOWFLAKE],
+      [
+        write(related),
+        judge({ q1: { openingTrue: false } }),
+        write({ id: "q1", lines: [say(SQL)] }),
+        judge(),
+      ],
+    );
+    expect((await result).drafts[0]!.body).toBe(SQL);
+    expect(JSON.stringify(calls[2]!.content)).toContain("answer it directly");
+  });
+
+  it("only names a gap in the question's own words", async () => {
+    const odd = write({ ...related, lacks: "leading large teams" } as Part);
+    const { result, calls } = run([SNOWFLAKE], [odd, write(related), judge()]);
+    expect((await result).drafts[0]!.body).toContain("Snowflake");
+    expect(JSON.stringify(calls[1]!.content)).toContain("gap_wording");
+  });
+
+  it("asks once for related work instead of sending the user away", async () => {
+    const { result, calls } = run(
+      [SNOWFLAKE],
+      [write({ id: "q1", need: "experience" }), write(related), judge()],
+    );
+    expect((await result).drafts[0]!.body).toContain(OPENING);
+    expect(JSON.stringify(calls[1]!.content)).toContain("closest work");
+  });
+
+  it("never sends the profile text used for that check to the model", async () => {
+    const { result, calls } = run(
+      [SNOWFLAKE],
+      [write(related), judge()],
+      withMentions("PRIVATE_RESUME_CANARY"),
+    );
+    await result;
+    expect(JSON.stringify(calls.map(({ content }) => content))).not.toContain(
+      "PRIVATE_RESUME_CANARY",
     );
   });
 });

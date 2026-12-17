@@ -4456,7 +4456,10 @@ describe("cited application answers", () => {
   const statement =
     "I wrote SQL checks that compare nightly ledger loads with bank files.";
   const motivation = "I want to work close to customers.";
-  const questions = ["Have you used SQL, and how?", "Why Northwind?"];
+  const questions = [
+    "Have you used SQL or Snowflake, and how?",
+    "Why Northwind?",
+  ];
   const candidate = {
     identity: { fullName: "Dana Sample", linkedinUrl: "" },
     resume: { source: "none" as const, text: "" },
@@ -4505,11 +4508,11 @@ describe("cited application answers", () => {
     ),
     plain("</answer>"),
   ];
-  const writerReply = (missing?: string) => ({
+  const writerReply = (missing?: string, lacks?: string) => ({
     stop_reason: "end_turn",
     usage,
     content: [
-      plain('<answer id="q1">'),
+      plain(`<answer id="q1"${lacks ? ` lacks="${lacks}"` : ""}>`),
       cite(statement, [statement, 0]),
       plain("</answer>"),
       ...(missing ? [plain(`<missing id="q2" need="${missing}"/>`)] : second),
@@ -4536,12 +4539,14 @@ describe("cited application answers", () => {
             answered: "full",
             missingParts: [],
             padded: false,
+            openingTrue: true,
+            closeness: 4,
           })),
         },
       },
     ],
   };
-  async function run(version: string, missing?: string) {
+  async function run(version: string, missing?: string, lacks?: string) {
     for (const flag of [
       "REVIEWED_DRAFTS_ENABLED",
       "REVIEWED_WRITER_VERIFIER_ENABLED",
@@ -4559,7 +4564,7 @@ describe("cited application answers", () => {
     });
     const createCitedMessage = vi
       .fn()
-      .mockResolvedValueOnce(writerReply(missing))
+      .mockResolvedValueOnce(writerReply(missing, lacks))
       .mockResolvedValueOnce(missing ? only("q1") : judgeReply);
     const deps = dependencies({
       prepareGrounding: (input) =>
@@ -4595,6 +4600,15 @@ describe("cited application answers", () => {
     );
     expect(body.evalMetadata.promptVersion).toBe("cited-answer-1");
     expect(JSON.stringify(body)).not.toMatch(/evidence:|profile\.motivation/u);
+  });
+
+  it("states a missing skill honestly and asks a current extension to show it", async () => {
+    const { body } = await run("1.0.41", undefined, "Snowflake");
+    expect(body.answers[0]).toMatchObject({
+      body: `I do not have direct experience with Snowflake, but I have done closely related work. ${statement}`,
+      statedGap: "Snowflake",
+    });
+    expect(body.answers[1]).not.toHaveProperty("statedGap");
   });
 
   it("names the missing opinion, refunds, and lets the question be skipped", async () => {

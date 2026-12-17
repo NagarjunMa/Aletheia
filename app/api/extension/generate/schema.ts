@@ -220,6 +220,8 @@ const applicationAnswerSchema = z
       ),
     word_count: z.number().int().min(1).max(CITED_ANSWER_MAX_WORDS),
     character_count: z.number().int().nonnegative(),
+    /** Experience the answer says the user lacks, so the extension can ask them to check. */
+    statedGap: z.string().trim().min(1).max(120).optional(),
   })
   .strict()
   .superRefine((answer, context) => {
@@ -358,7 +360,7 @@ const ycApplicationProvenanceSchema = z
     generationId: z.string().uuid(),
     selectedSourceIds: z
       .array(z.string().trim().min(1).max(200))
-      .min(1)
+      // An honest "I do not have direct experience" answer cites nothing.
       .max(40),
     claims: z
       .array(
