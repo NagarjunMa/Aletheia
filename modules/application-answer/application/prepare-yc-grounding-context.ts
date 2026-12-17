@@ -6,6 +6,7 @@ import {
   safeReviewedDraftInput,
 } from "@/modules/grounding/application/reviewed-draft";
 import { createLogger, startTimedStage, type SafeLogger } from "@/lib/logger";
+import { claimExclusionCheck } from "@/modules/grounding/application/validate-atomic-claims";
 import type { GenerationTiming } from "@/lib/generation-timing";
 import type { YcGroundingContext } from "../domain/yc-grounding.types";
 import {
@@ -100,6 +101,18 @@ export async function prepareYcGroundingContext(
           ...reviewedEvidence,
           candidateName: candidate.identity.fullName,
           personal: personalSources(candidate),
+          skills: Object.fromEntries(
+            candidate.confirmedEvidence
+              .filter(({ confirmed }) => confirmed)
+              .map(({ id, skills }) => [
+                `evidence:${id}`,
+                skills.filter(
+                  (skill) =>
+                    safeReviewedDraftInput(skill) &&
+                    !claimExclusionCheck(excludedClaims)(skill),
+                ),
+              ]),
+          ),
           mentions: [
             {
               rootId: "profile",

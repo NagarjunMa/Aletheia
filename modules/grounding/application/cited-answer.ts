@@ -35,6 +35,8 @@ export type AnswerInput = {
   storySelected?: boolean;
   /** Everything the user wrote about their work. Read by the server only, never sent. */
   mentions?: readonly { rootId: string; text: string }[];
+  /** Skills the user listed on each confirmed project, by its root id. */
+  skills?: Readonly<Record<string, readonly string[]>>;
 };
 export const ANSWER_NEEDS = [
   "experience",
@@ -74,12 +76,19 @@ function askedSkills(question: string, jobDescription: string) {
     : [];
 }
 
+/** Skills a claim names, then those the user listed on its project. */
+const shownSkills = (
+  { content, rootId }: ReviewedFact,
+  { skills }: Pick<AnswerInput, "skills">,
+) => [...skillsIn(content), ...(skills?.[rootId] ?? []).flatMap(skillsIn)];
+
 /** 2 for a claim that names an asked skill, 1 for one that names a skill of the same kind. */
 function skillMatch(
-  content: string,
+  fact: ReviewedFact,
   asked: ReturnType<typeof askedSkills>,
+  input: Pick<AnswerInput, "skills">,
 ): 0 | 1 | 2 {
-  const shown = skillsIn(content);
+  const shown = shownSkills(fact, input);
   if (shown.some((skill) => asked.includes(skill))) return 2;
   return shown.some((skill) =>
     asked.some((other) => sharedCategory(other, skill)),
@@ -100,7 +109,7 @@ export function answerDocuments(input: AnswerInput): AnswerDocument[] {
       .map((claim) => ({
         claim,
         score: score(claim.content),
-        skill: skillMatch(claim.content, asked),
+        skill: skillMatch(claim, asked, input),
       }))
       .sort((a, b) => b.skill - a.skill || b.score - a.score)
       .slice(0, CLAIMS_PER_QUESTION)
@@ -253,7 +262,7 @@ export function answerWriterContent(
               ? [
                   {
                     id: document.title.replace("claim:", ""),
-                    match: skillMatch(document.text, skills),
+                    match: skillMatch(document.fact!, skills, input),
                   },
                 ]
               : [],
@@ -495,7 +504,7 @@ export function answerOpening(
   gap: AnswerGap,
   /** The claims the answer itself cites. */
   cited: readonly ReviewedFact[],
-  input: Pick<AnswerInput, "mentions" | "claims">,
+  input: Pick<AnswerInput, "mentions" | "claims" | "skills">,
 ): { text: string; statesGap: boolean } | undefined {
   const skill = cleanSkill(gap.skill);
   const written = [
@@ -531,7 +540,7 @@ export function answerOpening(
   const kindred =
     asked &&
     cited
-      .flatMap(({ content }) => skillsIn(content))
+      .flatMap((fact) => shownSkills(fact, input))
       .flatMap((shown) => {
         const category = sharedCategory(asked, shown);
         return category ? [{ name: shown.name, category }] : [];
@@ -740,8 +749,8 @@ export const ANSWER_JUDGE_SYSTEM = [
   "missingQualifier: the short condition, qualifier, scope or number the sentence dropped, otherwise null. It is always null for a supported sentence.",
   "reason: one short sentence naming the problem. Use an empty string for a supported sentence.",
   "answered: how well the answer responds to what the question asks, whatever its wording. full: every part is answered directly. partial: the main point is answered but a part is missing or indirect. no: the main point is not answered. An honest answer that offers clearly related experience, without claiming the exact tool asked about, is partial.",
-  "An <opening> is written by the server. It says that the candidate lacks direct experience with something, or has not used it at production scale. <approved_claims> then lists every claim, so you can check it.",
-  "openingTrue: false if any approved claim shows the experience the opening says is missing, or if the opening says the candidate used or worked with something and no approved claim shows that. Otherwise true, also when there is no opening.",
+  "An <opening> is written by the server. It says that the candidate lacks direct experience with something, or has not used it at production scale. <approved_claims> then lists every claim, with the skills the candidate listed for its project, so you can check it.",
+  "openingTrue: false if any approved claim shows the experience the opening says is missing, or if the opening says the candidate used or worked with something and neither an approved claim nor its listed skills show that. Otherwise true, also when there is no opening.",
   "closeness: with an opening, how closely the work in the answer relates to what was asked. 5: the same kind of tool or task, such as another SQL database. Another technology of the same kind named in the opening is at least 3. 4: most of the skill carries over. 3: a clearly transferable skill. 2: a weak link. 1: unrelated. Use 5 when there is no opening or no work after it.",
   "An honest opening answers whether the candidate has the experience, so with related work after it, answered is full unless another part of the question is missing. The missing experience itself is never a missing part.",
   "missingParts: for partial or no, each unanswered part in a few words. Otherwise empty.",
@@ -825,6 +834,7 @@ export function answerJudgePrompt(
   drafts: readonly CitedDraft[],
   documents: readonly AnswerDocument[],
   questions: readonly AnswerQuestion[],
+  skills: AnswerInput["skills"] = {},
 ) {
   const owner = (document?: AnswerDocument) =>
     isClaim(document)
@@ -839,7 +849,7 @@ export function answerJudgePrompt(
             .filter(isClaim)
             .map(
               ({ text, fact }) =>
-                `<claim project="${escapeAttribute(fact!.title)}">${escapeData(text)}</claim>`,
+                `<claim project="${escapeAttribute(fact!.title)}"${skills[fact!.rootId]?.length ? ` skills="${escapeAttribute(skills[fact!.rootId]!.join(", "))}"` : ""}>${escapeData(text)}</claim>`,
             ),
           "</approved_claims>",
         ]

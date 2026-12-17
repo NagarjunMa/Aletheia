@@ -36,7 +36,7 @@ and offers the closest real work:
 > I do not have direct experience with Snowflake, but I have done closely related work. I wrote SQL
 > reports in Postgres ...
 
-- When the missing skill and a skill named in a cited claim are of the same kind, the sentence says so:
+- When the missing skill and a skill named in a cited claim, or listed on its project, are of the same kind, the sentence says so:
   "I do not have direct experience with Python, but I have worked with Node.js, another backend
   technology." The kinds come from one map, `modules/grounding/domain/skill-categories.ts`, used for both
   the question and the claims. Claims of the same kind are also offered to the writer first. A skill that
