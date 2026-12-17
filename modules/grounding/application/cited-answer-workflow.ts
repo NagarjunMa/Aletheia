@@ -175,13 +175,13 @@ export async function runCitedAnswers(
         delete state.repaired;
         record(item.id, "missing", [`need_${item.need}`]);
         // Lacking a skill is an honest answer, not something the user has to fix.
-        if (item.need === "experience" && !revisions)
+        if (["experience", "story"].includes(item.need) && !revisions)
           state.revision = {
             previous: [],
             fixes: [
               {
                 reason:
-                  "do not return this as missing. Use lacks with the question's own words, and answer with the candidate's closest work, or leave the answer empty if nothing is related.",
+                  "if this asks whether or how the candidate has used a tool, skill or field, do not return it as missing: use lacks with the question's own words, and answer with the candidate's closest work, or leave the answer empty if nothing is related. Return it as a missing story only if it asks for a specific event that no claim tells.",
               },
             ],
           };
@@ -253,7 +253,7 @@ export async function runCitedAnswers(
         state.ready = draft;
         delete state.need;
       } else if (!state.ready) {
-        state.need = decision.unanswered ? "experience" : "detail";
+        state.need = "detail";
         const sentences =
           again || decision.unanswered || decision.tooFar
             ? undefined

@@ -148,6 +148,7 @@ const judge =
             sentences: [...text!.matchAll(/<sentence index="(\d+)">/gu)].map(
               ([, index]) => ({
                 index: Number(index),
+                limits: [],
                 verdict: "supported",
                 reason: "",
                 missingQualifier: null,
@@ -254,7 +255,6 @@ describe("cited application answers", () => {
 
   it.each([
     ["opinion", "What is your view on agent frameworks?"],
-    ["story", "Tell us about a time you failed."],
     ["motivation", WHY],
   ])(
     "asks the user for a missing %s instead of inventing it",
@@ -269,6 +269,17 @@ describe("cited application answers", () => {
       expect(calls.length).toBeLessThanOrEqual(2);
     },
   );
+
+  it("asks for a story only after checking that the question needs one", async () => {
+    const missing = write({ id: "q1", need: "story" });
+    const { result, calls } = run(
+      ["Tell us about a time you failed."],
+      [missing, missing],
+    );
+    const error = await result.catch((caught) => caught);
+    expect(error.gaps).toEqual([{ questionNumber: 1, need: "story" }]);
+    expect(calls).toHaveLength(2);
+  });
 
   it("never sends an invented reason or a claim that stays untrue", async () => {
     const invented: Part = {
@@ -315,6 +326,27 @@ describe("cited application answers", () => {
     }
   });
 
+  it("rejects a sentence that lost a limiting word even if the judge calls it supported", async () => {
+    const dropped = {
+      q1: {
+        sentences: { 0: { limits: [{ text: "prototype", kept: false }] } },
+      },
+    };
+    const { result, calls } = run(
+      ["What have you built with AI?"],
+      [
+        write({ id: "q1", lines: [say("I built a support agent.", AGENT)] }),
+        judge(dropped),
+        write({ id: "q1", lines: [say(AGENT)] }),
+        judge(),
+      ],
+    );
+    expect((await result).drafts[0]!.body).toBe(AGENT);
+    expect(JSON.stringify(calls[2]!.content)).toContain(
+      'missing qualifier: add \\"prototype\\"',
+    );
+  });
+
   it("asks for more detail when a true answer still misses the question", async () => {
     const missed = judge({ q1: { answered: "no" } });
     const reply = write({ id: "q1", lines: [say(AGENT)] });
@@ -323,7 +355,7 @@ describe("cited application answers", () => {
       [reply, missed, reply, missed],
     );
     const error = await result.catch((caught) => caught);
-    expect(error.gaps).toEqual([{ questionNumber: 1, need: "experience" }]);
+    expect(error.gaps).toEqual([{ questionNumber: 1, need: "detail" }]);
   });
 
   it.each([
@@ -438,7 +470,7 @@ describe("cited application answers", () => {
         },
       ],
     });
-    const { result } = run(["Tell us about a conflict."], [reply]);
+    const { result } = run(["Tell us about a conflict."], [reply, reply]);
     const error = await result.catch((caught) => caught);
     expect(error.gaps).toEqual([{ questionNumber: 1, need: "story" }]);
   });
@@ -630,14 +662,35 @@ describe("experience the claims do not show", () => {
     expect(JSON.stringify(calls[1]!.content)).toContain("gap_wording");
   });
 
-  it("asks once for related work instead of sending the user away", async () => {
-    const { result, calls } = run(
-      [SNOWFLAKE],
-      [write({ id: "q1", need: "experience" }), write(related), judge()],
+  it("accepts several missing things listed in any order", async () => {
+    const question =
+      "Do you have experience working with finance teams or finance systems such as NetSuite?";
+    const { result } = run(
+      [question],
+      [
+        write({
+          ...related,
+          lacks: "NetSuite, finance teams, finance systems",
+        } as Part),
+        judge(),
+      ],
     );
-    expect((await result).drafts[0]!.body).toContain(OPENING);
-    expect(JSON.stringify(calls[1]!.content)).toContain("closest work");
+    expect((await result).drafts[0]!.body).toContain(
+      "I do not have direct experience with NetSuite, finance teams or finance systems, but",
+    );
   });
+
+  it.each(["experience", "story"])(
+    "asks once for related work instead of sending the user away for a missing %s",
+    async (need) => {
+      const { result, calls } = run(
+        [SNOWFLAKE],
+        [write({ id: "q1", need }), write(related), judge()],
+      );
+      expect((await result).drafts[0]!.body).toContain(OPENING);
+      expect(JSON.stringify(calls[1]!.content)).toContain("closest work");
+    },
+  );
 
   it("never sends the profile text used for that check to the model", async () => {
     const { result, calls } = run(
