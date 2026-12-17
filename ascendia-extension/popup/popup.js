@@ -15,6 +15,7 @@ import {
   parseApplicationQuestions,
   selectApplicationQuestions,
   skippableApplicationQuestions,
+  statedGapNotice,
   YC_APPLICATION_MAX_WORDS,
   projectApplicationSlots,
   buildApplicationAuthDraft,
@@ -1334,6 +1335,13 @@ function displayOutput(output, target = null, applicationSlots = null) {
       if (!answer) {
         messageText.append(section);
         continue;
+      }
+      const gapNotice = statedGapNotice(answer);
+      if (gapNotice) {
+        const notice = document.createElement("p");
+        notice.className = "application-unanswered";
+        notice.textContent = gapNotice;
+        section.append(notice);
       }
       const copy = document.createElement("button");
       copy.className = "copy-btn";

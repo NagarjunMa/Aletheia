@@ -16,6 +16,7 @@ import {
   getApplicationEvidenceGuidance,
   isAuthError,
   validateGenerationInput,
+  statedGapNotice,
 } from "./popup-core.js";
 
 describe("application skip mappings", () => {
@@ -1127,4 +1128,22 @@ describe("ALE-79 LinkedIn warning presentation", () => {
       ).warningTitle,
     ).toBeUndefined();
   });
+});
+
+describe("statedGapNotice", () => {
+  it("asks the user to check experience an answer says they lack", () => {
+    expect(statedGapNotice({ statedGap: " Snowflake " })).toMatch(
+      /^Please check: .*“Snowflake”.*if that is wrong\.$/u,
+    );
+  });
+
+  it.each([
+    undefined,
+    {},
+    { statedGap: "" },
+    { statedGap: 5 },
+    { statedGap: "x".repeat(121) },
+  ])("shows nothing for %j", (answer) =>
+    expect(statedGapNotice(answer)).toBe(""),
+  );
 });

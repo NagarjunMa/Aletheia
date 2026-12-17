@@ -319,6 +319,14 @@ export function validateGenerationInput({
 /**
  * Convert API failures into a stable display model for the popup.
  */
+/** The answer states a gap only because no claim shows it, and the claims may be incomplete. */
+export function statedGapNotice(answer) {
+  const gap = answer?.statedGap;
+  return typeof gap === "string" && gap.trim() && gap.length <= 120
+    ? `Please check: this says you lack direct or production experience with “${gap.trim()}”. Change it if that is wrong.`
+    : "";
+}
+
 export function getApplicationEvidenceGuidance(response, questions, ordinals) {
   const questionCount = questions?.length ?? 0;
   if (questionCount < 1 || questionCount > 5) return;

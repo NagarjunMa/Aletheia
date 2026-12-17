@@ -58,6 +58,8 @@ export type ReviewedEvidence = ReturnType<typeof collectReviewedEvidence> & {
   candidateName?: string;
   /** The user's saved motivation and goals; application answers only. */
   personal?: ReviewedFact[];
+  /** All the user's own work text, so an answer never denies something in it. Never sent. */
+  mentions?: string;
 };
 
 export class ReviewedContextTooLargeError extends Error {
