@@ -159,7 +159,8 @@ export default function ApplicationProfileEditor({
   } | null>(null);
   const [claimsMessage, setClaimsMessage] = useState<string>();
   const claimQueue = useRef<Promise<unknown>>(Promise.resolve());
-  const deletedIds = useRef(new Set<string>());
+  /** The newest claims run per project; an older one reports nothing. */
+  const currentRuns = useRef(new Map<string, symbol>());
   const formOpen = Boolean(editor || reviewId);
   const profileDirty = useMemo(
     () => JSON.stringify(profile) !== JSON.stringify(savedProfile),
@@ -196,68 +197,91 @@ export default function ApplicationProfileEditor({
         title: first.title,
       });
     setClaimsMessage(undefined);
-    setClaimRuns((current) => ({
-      ...current,
-      ...Object.fromEntries(
-        records.map(({ id }) => [id, { state: "working" }]),
-      ),
-    }));
+    const run = Symbol();
+    const working: Record<string, ClaimsRunStatus> = {};
+    for (const record of records) {
+      currentRuns.current.set(record.id, run);
+      working[record.id] = {
+        state: "working",
+        source: evidenceReviewSource(record),
+      };
+    }
+    setClaimRuns((current) => ({ ...current, ...working }));
     if (bulk) setBulkClaimRun({ done: 0, total: records.length });
     void enqueueClaimTask(async () => {
       let stopped: string | undefined;
       const results: ClaimsRunResult[] = [];
       for (const [index, record] of records.entries()) {
         const { id, title } = record;
-        let status: ClaimsRunStatus = { state: "failed" };
-        let code = stopped;
-        if (!stopped) {
-          try {
-            const result = await generateClaims({
-              sourceKind: "evidence",
-              sourceId: id,
-            });
-            if (result.ok) {
-              status = {
-                state: "done",
-                approved: result.approved,
-                pending: result.pending,
-                replaced: result.replaced,
-                // Remembered so unchanged text is not generated again.
-                source: evidenceReviewSource(record),
-              };
-              results.push({ ...result, evidenceId: id, title });
-            } else {
-              code = result.code;
-              setClaimsMessage(result.error);
-              // Later projects would fail the same way.
-              if (
-                result.code === "CLAIMS_DAILY_LIMIT" ||
-                result.code === "CLAIMS_DISABLED" ||
-                result.code === "AUTH_REQUIRED"
-              )
-                stopped = result.code;
+        const isCurrent = () => currentRuns.current.get(id) === run;
+        // A replaced run is not started, so it costs nothing.
+        if (isCurrent()) {
+          let status: ClaimsRunStatus = { state: "failed" };
+          let outcome: ClaimsRunResult | undefined;
+          let code = stopped;
+          let error: string | undefined;
+          if (!stopped) {
+            try {
+              const result = await generateClaims({
+                sourceKind: "evidence",
+                sourceId: id,
+              });
+              if (result.ok) {
+                status = {
+                  state: "done",
+                  approved: result.approved,
+                  pending: result.pending,
+                  replaced: result.replaced,
+                  // Remembered so unchanged text is not generated again.
+                  source: evidenceReviewSource(record),
+                };
+                outcome = { ...result, evidenceId: id, title };
+              } else {
+                code = result.code;
+                error = result.error;
+                // Later projects would fail the same way.
+                if (
+                  result.code === "CLAIMS_DAILY_LIMIT" ||
+                  result.code === "CLAIMS_DISABLED" ||
+                  result.code === "AUTH_REQUIRED"
+                )
+                  stopped = result.code;
+              }
+            } catch {
+              error = "Could not create claims. Try again later.";
             }
-          } catch {
-            setClaimsMessage("Could not create claims. Try again later.");
+          }
+          // Replaced while it ran: its claims are for text that has changed.
+          if (isCurrent()) {
+            if (error) setClaimsMessage(error);
+            results.push(
+              outcome ?? {
+                ok: false,
+                evidenceId: id,
+                title,
+                reason: claimsFailureReason(code),
+              },
+            );
+            setClaimRuns((current) => ({ ...current, [id]: status }));
           }
         }
-        if (status.state === "failed")
-          results.push({
-            ok: false,
-            evidenceId: id,
-            title,
-            reason: claimsFailureReason(code),
-          });
-        setClaimRuns((current) => ({ ...current, [id]: status }));
         if (bulk) setBulkClaimRun({ done: index + 1, total: records.length });
       }
       if (bulk) setBulkClaimRun(null);
-      // A project deleted during the run has nothing left to confirm.
       claimsRunMilestones(
-        results.filter(({ evidenceId }) => !deletedIds.current.has(evidenceId)),
+        // A project can also change later in a bulk run.
+        results.filter(
+          ({ evidenceId }) => currentRuns.current.get(evidenceId) === run,
+        ),
         summary,
       ).forEach(notify);
     });
+  }
+
+  /** Drops a project's run when it is deleted or is a draft again. */
+  function cancelClaims(id: string) {
+    currentRuns.current.delete(id);
+    setClaimRuns(({ [id]: _cancelled, ...others }) => others);
   }
 
   /** The evidence library is collapsed by default. */
@@ -374,6 +398,7 @@ export default function ApplicationProfileEditor({
         );
         if (claimsStarting)
           createClaims([saved], { announced: newlyConfirmed });
+        else if (!saved.confirmed) cancelClaims(saved.id);
         setEvidence((items) =>
           items.some(({ id }) => id === saved.id)
             ? items.map((item) => (item.id === saved.id ? saved : item))
@@ -416,7 +441,7 @@ export default function ApplicationProfileEditor({
         setEvidenceNotice({ type: "error", message: result.error });
         return;
       }
-      deletedIds.current.add(item.id);
+      cancelClaims(item.id);
       setEvidence((items) => items.filter((entry) => entry.id !== item.id));
       notify({
         kind: "project_deleted",

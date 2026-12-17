@@ -87,8 +87,7 @@ export type Notification = {
 
 const MAX_PREVIEW = 3;
 
-const count = (n: number, one: string, many = `${one}s`) =>
-  `${n} ${n === 1 ? one : many}`;
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const verb = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 const claimsKey = (evidenceId: string) => `claims:${evidenceId}`;
@@ -110,7 +109,8 @@ export function notificationFor(m: Milestone): Notification {
         ...(m.availability.available && {
           action: { label: "Review résumé", target: "/dashboard#evidence" },
         }),
-        autoDismissMs: 6000,
+        // A reason it cannot be used stays until it has been read.
+        autoDismissMs: m.availability.available ? 6000 : null,
       };
     case "resume_primary_set":
       return {
@@ -152,6 +152,7 @@ export function notificationFor(m: Milestone): Notification {
             body: `Review the facts in “${m.title}” to confirm it.`,
             action: { label: "Review facts", target: `facts:${m.evidenceId}` },
             autoDismissMs: 6000,
+            replaceKey: claimsKey(m.evidenceId),
           };
     case "project_confirmed":
       return {
@@ -229,7 +230,7 @@ export function notificationFor(m: Milestone): Notification {
         tone: "error",
         title: `Claims were not created for “${m.title}”`,
         ...(m.reason === "daily_limit"
-          ? { body: "You’ve reached today's limit. Try again tomorrow." }
+          ? { body: "You’ve reached today’s limit. Try again tomorrow." }
           : m.reason === "unavailable"
             ? {
                 body: "Try again from the project.",
@@ -361,7 +362,7 @@ export function claimsRunMilestones(
       pending,
       replaced,
       shortCount: created.filter(({ shortStatement }) => shortStatement).length,
-      preview: created.slice(0, MAX_PREVIEW).map(({ statement }) => statement),
+      preview: created.map(({ statement }) => statement),
     };
   });
 }

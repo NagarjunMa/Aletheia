@@ -125,6 +125,8 @@ describe("notificationFor", () => {
     const blocked = upload({ available: false, message: "Too long." });
     expect(blocked.action).toBeUndefined();
     expect(blocked.body).toBe("cv is saved. Too long.");
+    // The reason needs more reading time than a timed toast gives.
+    expect(blocked.autoDismissMs).toBeNull();
   });
 
   it("does not report a bulk run without approvals as created", () => {

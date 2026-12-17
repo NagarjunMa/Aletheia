@@ -20,6 +20,10 @@ const mockCreateClient = vi.hoisted(() =>
   })),
 );
 
+const notify = vi.hoisted(() => vi.fn());
+vi.mock("@/components/notifications/NotificationProvider", () => ({
+  useNotify: () => notify,
+}));
 vi.mock("@/lib/supabase/client", () => ({ createClient: mockCreateClient }));
 
 import ResumeManager from "./ResumeManager";
@@ -45,6 +49,12 @@ const READY_RESUME = {
   parsed_text_chars: 400,
   has_storage_file: true,
   review_verified: true,
+};
+
+const uploaded = {
+  kind: "resume_uploaded",
+  fileLabel: "resume.txt",
+  availability: { available: true },
 };
 
 function jsonResponse(body: unknown, status = 200) {
@@ -96,6 +106,7 @@ describe("ResumeManager direct upload lifecycle", () => {
     selectFile(file);
 
     await screen.findByText("Resume uploaded.");
+    expect(notify.mock.calls).toEqual([[uploaded]]);
     expect(fetchMock.mock.calls[0]![0]).toBe("/api/resumes");
     expect(fetchMock.mock.calls[0]![1].body).toBeInstanceOf(FormData);
     expect(mockCreateClient).not.toHaveBeenCalled();
@@ -126,6 +137,7 @@ describe("ResumeManager direct upload lifecycle", () => {
     selectFile(file);
 
     await screen.findByText(/saved with a quality note/i);
+    expect(notify.mock.calls).toEqual([[uploaded]]);
     const reserveCall = fetchMock.mock.calls[0]!;
     expect(reserveCall[0]).toBe("/api/resumes/uploads");
     expect(JSON.parse(reserveCall[1].body)).toEqual({
@@ -145,6 +157,38 @@ describe("ResumeManager direct upload lifecycle", () => {
     expect(
       screen.getByText(/trimmed to 50,000 characters/i),
     ).toBeInTheDocument();
+  });
+
+  it("confirms a new primary résumé only after the server accepts it", async () => {
+    const other = { ...READY_RESUME, id: "resume-2", label: "Other" };
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(() => jsonResponse({ error: "No." }, 500))
+      .mockImplementationOnce(() => jsonResponse({ success: true }))
+      .mockImplementationOnce(() =>
+        jsonResponse({
+          resumes: [other, { ...READY_RESUME, is_primary: false }],
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(
+      <ResumeManager
+        initialResumes={[READY_RESUME, { ...other, is_primary: false }]}
+        maxResumes={5}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Set primary" }));
+    await screen.findByRole("alert");
+    expect(notify).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Set primary" }));
+    await waitFor(() =>
+      expect(notify.mock.calls).toEqual([
+        [{ kind: "resume_primary_set", label: "Other" }],
+      ]),
+    );
   });
 
   it("rejects files over 5 MiB before creating a reservation", async () => {

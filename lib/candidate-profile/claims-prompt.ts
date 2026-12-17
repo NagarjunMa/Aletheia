@@ -34,7 +34,7 @@ export function claimsPromptState(
 }
 
 export type ClaimsRunStatus =
-  | { state: "working" }
+  | { state: "working"; source?: string }
   | {
       state: "done";
       approved: number;
@@ -120,7 +120,8 @@ export function claimsProgress(
 /**
  * Whether a just-saved project needs a claims run: it is confirmed, and its
  * text changed or it has no approved claims yet. A run that already finished
- * on the same text this session is not repeated, whatever it produced.
+ * on the same text this session is not repeated, whatever it produced, and
+ * neither is one still in progress.
  */
 export function shouldGenerateClaimsAfterSave(
   previous: CandidateEvidenceRecord | undefined,
@@ -129,7 +130,8 @@ export function shouldGenerateClaimsAfterSave(
 ): boolean {
   if (!saved.confirmed) return false;
   const source = evidenceReviewSource(saved);
-  if (lastRun?.state === "done" && lastRun.source === source) return false;
+  if (lastRun && lastRun.state !== "failed" && lastRun.source === source)
+    return false;
   return !(
     previous?.confirmed &&
     previous.approvedClaims?.length &&
