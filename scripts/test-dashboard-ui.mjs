@@ -39,6 +39,8 @@ import {useEffect,useState} from 'react'; import {createRoot} from 'react-dom/cl
 import DashboardView from './app/dashboard/DashboardView'; import {dashboardFixture} from './__tests__/helpers/dashboard-fixtures';
 import DashboardPage from './app/dashboard/page';
 import ResumeManager from './app/profile/ResumeManager';
+import {prepareFactReview} from './lib/candidate-profile/fact-review';
+window.prepareFactReview=prepareFactReview;
 function ResumeBoundary(){return <div className="product-shell"><ResumeManager initialResumes={dashboardFixture().resumes} maxResumes={3}/></div>;}
 function PageBoundary(){const[view,setView]=useState(null);useEffect(()=>{let active=true;DashboardPage().then(value=>{if(active)setView(value)});return()=>{active=false}},[]);return view;}
 function App(){ const [state,setState]=useState({mode:new URLSearchParams(location.search).get('mode')||'populated',owner:'a'});useEffect(()=>{window.setFixture=(mode,owner='a')=>setState({mode,owner});window.refreshFixture=()=>setState({mode:window.refreshMode||'empty',owner:'a'});},[]);const data=dashboardFixture(state.mode,state.owner);return <DashboardView key={state.owner} claims={new URLSearchParams(location.search).get('claims')||'off'} ownerId={state.owner} name={data.profileName} email={state.owner+'@example.test'} data={data} candidateEditor={<p>Saved candidate details are editable here.</p>}/>;}const params=new URLSearchParams(location.search);
@@ -1010,20 +1012,31 @@ try {
       window.mocks = {
         async generateClaims({ sourceId }) {
           window.claimRuns.push(sourceId);
+          const result =
+            queue[Math.min(window.claimRuns.length, queue.length) - 1];
+          await window.claimGate;
           await new Promise((done) => setTimeout(done, 700));
-          return queue[Math.min(window.claimRuns.length, queue.length) - 1];
+          return result;
         },
         async loadClaims() {
           const { sourceHash, claims = [] } = queue.at(-1);
           return { ok: true, sourceHash, claims };
         },
         async saveCandidateEvidence(input) {
+          window.savedProject = {
+            ...input,
+            id: input.id ?? "55555555-5555-4555-8555-555555555555",
+            updatedAt: "2026-12-16T00:00:00.000Z",
+          };
+          return { ok: true, evidence: window.savedProject };
+        },
+        async saveCandidateFactReview({ facts }) {
+          const evidence = { ...window.savedProject, confirmed: true };
           return {
             ok: true,
             evidence: {
-              ...input,
-              id: input.id ?? "55555555-5555-4555-8555-555555555555",
-              updatedAt: "2026-12-16T00:00:00.000Z",
+              ...evidence,
+              factReview: window.prepareFactReview(evidence, facts),
             },
           };
         },
@@ -1154,6 +1167,90 @@ try {
     assert.equal(await p.evaluate(() => window.claimRuns.length), 0);
     await p.close();
   });
+  await check("approving facts confirms a draft and its claims", async () => {
+    const p = await claimsPage([claimed(2)]);
+    await addProject(p, false);
+    await p
+      .getByRole("checkbox", { name: /This is one complete/u })
+      .first()
+      .check();
+    await p.getByRole("button", { name: "Confirm selected facts" }).click();
+    await expect(toasts(p)).toContainText("Project confirmed");
+    await expect(
+      p.getByRole("dialog", {
+        name: "Claims are ready for “Intake prototype”",
+      }),
+    ).toBeVisible();
+    assert.equal(await p.evaluate(() => window.claimRuns.length), 1);
+    await p.close();
+  });
+  /** Adds a project, then edits it while its first claims run is held open. */
+  async function editDuringRun(results, change) {
+    const p = await claimsPage(results);
+    await p.evaluate(() => {
+      window.claimGate = new Promise((done) => {
+        window.openClaimGate = done;
+      });
+    });
+    await addProject(p, true);
+    await p.getByRole("button", { name: "Edit project details" }).click();
+    await change(p);
+    await p.getByRole("button", { name: "Save evidence" }).click();
+    await p.getByRole("button", { name: "Finish later" }).click();
+    return p;
+  }
+  const runs = (p) => p.evaluate(() => window.claimRuns.length);
+  await check(
+    "claims for text edited during the run are not reported",
+    async () => {
+      const p = await editDuringRun([claimed(2), claimed(3)], (page) =>
+        page
+          .locator("#evidence-actions")
+          .fill("I rebuilt the intake prototype."),
+      );
+      // Hold the second run too, so the state between the two is visible.
+      await p.evaluate(() => {
+        const openFirst = window.openClaimGate;
+        window.claimGate = new Promise((done) => {
+          window.openClaimGate = done;
+        });
+        openFirst();
+      });
+      await expect.poll(() => runs(p)).toBe(2);
+      await p.waitForTimeout(600);
+      await expect(p.getByRole("dialog")).toHaveCount(0);
+      await expect(project(p, 2)).toContainText("Creating claims…");
+      await expect(toasts(p)).toContainText("Creating claims for");
+      await p.evaluate(() => window.openClaimGate());
+      await expect(p.getByRole("dialog")).toContainText(
+        "3 claims were created",
+      );
+      assert.equal(await runs(p), 2);
+      await p.close();
+    },
+  );
+  await check("saving the same text during a run pays only once", async () => {
+    const p = await editDuringRun([claimed(2)], async () => undefined);
+    await p.evaluate(() => window.openClaimGate());
+    await expect(p.getByRole("dialog")).toContainText("2 claims were created");
+    await p.waitForTimeout(600);
+    assert.equal(await runs(p), 1);
+    await p.close();
+  });
+  await check(
+    "a project made a draft during a run reports no claims",
+    async () => {
+      const p = await editDuringRun([claimed(2)], (page) =>
+        page.getByLabel("Confirm this evidence is accurate").uncheck(),
+      );
+      await expect(toasts(p)).toContainText("Project saved as a draft");
+      await expect(p.getByText("Creating claims for")).toHaveCount(0);
+      await p.evaluate(() => window.openClaimGate());
+      await p.waitForTimeout(1500);
+      await expect(p.getByRole("dialog")).toHaveCount(0);
+      await p.close();
+    },
+  );
   await check("no dialog opens over an open form", async () => {
     const p = await claimsPage([claimed(1)]);
     await addProject(p, true);

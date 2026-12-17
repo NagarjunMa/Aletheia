@@ -14,7 +14,7 @@ import {
   type ResumeQualityCode,
 } from "@/lib/resumes/contracts";
 import type { ResumeListItem } from "@/lib/resumes/service";
-import { listedResumeAvailability } from "@/lib/candidate-profile/resume-availability";
+import { resumeAvailability } from "@/lib/candidate-profile/resume-availability";
 import { useNotify } from "@/components/notifications/NotificationProvider";
 import { RESUME_LIMIT_TEXT } from "@/lib/onboarding/getting-started";
 
@@ -175,7 +175,7 @@ export default function ResumeManager({ initialResumes, maxResumes }: Props) {
       notify({
         kind: "resume_uploaded",
         fileLabel: saved.label,
-        availability: listedResumeAvailability(saved),
+        availability: resumeAvailability(saved),
       });
   };
 

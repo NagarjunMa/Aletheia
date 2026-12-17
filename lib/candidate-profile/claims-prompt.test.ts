@@ -212,6 +212,22 @@ describe("shouldGenerateClaimsAfterSave", () => {
     ).toBe(true);
   });
 
+  it("does not repeat a run in progress on the same text", () => {
+    const item = record("a", base);
+    const working = {
+      state: "working" as const,
+      source: evidenceReviewSource(item),
+    };
+    expect(shouldGenerateClaimsAfterSave(item, item, working)).toBe(false);
+    expect(
+      shouldGenerateClaimsAfterSave(
+        item,
+        record("a", { ...base, actions: "I built a Redis cache." }),
+        working,
+      ),
+    ).toBe(true);
+  });
+
   it("does not regenerate when nothing changed and claims exist", () => {
     expect(
       shouldGenerateClaimsAfterSave(

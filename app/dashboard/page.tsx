@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import ApplicationProfileEditor from "@/app/profile/application/ApplicationProfileEditor";
 import DashboardView from "./DashboardView";
 import { loadDashboard } from "./load-dashboard";
-import { listedResumeAvailability } from "@/lib/candidate-profile/resume-availability";
+import { resumeAvailability } from "@/lib/candidate-profile/resume-availability";
 import { isAutoClaimsEnabled } from "@/lib/candidate-profile/claim-flags";
 
 export const dynamic = "force-dynamic";
@@ -41,7 +41,7 @@ export default async function DashboardPage() {
             autoClaimsEnabled={autoClaims}
             {...(primary && {
               uploadedPrimaryResumeId: primary.id,
-              resumeAvailability: listedResumeAvailability(primary),
+              resumeAvailability: resumeAvailability(primary),
             })}
           />
         ) : (

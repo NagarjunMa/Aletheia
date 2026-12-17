@@ -9,44 +9,30 @@ export type ResumeAvailability =
   { available: true } | { available: false; message: string };
 
 /** Whether the server will accept this résumé for fact and claim review. */
-export function resumeClaimsAvailability(resume: {
-  verified: boolean;
-  isPrimary: boolean;
-  hasText: boolean;
-  /** Its text reached the limit, so the stored copy is cut short. */
-  truncated?: boolean;
-}): ResumeAvailability {
-  if (!resume.isPrimary)
-    return {
-      available: false,
-      message: "Make this résumé primary to use it for facts and claims.",
-    };
-  if (!resume.hasText)
-    return {
-      available: false,
-      message:
-        "No text could be read from this résumé. Upload a version with selectable text and make it primary.",
-    };
-  if (resume.verified) return { available: true };
-  return {
-    available: false,
-    message: resume.truncated
-      ? RESUME_TOO_LONG_MESSAGE
-      : RESUME_UPLOAD_AGAIN_MESSAGE,
-  };
-}
-
-/** The same answer for a résumé as the app lists it. */
-export function listedResumeAvailability(
+export function resumeAvailability(
   resume: Pick<
     ResumeListItem,
     "review_verified" | "is_primary" | "parsed_text_chars"
   >,
 ): ResumeAvailability {
-  return resumeClaimsAvailability({
-    verified: resume.review_verified,
-    isPrimary: resume.is_primary,
-    hasText: resume.parsed_text_chars > 0,
-    truncated: resume.parsed_text_chars >= MAX_RESUME_TEXT_LENGTH,
-  });
+  if (!resume.is_primary)
+    return {
+      available: false,
+      message: "Make this résumé primary to use it for facts and claims.",
+    };
+  if (!resume.parsed_text_chars)
+    return {
+      available: false,
+      message:
+        "No text could be read from this résumé. Upload a version with selectable text and make it primary.",
+    };
+  if (resume.review_verified) return { available: true };
+  return {
+    available: false,
+    // Text at the limit was cut short, so a new upload would fail as well.
+    message:
+      resume.parsed_text_chars >= MAX_RESUME_TEXT_LENGTH
+        ? RESUME_TOO_LONG_MESSAGE
+        : RESUME_UPLOAD_AGAIN_MESSAGE,
+  };
 }
