@@ -973,7 +973,10 @@ export async function generateYcApplication(
                 }))
               : draft.claims,
           normalizedQuestions.indexOf(normalizedQuestions[index]!) + 1,
-          workflow ? draft.body : undefined,
+          // Two questions about one missing skill share the same honest sentence.
+          workflow && (!citedAnswers || draft.usedSources.length)
+            ? draft.body
+            : undefined,
         );
         validatedAnswers.push({
           questionId,

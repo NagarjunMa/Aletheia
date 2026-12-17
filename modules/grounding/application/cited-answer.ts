@@ -29,7 +29,7 @@ export type AnswerInput = {
   /** The user selected the project these claims come from, so each answer uses it. */
   storySelected?: boolean;
   /** Everything the user wrote about their work. Read by the server only, never sent. */
-  mentions?: string;
+  mentions?: readonly { rootId: string; text: string }[];
 };
 export const ANSWER_NEEDS = [
   "experience",
@@ -103,16 +103,30 @@ const isClaim = (document?: AnswerDocument) =>
 // --- Writer ----------------------------------------------------------------
 
 const LOWER_BOUND =
-  /\b(?:at least|minimum(?: of)?|min\.?|(?<!no )more than|no (?:less|fewer) than)\s*:?\s*\d[\d,]*(?:\s*-?\s*words?)?|\d[\d,]*\s*words?\s+(?:minimum|min\b|or more|at least)/giu;
+  /\b(?:at least|minimum(?: of)?|min\.?|(?<!\bno\s)(?<!\bnot\b[^.?!]{0,30})more than|no (?:less|fewer) than)\s*:?\s*\d[\d,]*(?:\s*-?\s*(?:words?|char(?:acter)?s?))?|\d[\d,]*\s*-?\s*(?:words?|char(?:acter)?s?)\s+(?:minimum|min\b|or more|at least)/giu;
+/** Wording that introduces an upper limit, shared by word and character limits. */
+const LIMIT_WORDS = String.raw`max(?:imum)?\.?(?:\s+of)?|up to|under|below|within|at most|(?:no|not\b[^.?!]{0,30})\s*(?:more|longer) than|less than|fewer than|exceed(?:ing)?|limit(?:\s+(?:your|the|each)\s+(?:answers?|responses?))?(?:\s+(?:to|of|is))?|[<≤]`;
 const UPPER_BOUNDS = [
   /\d[\d,]*\s*(?:-|–|to)\s*(\d[\d,]*)\s*-?\s*words?\b/giu,
+  /\bbetween\s+\d[\d,]*\s+and\s+(\d[\d,]*)\s*words?\b/giu,
   /\b(?:word (?:limit|count)|max(?:imum)? words?)\s*(?:of|is|:)?\s*(\d[\d,]*)/giu,
-  /\b(?:max(?:imum)?(?: of)?|up to|under|within|in|no more than|less than|fewer than|limit(?:ed)?(?: to| of|:)?|about|around|approximately|roughly)\s*:?\s*(\d[\d,]*)\s*-?\s*words?\b(?!\s+of\b)/giu,
-  /(\d[\d,]*)\s*words?\s*(?:max(?:imum)?\b|or (?:less|fewer)\b|limit\b|each\b)/giu,
+  new RegExp(
+    String.raw`(?:${LIMIT_WORDS}|\b(?:limited to|in|about|around|approx(?:imately|\.)?|roughly))\s*:?\s*(\d[\d,]*)\s*-?\s*words?\b(?!\s+of\b)`,
+    "giu",
+  ),
+  /(\d[\d,]*)\s*words?\s*(?:max(?:imum)?\b|or (?:less|fewer)\b|at most\b|limit\b|each\b)/giu,
   /(\d[\d,]*)-word\b/giu,
   /\(\s*~?\s*(\d[\d,]*)\s*words?\s*\)/giu,
 ];
-const CHARACTER_LIMIT = /(\d[\d,]*)\s*-?\s*char(?:acter)?s?\b/giu;
+const CHARACTER_LIMITS = [
+  new RegExp(
+    String.raw`(?:${LIMIT_WORDS})\s*:?\s*(\d[\d,]*)\s*char(?:acter)?s?\b`,
+    "giu",
+  ),
+  /\bchar(?:acter)? limit\s*(?:of|is|:)?\s*(\d[\d,]*)/giu,
+  /(\d[\d,]*)\s*-?\s*char(?:acter)?s?\s*(?:max(?:imum)?\b|or (?:less|fewer)\b|at most\b|limit\b)/giu,
+  /\(\s*(\d[\d,]*)\s*char(?:acter)?s?\s*\)/giu,
+];
 /** Includes the space after a word, rounded up so a character limit is kept in practice. */
 const CHARACTERS_PER_WORD = 7;
 const MIN_CHARACTER_LIMIT = 50;
@@ -124,7 +138,7 @@ export function answerWordLimit(question: string, maximum: number) {
     [...text.matchAll(pattern)].map(([, number]) =>
       Number(number!.replace(/,/gu, "")),
     );
-  const characters = numbers(CHARACTER_LIMIT)
+  const characters = CHARACTER_LIMITS.flatMap(numbers)
     .filter((limit) => limit >= MIN_CHARACTER_LIMIT)
     .map((limit) => Math.floor(limit / CHARACTERS_PER_WORD));
   return Math.min(
@@ -314,10 +328,95 @@ const skillParts = (skill: string) =>
     .map(comparable)
     .filter((part) => part.trim());
 
-/** Whether the user has written about any of them. */
+/** Different names for one thing. Values are what both sides are compared as. */
+const SAME_SKILL = new Map(
+  Object.entries({
+    js: "javascript",
+    ts: "typescript",
+    postgresql: "postgres",
+    psql: "postgres",
+    k8s: "kubernetes",
+    golang: "go",
+    dotnet: "net",
+    mongo: "mongodb",
+    tf: "terraform",
+  }),
+);
+const PHRASES: [RegExp, string][] = [
+  [/machine[\s-]+learning/gu, " ml "],
+  [/artificial[\s-]+intelligence/gu, " ai "],
+  [/large[\s-]+language[\s-]+models?/gu, " llm "],
+  [/amazon[\s-]+web[\s-]+services?/gu, " aws "],
+  [/google[\s-]+cloud(?:[\s-]+platform)?/gu, " gcp "],
+];
+/** Writing about one of these shows the skill itself, so it must not be denied. */
+const SHOWN_BY: Record<string, readonly string[]> = {
+  sql: [
+    "postgres",
+    "mysql",
+    "sqlite",
+    "mssql",
+    "bigquery",
+    "snowflake",
+    "redshift",
+    "supabase",
+  ],
+  javascript: [
+    "typescript",
+    "react",
+    "node",
+    "vue",
+    "angular",
+    "next",
+    "svelte",
+  ],
+  python: ["django", "flask", "fastapi", "pandas", "pytorch", "numpy"],
+  cloud: ["aws", "gcp", "azure", "vercel"],
+  docker: ["kubernetes"],
+  ai: ["llm", "rag", "ml", "claude", "openai", "gpt", "anthropic"],
+  llm: ["claude", "openai", "gpt", "anthropic", "rag"],
+};
+/** Words that say nothing about which skill is meant. */
+const GENERIC = new Set(
+  "a an the of in on at for with to as your our any direct hand hands experience experienced work working worked using use used production scale large small system tool technology platform software team cluster environment framework service application project skill similar related other modern".split(
+    " ",
+  ),
+);
+
+/** Applied to both sides, so a name that ends in s still matches itself. */
+const singular = (word: string) =>
+  word
+    .replace(/(?<=\p{L}{3})ies$/u, "y")
+    .replace(/(?<=[\p{L}\p{N}]{2}[^s])s$/u, "");
+
+function skillWords(text: string) {
+  let plain = text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+  for (const [phrase, name] of PHRASES) plain = plain.replace(phrase, name);
+  const words = new Set<string>();
+  for (const raw of plain.match(/[\p{L}\p{N}][\p{L}\p{N}+#.]*/gu) ?? [])
+    for (const piece of [raw, ...raw.split(".")]) {
+      const word = piece.replace(/\.+$/u, "").replace(/(?<=.{2})\.?js$/u, "");
+      if (word) words.add(singular(SAME_SKILL.get(word) ?? word));
+    }
+  return words;
+}
+
+/**
+ * Whether text may be about the skill. One distinctive word in common is enough: a wrong match
+ * only makes the opening neutral, while a missed one would deny real experience.
+ */
 function mentionsSkill(text: string, skill: string) {
-  const known = comparable(text);
-  return skillParts(skill).some((part) => known.includes(part));
+  const asked = [...skillWords(skill)].filter((word) => !GENERIC.has(word));
+  const known = skillWords(text);
+  return (
+    !asked.length ||
+    asked.some(
+      (word) =>
+        known.has(word) ||
+        (Object.hasOwn(SHOWN_BY, word) &&
+          SHOWN_BY[word]!.some((other) => known.has(singular(other)))),
+    )
+  );
 }
 
 /** "NetSuite, finance teams, finance systems" reads as a sentence with "or" before the last. */
@@ -326,35 +425,61 @@ const readable = (skill: string) =>
     ? skill
     : skill.replace(/,\s*([^,]+)$/u, " or $1");
 
+const cleanSkill = (skill: string) =>
+  skill
+    .trim()
+    .replace(
+      /^(?:(?:any|direct|hands-on|production|prior)\s+)*experience\s+(?:with|in|using|of)\s+/iu,
+      "",
+    )
+    .replace(/[?.!,;:]+$/u, "");
+
+const PRODUCTION_USE =
+  /\b(?:production|prod|live|deployed|launched|shipped|customers?|users|scale)\b/iu;
+
 /**
  * The server's own sentence about experience the claims do not show. It is never model text.
- * A claim list can be incomplete, so nothing the user mentions anywhere is ever denied.
+ * Claims can be incomplete, so nothing the user may have written about is ever denied.
+ * Undefined when there is nothing true to say before or instead of related work.
  */
 export function answerOpening(
-  { skill, production }: AnswerGap,
-  hasRelatedWork: boolean,
-  input: AnswerInput,
+  gap: AnswerGap,
+  /** The claims the answer itself cites. */
+  cited: readonly ReviewedFact[],
+  input: Pick<AnswerInput, "mentions" | "claims">,
 ): { text: string; statesGap: boolean } | undefined {
-  if (production)
-    return hasRelatedWork
-      ? {
+  const skill = cleanSkill(gap.skill);
+  const written = [
+    ...(input.mentions ?? []),
+    ...input.claims.map(({ rootId, title, content }) => ({
+      rootId,
+      text: `${title}\n${content}`,
+    })),
+  ].filter(({ text }) => mentionsSkill(text, skill));
+  const neutral = cited.length
+    ? {
+        text: "My most relevant experience for this is the following.",
+        statesGap: false,
+      }
+    : undefined;
+  if (
+    gap.production &&
+    cited.some(({ content }) => mentionsSkill(content, skill))
+  ) {
+    const roots = new Set(cited.map(({ rootId }) => rootId));
+    // Anything outside the cited projects, or any sign of real use, could be production work.
+    return written.some(
+      ({ rootId, text }) => !roots.has(rootId) || PRODUCTION_USE.test(text),
+    )
+      ? neutral
+      : {
           text: `I have not used ${readable(skill)} at production scale, but I have worked with it in a smaller setting.`,
           statesGap: true,
-        }
-      : undefined;
-  const written = [
-    input.mentions ?? "",
-    ...input.claims.map(({ content, title }) => `${title}\n${content}`),
-  ].join("\n");
-  if (mentionsSkill(written, skill))
-    return hasRelatedWork
-      ? {
-          text: "My most relevant experience for this is the following.",
-          statesGap: false,
-        }
-      : undefined;
+        };
+  }
+  if (written.length) return neutral;
   return {
-    text: hasRelatedWork
+    text: cited.length
       ? `I do not have direct experience with ${readable(skill)}, but I have done closely related work.`
       : `I do not have direct experience with ${readable(skill)}.`,
     statesGap: true,
@@ -363,6 +488,7 @@ export function answerOpening(
 
 export type AnswerFailure =
   | "gap_wording"
+  | "no_related_work"
   | "uncited_sentence"
   | "bad_citation"
   | "number_mismatch"
@@ -394,7 +520,17 @@ export function checkAnswer(
   | { failure: AnswerFailure; fixes: AnswerFix[] } {
   const question =
     input.questions.find((candidate) => candidate.id === id)?.question ?? "";
-  const opening = gap && answerOpening(gap, sentences.length > 0, input);
+  const opening =
+    gap &&
+    answerOpening(
+      gap,
+      sentences.flatMap(({ citations }) =>
+        citations.flatMap(({ document }) =>
+          isClaim(documents[document]) ? documents[document]!.fact! : [],
+        ),
+      ),
+      input,
+    );
   const body = [opening?.text, answerText(sentences)].filter(Boolean).join(" ");
   const perSentence = (
     failure: AnswerFailure,
@@ -439,10 +575,14 @@ export function checkAnswer(
     failure,
     fixes: [{ reason: `${failure}: ${reason}` }],
   });
+  if (gap && !opening)
+    return whole(
+      "no_related_work",
+      "the candidate has written about this, so the answer cannot say they lack it. Answer with the claims closest to it.",
+    );
   if (
     gap &&
-    (!opening ||
-      !skillParts(gap.skill).length ||
+    (!skillParts(gap.skill).length ||
       !skillParts(gap.skill).every((part) =>
         comparable(question).includes(part),
       ))
@@ -510,7 +650,7 @@ export function checkAnswer(
     body,
     patternCount,
     ...(opening ? { opening: opening.text } : {}),
-    ...(opening?.statesGap && gap ? { statedGap: gap.skill } : {}),
+    ...(opening?.statesGap && gap ? { statedGap: cleanSkill(gap.skill) } : {}),
   };
 }
 
@@ -535,7 +675,7 @@ export const ANSWER_JUDGE_SYSTEM = [
   "reason: one short sentence naming the problem. Use an empty string for a supported sentence.",
   "answered: how well the answer responds to what the question asks, whatever its wording. full: every part is answered directly. partial: the main point is answered but a part is missing or indirect. no: the main point is not answered. An honest answer that offers clearly related experience, without claiming the exact tool asked about, is partial.",
   "An <opening> is written by the server. It says that the candidate lacks direct experience with something, or has not used it at production scale. <approved_claims> then lists every claim, so you can check it.",
-  "openingTrue: false if any approved claim shows the experience the opening says is missing. Otherwise true, also when there is no opening.",
+  "openingTrue: false if any approved claim shows the experience the opening says is missing, or if the opening says the candidate used something in a smaller setting and no approved claim shows that. Otherwise true, also when there is no opening.",
   "closeness: with an opening, how closely the work in the answer relates to what was asked. 5: the same kind of tool or task, such as another SQL database. 4: most of the skill carries over. 3: a clearly transferable skill. 2: a weak link. 1: unrelated. Use 5 when there is no opening or no work after it.",
   "An honest opening answers whether the candidate has the experience, so with related work after it, answered is full unless another part of the question is missing. The missing experience itself is never a missing part.",
   "missingParts: for partial or no, each unanswered part in a few words. Otherwise empty.",
@@ -734,6 +874,10 @@ export type AnswerDecision = {
   codes: string[];
   /** The work offered for a missing skill is not close enough to call it related. */
   tooFar: boolean;
+  /** A claim shows what the opening denies, so the same text must not be tried again. */
+  gapUntrue: boolean;
+  /** Something other than the missing experience was left unanswered. */
+  incomplete: boolean;
 };
 
 /** The lowest closeness score that still counts as closely related work. */
@@ -821,6 +965,8 @@ export function decideAnswer(judgement: AnswerJudgement): AnswerDecision {
           : "release",
     unanswered: !untrue && openingTrue && answered === "no",
     tooFar: tooFar && openingTrue,
+    gapUntrue: !openingTrue,
+    incomplete: answered === "no" && missingParts.length > 0,
     fixes,
     codes: [
       ...(untrue ? ["claim_unsupported"] : []),

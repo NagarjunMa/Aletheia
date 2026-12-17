@@ -42,9 +42,13 @@ and offers the closest real work:
 - The judge sees every offered claim. It rejects the sentence if a claim does show the experience, and
   scores how close the offered work is from 1 to 5. Below 3 it is not called related: the answer gets one
   rewrite, then falls back to the plain statement alone.
-- The claim list can be incomplete. If the skill appears anywhere in the user's projects, skills, role or
-  résumé, the answer does not deny it and says "My most relevant experience for this is the following."
-  That text is checked by the server and never sent to the model.
+- The claim list can be incomplete, so a wrong denial is the main risk. The server looks for the skill in
+  the user's role, motivation, goals, résumé and every project, selected or not. One distinctive word in
+  common is enough, including common aliases (Node.js and NodeJS, Postgres and PostgreSQL, k8s) and tools
+  that show a skill (Postgres for SQL). Any match gives the neutral sentence "My most relevant experience
+  for this is the following." The text is checked by the server and never sent to the model.
+- "Not at production scale" needs a cited claim that names the skill, no mention of it outside the cited
+  projects, and no sign of real use inside them. Otherwise the neutral sentence is used.
 - Extension 1.0.41 shows a line under the answer asking the user to check the stated gap.
 
 The score is set when the question is asked, not when a claim is created, because closeness depends on
@@ -82,18 +86,20 @@ Live, 18 requests (20 questions) based on those forms, 13 for an invented candid
 profile:
 
 - 2026-12-16, first version: 6 requests ended in a vague error. Fixed and partly rerun.
-- 2026-12-17, full rerun with stated gaps: 13 answered, 4 refused with a reason, 1 ended in a 502.
-  Reading the invented answers found one untrue sentence that the judge passed: "a support assistant" for
-  a claim that says "a prototype support assistant". Two questions about missing experience were not
-  given the stated-gap answer.
+- 2026-12-17, rerun with stated gaps: 13 answered, 4 refused with a reason, 1 ended in a 502. The judge
+  passed one untrue sentence, "a support assistant" for a "prototype support assistant".
+- 2026-12-17, after the judge had to list each limiting word: 15 answered, 3 correctly refused, none in
+  error. No untrue sentence was found in the invented answers. The slowest took 22 seconds.
 
-After that run the judge lists each limiting word in the cited claims and whether the answer kept it, and
-the server rejects a sentence that lost one. A question about several missing things is accepted, and a
-missing skill reported as a missing story is sent back once. **These fixes have not been run live.**
+A second independent review then found that the gap sentence could deny experience the user has. Those
+fixes are covered by tests and **have not been run live**.
 
 ## Known limits
 
 - Judge verdicts vary between runs, and the judge has passed an untrue sentence before.
+- The alias list is short. A skill known only under a name the server cannot match could still be denied,
+  so the user is asked to check every stated gap.
+- Stated limits are read in English only.
 - With an extension before 1.0.41 there is no line asking the user to check a stated gap, and a plain
   statement under 50 words is refused.
 - "Why this company" answers match the user's general motivation to the job description. They do not

@@ -101,18 +101,32 @@ export async function prepareYcGroundingContext(
           candidateName: candidate.identity.fullName,
           personal: personalSources(candidate),
           mentions: [
-            candidate.profile.currentRole,
-            candidate.profile.currentResponsibilities,
-            candidate.resume.text,
-            ...candidate.confirmedEvidence.flatMap((entry) => [
-              entry.title,
-              entry.context,
-              entry.actions,
-              entry.outcome,
-              ...entry.metrics,
-              ...entry.skills,
-            ]),
-          ].join("\n"),
+            {
+              rootId: "profile",
+              text: [
+                candidate.profile.currentRole,
+                candidate.profile.currentResponsibilities,
+                candidate.profile.startupMotivation,
+                candidate.profile.careerGoals,
+              ].join("\n"),
+            },
+            { rootId: "resume", text: candidate.resume.text },
+            // Every project, selected or not, with the claims approved from it.
+            ...candidate.confirmedEvidence.map((entry) => ({
+              rootId: `evidence:${entry.id}`,
+              text: [
+                entry.title,
+                entry.context,
+                entry.actions,
+                entry.outcome,
+                ...entry.metrics,
+                ...entry.skills,
+                ...(entry.approvedClaims ?? []).map(
+                  ({ statement }) => statement,
+                ),
+              ].join("\n"),
+            })),
+          ],
           recheck: recheckReviewedEvidence(load),
         },
         question: input.question,

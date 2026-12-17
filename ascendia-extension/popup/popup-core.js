@@ -671,11 +671,13 @@ export function applicationMetadata(output) {
 export function projectStoredApplication(output) {
   const parsed = parseGenerationResponse(output);
   const answers = parsed.answers?.map(
-    ({ questionId, body, word_count, character_count }) => ({
+    ({ questionId, body, word_count, character_count, statedGap }) => ({
       questionId,
       body,
       word_count,
       character_count,
+      // The reopened answer still states the gap, so it still needs checking.
+      ...(statedGapNotice({ statedGap }) ? { statedGap } : {}),
     }),
   );
   const body = answers
