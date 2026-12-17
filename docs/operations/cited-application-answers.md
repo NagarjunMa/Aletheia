@@ -78,23 +78,24 @@ design. Many had several parts and some stated a length. This is one hiring syst
 
 ## Evidence
 
-Live on 2026-12-16: 18 requests (20 questions) based on those forms, 13 for an invented candidate and 5
-with one real profile, then the affected ones again after each round of fixes ($0.80 in total).
+Live, 18 requests (20 questions) based on those forms, 13 for an invented candidate and 5 with one real
+profile:
 
-- With the latest result for each request, 12 were answered and 6 were refused with a specific reason.
-  None ended in a 502; the first round had 6.
-- The invented answers were read against their claims. The judge had passed two small changes, "the
-  finance team" to "finance teams" and "wrote" to "write" and "maintained". The rules now name both,
-  and the rerun kept the claims' wording.
-- One question took 4 to 24 seconds.
+- 2026-12-16, first version: 6 requests ended in a vague error. Fixed and partly rerun.
+- 2026-12-17, full rerun with stated gaps: 13 answered, 4 refused with a reason, 1 ended in a 502.
+  Reading the invented answers found one untrue sentence that the judge passed: "a support assistant" for
+  a claim that says "a prototype support assistant". Two questions about missing experience were not
+  given the stated-gap answer.
 
-The fixes made after the independent review are covered by tests and have not been run live.
+After that run the judge lists each limiting word in the cited claims and whether the answer kept it, and
+the server rejects a sentence that lost one. A question about several missing things is accepted, and a
+missing skill reported as a missing story is sent back once. **These fixes have not been run live.**
 
 ## Known limits
 
-- No single live run covers the final version. Judge verdicts vary between runs.
-- The stated-gap answers have not been run live. With an extension before 1.0.41 there is no line asking
-  the user to check them, and a plain statement under 50 words is refused.
+- Judge verdicts vary between runs, and the judge has passed an untrue sentence before.
+- With an extension before 1.0.41 there is no line asking the user to check a stated gap, and a plain
+  statement under 50 words is refused.
 - "Why this company" answers match the user's general motivation to the job description. They do not
   contain a personal reason for that company.
 - One question that needs the user's input stops the whole batch until it is skipped or supported.

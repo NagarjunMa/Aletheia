@@ -4531,6 +4531,7 @@ describe("cited application answers", () => {
             sentences: [
               {
                 index: 0,
+                limits: [],
                 verdict: "supported",
                 reason: "",
                 missingQualifier: null,
