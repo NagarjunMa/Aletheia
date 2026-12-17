@@ -16,6 +16,7 @@ import {
   getApplicationEvidenceGuidance,
   isAuthError,
   validateGenerationInput,
+  projectStoredApplication,
   statedGapNotice,
 } from "./popup-core.js";
 
@@ -1128,6 +1129,26 @@ describe("ALE-79 LinkedIn warning presentation", () => {
       ).warningTitle,
     ).toBeUndefined();
   });
+});
+
+it("keeps a stated gap when an application answer is stored and reopened", () => {
+  const body = "I do not have direct experience with Snowflake.";
+  const stored = projectStoredApplication({
+    category: "yc_application",
+    body,
+    answers: [
+      {
+        questionId: "q1",
+        question: "Have you used Snowflake?",
+        body,
+        word_count: 8,
+        character_count: body.length,
+        statedGap: "Snowflake",
+      },
+    ],
+  });
+  expect(stored.answers[0].statedGap).toBe("Snowflake");
+  expect(statedGapNotice(stored.answers[0])).toContain("Snowflake");
 });
 
 describe("statedGapNotice", () => {

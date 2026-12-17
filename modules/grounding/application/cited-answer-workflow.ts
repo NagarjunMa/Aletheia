@@ -32,7 +32,7 @@ export const CITED_ANSWER_VERSION = "cited-answer-1";
 const RELEASE_RESERVE_MS = 3_000;
 const MIN_OPTIONAL_REWRITE_MS = 8_000;
 /** Admission accepts at most 8,000 output tokens for one call. */
-const judgeTokens = (answers: number) => Math.min(8_000, 500 + answers * 900);
+const judgeTokens = (answers: number) => Math.min(8_000, 500 + answers * 1_300);
 
 /** Questions that cannot be answered honestly from what the user has saved. */
 export class CitedAnswerGap extends Error {
@@ -190,8 +190,10 @@ export async function runCitedAnswers(
       const checked = checkAnswer(item, documents, answer, input.assertFraming);
       if (!("failure" in checked)) return [{ ...item, ...checked }];
       record(item.id, "rewrite", [checked.failure]);
-      state.need = "detail";
+      state.need =
+        checked.failure === "no_related_work" ? "experience" : "detail";
       state.modelFault = ![
+        "no_related_work",
         "no_candidate_source",
         "selected_story",
         "too_short",
@@ -255,7 +257,7 @@ export async function runCitedAnswers(
       } else if (!state.ready) {
         state.need = "detail";
         const sentences =
-          again || decision.unanswered || decision.tooFar
+          again || decision.unanswered || decision.tooFar || decision.gapUntrue
             ? undefined
             : repairedVersion(draft.sentences, judgement, documents);
         const checked =
@@ -279,7 +281,12 @@ export async function runCitedAnswers(
           };
       }
       // The judge confirmed the gap, so the plain statement of it is true on its own.
-      if (decision.tooFar && draft.gap && !state.ready) {
+      if (
+        decision.tooFar &&
+        !decision.incomplete &&
+        draft.gap &&
+        !state.ready
+      ) {
         const plain = checkAnswer(
           { id: draft.id, sentences: [], gap: draft.gap },
           documents,

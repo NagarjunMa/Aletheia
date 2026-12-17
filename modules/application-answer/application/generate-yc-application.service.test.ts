@@ -4612,6 +4612,72 @@ describe("cited application answers", () => {
     expect(body.answers[1]).not.toHaveProperty("statedGap");
   });
 
+  it("accepts the same plain gap for two questions", async () => {
+    for (const flag of [
+      "REVIEWED_DRAFTS_ENABLED",
+      "REVIEWED_WRITER_VERIFIER_ENABLED",
+      "CITED_ANSWERS_ENABLED",
+    ])
+      vi.stubEnv(flag, "true");
+    const empty = (id: string) => ({
+      ...judgeReply.content[0]!.input.answers[0]!,
+      id,
+      sentences: [],
+      closeness: 5,
+    });
+    try {
+      const response = await generateYcApplication(
+        {
+          caller,
+          request: {
+            category: "yc_application",
+            questions: [
+              "Have you used Snowflake before?",
+              "Describe your Snowflake work.",
+            ],
+            jd: job,
+          },
+          answerContract: applicationAnswerContract("1.0.41"),
+          corsHeaders: {},
+          applicationBaseUrl: "https://aletheia.live",
+        },
+        dependencies({
+          prepareGrounding: (input) =>
+            prepareYcGroundingContext(input, {
+              loadCandidateData: async () => candidate as never,
+              recordGrounding: () => {},
+            }),
+          continueAttempt: vi.fn().mockResolvedValue({ allowed: true }),
+          createCitedMessage: vi
+            .fn()
+            .mockResolvedValueOnce({
+              stop_reason: "end_turn",
+              usage,
+              content: [
+                plain(
+                  '<answer id="q1" lacks="Snowflake"></answer><answer id="q2" lacks="Snowflake"></answer>',
+                ),
+              ],
+            })
+            .mockResolvedValueOnce({
+              ...judgeReply,
+              content: [
+                {
+                  ...judgeReply.content[0]!,
+                  input: { answers: [empty("q1"), empty("q2")] },
+                },
+              ],
+            }),
+        }),
+      );
+      const body = await response.json();
+      expect(response.status, JSON.stringify(body)).toBe(200);
+      expect(body.answers).toHaveLength(2);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("names the missing opinion, refunds, and lets the question be skipped", async () => {
     const { response, body, deps } = await run("1.0.41", "opinion");
     expect(response.status).toBe(422);

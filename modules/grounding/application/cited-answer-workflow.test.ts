@@ -3,7 +3,7 @@ import {
   candidateEvidenceInputSchema,
   candidateProfileInputSchema,
 } from "@/lib/candidate-profile/schema";
-import { answerWordLimit } from "./cited-answer";
+import { answerOpening, answerWordLimit } from "./cited-answer";
 import {
   CitedAnswerGap,
   citedAnswersApply,
@@ -568,8 +568,8 @@ describe("experience the claims do not show", () => {
   const OPENING =
     "I do not have direct experience with Snowflake, but I have done closely related work.";
   const related: Part = { id: "q1", lacks: "Snowflake", lines: [say(SQL)] };
-  const withMentions = (mentions: string) => ({
-    evidence: { ...evidenceOf().evidence, mentions },
+  const withMentions = (text: string, rootId = "resume") => ({
+    evidence: { ...evidenceOf().evidence, mentions: [{ rootId, text }] },
   });
 
   it("says so plainly and offers the closest real work", async () => {
@@ -581,6 +581,142 @@ describe("experience the claims do not show", () => {
     expect(prompt).toContain(`<opening>${OPENING}</opening>`);
     // The judge needs every claim to know that none shows it.
     expect(prompt).toContain(`<claim project="Support agent">${AGENT}</claim>`);
+  });
+
+  const PRODUCTION = "Do you have production experience with SQL?";
+  const small = write({ id: "q1", lacksProduction: "SQL", lines: [say(SQL)] });
+  it.each([
+    ["the résumé", "resume", "Operated SQL databases for 3 years."],
+    ["another project", "evidence:other", "I ran SQL services for 40 teams."],
+    [
+      "the same project",
+      "evidence:ledger",
+      "The SQL checks run in production.",
+    ],
+  ])(
+    "never denies production use that %s may show",
+    async (_name, rootId, text) => {
+      const { result } = run(
+        [PRODUCTION],
+        [small, judge()],
+        withMentions(text, rootId),
+      );
+      const [answer] = (await result).drafts;
+      expect(answer!.body).toBe(
+        `My most relevant experience for this is the following. ${SQL}`,
+      );
+      expect(answer!.statedGap).toBeUndefined();
+    },
+  );
+
+  it("never invents a smaller setting for a skill no cited claim names", async () => {
+    const { result } = run(
+      ["Have you run Kafka in production?"],
+      [
+        write({ id: "q1", lacksProduction: "Kafka", lines: [say(SQL)] }),
+        judge(),
+      ],
+    );
+    expect((await result).drafts[0]!.body).toBe(
+      `I do not have direct experience with Kafka, but I have done closely related work. ${SQL}`,
+    );
+  });
+
+  it.each([
+    ["Node.js", "NodeJS"],
+    ["Node", "Node.js"],
+    ["JS", "JavaScript"],
+    ["JavaScript", "JS"],
+    ["PostgreSQL", "Postgres"],
+    ["Postgres", "PostgreSQL"],
+    ["SQL", "reports in Postgres"],
+    ["React", "ReactJS"],
+    ["React.js", "React"],
+    [".NET", "ASP.NET Core"],
+    ["C#/.NET", "C#"],
+    ["Kubernetes", "k8s"],
+    ["Golang", "services in Go"],
+    ["machine learning", "ML models"],
+    ["ML", "machine-learning models"],
+    ["cloud technologies", "cloud technology"],
+    ["production Kubernetes", "Kubernetes"],
+    ["Kafka clusters", "Kafka"],
+    ["experience with Snowflake", "Built pipelines in Snowflake"],
+    ["De\u0301veloppement", "D\u00e9veloppement web"],
+    ["large systems", "nothing in common"],
+  ])("does not deny %j when the user wrote %j", (skill, text) => {
+    const opening = answerOpening({ skill, production: false }, [], {
+      mentions: [{ rootId: "resume", text }],
+      claims: [],
+    });
+    expect(opening).toBeUndefined();
+  });
+
+  it.each([
+    ["Snowflake", "I wrote reports in Postgres."],
+    ["Kubernetes", "I wrote Go services."],
+    ["C++", "I wrote C# services."],
+  ])("still states a real gap: %j against %j", (skill, text) => {
+    expect(
+      answerOpening({ skill, production: false }, [], {
+        mentions: [{ rootId: "resume", text }],
+        claims: [],
+      })?.text,
+    ).toBe(`I do not have direct experience with ${skill}.`);
+  });
+
+  it("does not retry a gap the judge called false", async () => {
+    const wrong = { openingTrue: false };
+    const { result, calls } = run(
+      [SNOWFLAKE],
+      [
+        write(related),
+        judge({ q1: wrong }),
+        write(related),
+        judge({ q1: wrong }),
+      ],
+    );
+    await expect(result).rejects.toBeInstanceOf(CitedAnswerGap);
+    expect(String(calls[3]!.content)).not.toContain('<answer id="q1b">');
+  });
+
+  it("asks the user when the skill is mentioned but no work is close", async () => {
+    const empty = write({ ...related, lines: [] } as Part);
+    const { result } = run(
+      [SNOWFLAKE],
+      [empty, empty],
+      withMentions("Snowflake"),
+    );
+    const error = await result.catch((caught) => caught);
+    expect(error.gaps).toEqual([{ questionNumber: 1, need: "experience" }]);
+  });
+
+  it("does not answer half a question with only the gap", async () => {
+    const half = judge({
+      q1: { closeness: 1, answered: "no", missingParts: ["why this job"] },
+    });
+    const { result } = run(
+      ["Have you used Snowflake, and why this job?"],
+      [write(related), half, write(related), half],
+    );
+    await expect(result).rejects.toBeInstanceOf(CitedAnswerGap);
+  });
+
+  it("cleans the named skill, and calls only real work related", async () => {
+    const { result } = run(
+      [SNOWFLAKE],
+      [
+        write({
+          id: "q1",
+          lacks: "experience with Snowflake",
+          lines: [say(MOTIVATION)],
+        }),
+        judge(),
+      ],
+    );
+    expect((await result).drafts[0]!.body).toBe(
+      `I do not have direct experience with Snowflake. ${MOTIVATION}`,
+    );
   });
 
   it("separates a missing skill from one used below production scale", async () => {
@@ -850,6 +986,22 @@ describe("answer length", () => {
     ["Why us? (80 words)", 80],
     ["How would you index 1,000,000 words of text?", 200],
     ["Why us? Limit: 350 characters", 50],
+    ["Between 50 and 100 words", 100],
+    ["at most 100 words", 100],
+    ["100 words at most", 100],
+    ["Do not write more than 100 words", 100],
+    ["Please do not exceed 100 words", 100],
+    ["no longer than 100 words", 100],
+    ["below 100 words", 100],
+    ["Limit your answer to 100 words", 100],
+    ["Why us? (max. 100 words)", 100],
+    ["Why us? (approx. 100 words)", 100],
+    ["Why us? \u2264100 words", 100],
+    ["Why us? <100 words", 100],
+    ["Why us? (350 characters max)", 50],
+    ["Why us? 200 character minimum", 200],
+    ["How do you send 160-character SMS at scale?", 200],
+    ["How do you index a column limited to 255 characters?", 200],
   ])("reads the limit in %j", (question, limit) => {
     expect(answerWordLimit(question, 200)).toBe(limit);
   });
