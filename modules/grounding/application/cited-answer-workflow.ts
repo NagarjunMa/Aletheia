@@ -126,6 +126,7 @@ export async function runCitedAnswers(
     words: input.words,
     storySelected: input.evidence.requiredRoots.length > 0,
     ...(input.evidence.mentions ? { mentions: input.evidence.mentions } : {}),
+    ...(input.evidence.skills ? { skills: input.evidence.skills } : {}),
   };
   const documents = answerDocuments(answer);
   const progress = new Map<string, Progress>(
@@ -227,7 +228,12 @@ export async function runCitedAnswers(
         input.provider({
           ...options,
           system: ANSWER_JUDGE_SYSTEM,
-          content: answerJudgePrompt(items, documents, input.questions),
+          content: answerJudgePrompt(
+            items,
+            documents,
+            input.questions,
+            answer.skills,
+          ),
           tool: answerJudgeTool,
           maxTokens: judgeTokens(items.length),
           temperature: 0,

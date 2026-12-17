@@ -883,6 +883,40 @@ describe("another skill of the same kind", () => {
     expect(content).toContain('related_claims=\\"c1\\"');
   });
 
+  it("uses a skill the user listed on the cited project, and shows it to the judge", async () => {
+    const { result, calls } = run(
+      ["Do you have experience with Java?"],
+      [write({ ...answer, lacks: "Java", lines: [say(SQL)] } as Part), judge()],
+      {
+        evidence: {
+          ...evidenceOf().evidence,
+          skills: { "evidence:ledger": ["TypeScript", "Postgres"] },
+        } as never,
+      },
+    );
+    expect((await result).drafts[0]!.body).toBe(
+      `I do not have direct experience with Java, but I have worked with TypeScript, another backend technology. ${SQL}`,
+    );
+    expect(JSON.stringify(calls[0]!.content)).toContain("related_claims");
+    expect(String(calls[1]!.content)).toContain(
+      '<claim project="Ledger checks" skills="TypeScript, Postgres">',
+    );
+  });
+
+  it("never names a skill listed only on another project", async () => {
+    const { result } = run(
+      ["Do you have experience with Java?"],
+      [write({ ...answer, lacks: "Java", lines: [say(SQL)] } as Part), judge()],
+      {
+        evidence: {
+          ...evidenceOf().evidence,
+          skills: { "evidence:agent": ["TypeScript"] },
+        } as never,
+      },
+    );
+    expect((await result).drafts[0]!.body).toContain("closely related work");
+  });
+
   it("names a skill only when the answer cites a claim that shows it", async () => {
     const { result } = run(
       [PYTHON],
