@@ -36,6 +36,12 @@ and offers the closest real work:
 > I do not have direct experience with Snowflake, but I have done closely related work. I wrote SQL
 > reports in Postgres ...
 
+- When the missing skill and a skill named in a cited claim are of the same kind, the sentence says so:
+  "I do not have direct experience with Python, but I have worked with Node.js, another backend
+  technology." The kinds come from one map, `modules/grounding/domain/skill-categories.ts`, used for both
+  the question and the claims. Claims of the same kind are also offered to the writer first. A skill that
+  is not in the map gets the general sentence.
+- When a question asks about the required stack without naming it, the skills come from the job.
 - The server writes the first sentence, never the model. When claims show the skill only as a prototype,
   pilot or test and the question asks for production, it says "I have not used X at production scale, but
   I have worked with it in a smaller setting."
@@ -51,8 +57,8 @@ and offers the closest real work:
   projects, and no sign of real use inside them. Otherwise the neutral sentence is used.
 - Extension 1.0.41 shows a line under the answer asking the user to check the stated gap.
 
-The score is set when the question is asked, not when a claim is created, because closeness depends on
-the question. It needs no new claim data.
+The score and the kind of skill are worked out when the question is asked, not when a claim is created:
+the skill asked about comes from the job. Existing claims need no change.
 
 ## Length
 

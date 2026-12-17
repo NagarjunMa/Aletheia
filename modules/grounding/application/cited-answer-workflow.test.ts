@@ -841,6 +841,86 @@ describe("experience the claims do not show", () => {
   });
 });
 
+describe("another skill of the same kind", () => {
+  const NODE = "I built a Node.js service that syncs supplier prices.";
+  const PYTHON = "Do you have experience with Python?";
+  const filler = Array.from(
+    { length: 20 },
+    (_, index) => `I wrote onboarding guide ${index} with experience notes.`,
+  );
+  function nodeEvidence() {
+    const { evidence } = evidenceOf();
+    const fact = (content: string, index: number) => ({
+      statement: {
+        ...evidence.claims![0]!.statement,
+        id: `evidence:p${index}.fact.c`,
+        rootId: `evidence:p${index}`,
+        title: `Project ${index}`,
+        content,
+      },
+    });
+    return {
+      ...evidence,
+      claims: [...filler, NODE].map(fact),
+      recheck: vi.fn(),
+    };
+  }
+  const answer: Part = { id: "q1", lacks: "Python", lines: [say(NODE)] };
+
+  it("names the skill the user has and what both are", async () => {
+    const { result, calls } = run([PYTHON], [write(answer), judge()], {
+      evidence: nodeEvidence() as never,
+    });
+    const [draft] = (await result).drafts;
+    expect(draft!.body).toBe(
+      `I do not have direct experience with Python, but I have worked with Node.js, another backend technology. ${NODE}`,
+    );
+    expect(draft!.statedGap).toBe("Python");
+    // The related claim is offered first and pointed out, though it shares no word.
+    const content = JSON.stringify(calls[0]!.content);
+    expect(content).toContain('"title":"claim:c1"');
+    expect(content).toContain(NODE);
+    expect(content).toContain('related_claims=\\"c1\\"');
+  });
+
+  it("names a skill only when the answer cites a claim that shows it", async () => {
+    const { result } = run(
+      [PYTHON],
+      [write({ ...answer, lines: [say(filler[0]!)] } as Part), judge()],
+      { evidence: nodeEvidence() as never },
+    );
+    expect((await result).drafts[0]!.body).toContain(
+      "but I have done closely related work.",
+    );
+  });
+
+  it("reads the stack from the job when the question names no skill", async () => {
+    const run2 = (question: string) =>
+      runCitedAnswers({
+        questions: [{ id: "q1", question }],
+        jobDescription: "Requirements: strong Python. Finance domain.",
+        evidence: nodeEvidence() as never,
+        words: { minimum: 1, maximum: 200 },
+        writerTokens: 2_000,
+        deadline: performance.now() + 60_000,
+        logger: { info: vi.fn(), warn: vi.fn() } as never,
+        admit: async () => ({ allowed: true }) as never,
+        provider: vi
+          .fn()
+          .mockImplementationOnce(async (call) => write(answer)(call))
+          .mockImplementationOnce(async (call) =>
+            call.tool ? judge()(call) : write(answer)(call),
+          ) as never,
+      });
+    const { drafts } = await run2(
+      "Have you worked with our required tech stack?",
+    );
+    expect(drafts[0]!.body).toContain("another backend technology");
+    // A question that names another skill must not be answered about Python.
+    await expect(run2("Have you used Kubernetes?")).rejects.toThrow();
+  });
+});
+
 describe("independent review regressions", () => {
   const OPINION = "What is your view on agents?";
 
