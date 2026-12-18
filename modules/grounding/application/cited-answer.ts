@@ -306,7 +306,7 @@ export function answerWriterContent(
  * Drops sentences that cite nothing, such as "That is exactly what I want", when cited ones
  * remain. They state no source, and the judge only ever sees the text that is left.
  */
-function withoutFiller(sentences: CitedSentence[]): CitedSentence[] {
+export function withoutFiller(sentences: CitedSentence[]): CitedSentence[] {
   const cited = sentences.filter(({ citations }) => citations.length);
   if (!cited.length) return sentences;
   let paragraph = false;
