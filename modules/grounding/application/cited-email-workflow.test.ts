@@ -267,6 +267,29 @@ describe("cited first emails", () => {
     expect(calls).toHaveLength(2);
   });
 
+  it("keeps at most two pointers in InMail and asks for a fixed closing", async () => {
+    const three = write(
+      { opening: [say(OPENING)] },
+      { pointer: "Proficient in SQL", lines: [say(SQL)] },
+      { pointer: "Experience with LLMs", lines: [say(AGENT)] },
+      { pointer: "AI agents for finance teams", lines: [say(MOTIVATION, SQL)] },
+      { closing: [say(CLOSING, OPENING)] },
+    );
+    const { result, calls } = run([three, judge()], {
+      category: "linkedin_inmail",
+      signature: "",
+      words: { minimum: 20, maximum: 120 },
+    });
+    expect((await result).drafts[0]!.body.match(/^- /gmu)).toHaveLength(2);
+    const instructions = JSON.stringify(calls[0]!.content);
+    expect(instructions).toContain("One to 2 <pointer");
+    expect(instructions).toContain("at most 30 words, in exactly this shape");
+    expect(instructions).toContain(
+      "I would be grateful for the chance to help with",
+    );
+    expect(calls[1]!.system).toMatch(/I bring <summary>/u);
+  });
+
   it("drops the last pointer when the message is too long", async () => {
     const { result, calls } = run([good, judge()], {
       category: "linkedin_inmail",
