@@ -236,6 +236,63 @@ describe("cited first emails", () => {
     expect((await result).drafts[0]!.body).not.toContain("Dana Sample");
   });
 
+  it("drops a filler sentence that cites nothing, and judges what is left", async () => {
+    const reply = write(
+      { opening: [say(OPENING)] },
+      { pointer: "Proficient in SQL", lines: [say(SQL)] },
+      {
+        closing: [
+          { text: "That work above is what I bring." },
+          say(CLOSING, OPENING),
+        ],
+      },
+    );
+    const { result, calls } = run([reply, judge()]);
+    expect((await result).drafts[0]!.body).not.toContain("work above");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("drops a bad pointer and keeps the good ones, without a rewrite", async () => {
+    const reply = write(
+      { opening: [say(OPENING)] },
+      { pointer: "Proficient in SQL", lines: [say(SQL)] },
+      { pointer: "Ten years of Rust", lines: [say(AGENT)] },
+      { pointer: "Experience with LLMs", lines: [say(MOTIVATION)] },
+      { closing: [say(CLOSING, OPENING)] },
+    );
+    const { result, calls } = run([reply, judge()]);
+    const { body } = (await result).drafts[0]!;
+    expect(body).toContain(`- Proficient in SQL: ${SQL}`);
+    expect(body).not.toMatch(/Rust|Experience with LLMs/u);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("drops the last pointer when the message is too long", async () => {
+    const { result, calls } = run([good, judge()], {
+      category: "linkedin_inmail",
+      signature: "",
+      words: { minimum: 20, maximum: 62 },
+    });
+    const { body } = (await result).drafts[0]!;
+    expect(body).toContain("Proficient in SQL");
+    expect(body).not.toContain("Experience with LLMs");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("lists every problem in one rewrite", async () => {
+    const bad = write(
+      { opening: [say(OPENING)] },
+      { pointer: "Ten years of Rust", lines: [say(SQL)] },
+      { closing: [say(CLOSING, OPENING)] },
+    );
+    const { result, calls } = run([bad, good, judge()], {
+      words: { minimum: 40, maximum: 45 },
+    });
+    await result.catch(() => undefined);
+    const fixes = JSON.stringify(calls[1]!.content);
+    expect(fixes).toContain("pointer_requirement");
+  });
+
   it.each([
     [
       "a requirement the job never states",

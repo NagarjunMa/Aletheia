@@ -30,6 +30,10 @@ The judge (the application judge with email rules) checks every sentence and eac
 with its requirement, and that the message does its job. One rewrite is allowed; a true first draft is
 sent if an optional rewrite fails. Approvals are rechecked on the exact message before release.
 
+The server drops a sentence that cites nothing, drops a pointer whose label is not in the job or that
+does not use one approved claim word for word, and drops the last pointer while the message is too long.
+A rewrite lists every problem at once.
+
 ## Outcomes
 
 | Finding                              | Result                                    |
@@ -40,7 +44,8 @@ sent if an optional rewrite fails. Approvals are rechecked on the exact message 
 
 ## Known limits
 
-- Not measured live.
+- Live on 2026-12-18, the first version sent none of 6 emails: the checks refused a whole email for one
+  filler sentence, one bad pointer or extra length. Fixed as above; not yet rerun.
 - Follow-ups keep the old writer.
 - The subject line is fixed.
 
