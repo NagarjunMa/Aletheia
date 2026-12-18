@@ -2,6 +2,7 @@ import {
   collectReviewedEvidence,
   ReviewedContextTooLargeError,
   reviewedDraftsEnabled,
+  personalSources,
   recheckReviewedEvidence,
   safeReviewedDraftInput,
 } from "@/modules/grounding/application/reviewed-draft";
@@ -96,6 +97,7 @@ export async function prepareOutreachGroundingContext(
           reviewedEvidence: {
             ...reviewedEvidence,
             candidateName: candidate.identity.fullName,
+            personal: personalSources(candidate),
             recheck: recheckReviewedEvidence(load),
           },
           identity: candidate.identity,

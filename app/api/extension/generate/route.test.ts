@@ -2886,6 +2886,140 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
         });
       });
 
+      describe("cited first emails", () => {
+        const statement =
+          "I built a red-team audit trail for a prototype AI agent.";
+        const requirement = "red team autonomous AI agents";
+        const opening = "Hiring! Founding AI Engineer.";
+        const closing =
+          "I would be grateful to help with tools that red team autonomous AI agents.";
+        const usage = { input_tokens: 100, output_tokens: 50 };
+        const cite = (
+          text: string,
+          cited_text: string,
+          document_index: number,
+        ) => ({
+          type: "text",
+          text,
+          citations: [{ type: "char_location", cited_text, document_index }],
+        });
+        const plain = (text: string) => ({ type: "text", text });
+        const send = () =>
+          POST(
+            makeRequest({
+              method: "POST",
+              headers: { authorization: "Bearer test" },
+              body: {
+                category: "cold_email",
+                emailMode: "initial_outreach",
+                intent: "job_inquiry",
+                profileMarkdown: "Cal Carlisle\n\n" + sparseProfile,
+                jd: calPostBody,
+              },
+            }),
+          );
+
+        it("writes the three parts from approved claims, framed by the server", async () => {
+          vi.stubEnv("REVIEWED_DRAFTS_ENABLED", "true");
+          vi.stubEnv("CITED_EMAILS_ENABLED", "true");
+          try {
+            const { factReview: _review, ...record } = reviewed(statement);
+            await useRealPreparation(
+              [],
+              [
+                {
+                  ...record,
+                  approvedClaims: [
+                    {
+                      id: "cccccccc-1111-4111-8111-111111111111",
+                      shortId: "cccccccc-2222-4222-8222-222222222222",
+                      kind: "action" as const,
+                      statement,
+                    },
+                  ],
+                },
+              ],
+              { identity: { fullName: "Dana Sample", linkedinUrl: "" } },
+              "cold_email",
+            );
+            mockAnthropicCreate
+              .mockReset()
+              .mockImplementationOnce(async (call) => {
+                const titles = call.messages[0].content
+                  .filter(
+                    (block: { type: string }) => block.type === "document",
+                  )
+                  .map((block: { title: string }) => block.title);
+                expect(titles).toEqual(["claim:c1", "job", "recipient"]);
+                return {
+                  stop_reason: "end_turn",
+                  usage,
+                  content: [
+                    plain("<opening>"),
+                    cite(opening, opening, 1),
+                    plain(`</opening><pointer requirement="${requirement}">`),
+                    cite(statement, statement, 0),
+                    plain("</pointer><closing>"),
+                    cite(closing, requirement, 1),
+                    plain("</closing>"),
+                  ],
+                };
+              })
+              .mockImplementationOnce(async (call) => ({
+                stop_reason: "tool_use",
+                usage,
+                content: [
+                  {
+                    type: "tool_use",
+                    name: "return_answer_judgements",
+                    input: {
+                      answers: [
+                        {
+                          id: "q1",
+                          sentences: [
+                            ...String(call.messages[0].content).matchAll(
+                              /<sentence index="(\d+)">/gu,
+                            ),
+                          ].map(([, index]) => ({
+                            index: Number(index),
+                            limits: [],
+                            verdict: "supported",
+                            reason: "",
+                            missingQualifier: null,
+                          })),
+                          answered: "full",
+                          missingParts: [],
+                          padded: false,
+                          openingTrue: true,
+                          closeness: 5,
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }));
+            const response = await send();
+            const result = await response.json();
+            expect(response.status, JSON.stringify(result)).toBe(200);
+            expect(result.subject_line).toBe("A brief introduction");
+            expect(result.body).toBe(
+              [
+                "Hi there,",
+                opening,
+                `- Red team autonomous AI agents: ${statement}`,
+                closing,
+                "Would you be open to a brief chat?",
+                "Best,\nDana Sample",
+              ].join("\n\n"),
+            );
+            expect(result.evalMetadata.promptVersion).toBe("cited-email-1");
+            expect(mockAnthropicCreate).toHaveBeenCalledTimes(2);
+          } finally {
+            vi.unstubAllEnvs();
+          }
+        });
+      });
+
       it.each([200, 300] as const)(
         "ALE-85 returns note-limit guidance when a verified note cannot fit %i characters",
         async (limit) => {

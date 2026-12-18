@@ -45,6 +45,7 @@ const CONFIG_ENUMS = {
     "reviewed_workflow",
     "cited_note",
     "cited_answer",
+    "cited_email",
   ],
   intent: ["networking", "referral", "mentorship", "job_inquiry"],
   mode: [
