@@ -170,6 +170,7 @@ function run(
   options: {
     category?: "cold_email" | "linkedin_inmail";
     signature?: string;
+    jobDescription?: string;
     words?: { minimum: number; maximum: number };
   } = {},
 ) {
@@ -178,7 +179,7 @@ function run(
   const evidence = evidenceOf();
   const result = runCitedEmail({
     category: options.category ?? "cold_email",
-    jobDescription: JOB,
+    jobDescription: options.jobDescription ?? JOB,
     recipient: PROFILE,
     recipientFirstName: "Cal",
     words: options.words ?? { minimum: 40, maximum: 185 },
@@ -265,6 +266,49 @@ describe("cited first emails", () => {
     expect(body).toContain(`- Proficient in SQL: ${SQL}`);
     expect(body).not.toMatch(/Rust|Experience with LLMs/u);
     expect(calls).toHaveLength(2);
+  });
+
+  it("asks for an opening about the company only, and judges summaries fairly", async () => {
+    const { result, calls } = run([good, judge()]);
+    await result;
+    expect(JSON.stringify(calls[0]!.content)).toContain("I am writing because");
+    expect(calls[1]!.system).toMatch(
+      /may leave out details, numbers and scope/u,
+    );
+    expect(calls[1]!.system).toMatch(
+      /fits, matches or is what they have been focusing on is unsupported/u,
+    );
+  });
+
+  it("drops a pointer that repeats a requirement", async () => {
+    const reply = write(
+      { opening: [say(OPENING)] },
+      { pointer: "Proficient in SQL", lines: [say(SQL)] },
+      { pointer: "Proficient in SQL", lines: [say(AGENT)] },
+      { closing: [say(CLOSING, OPENING)] },
+    );
+    const { result } = run([reply, judge()]);
+    expect((await result).drafts[0]!.body.match(/^- /gmu)).toHaveLength(1);
+  });
+
+  it("writes plain bullets without labels when there is no job description", async () => {
+    const reply = write(
+      {
+        opening: [
+          say(
+            "I am writing because you lead engineering at Northwind.",
+            "Head of Engineering at Northwind",
+          ),
+        ],
+      },
+      { pointer: "", lines: [say(SQL)] },
+      { pointer: "Head of Engineering", lines: [say(AGENT)] },
+      { closing: [say(CLOSING, "Head of Engineering at Northwind")] },
+    );
+    const { result } = run([reply, judge()], { jobDescription: "" });
+    const { body } = (await result).drafts[0]!;
+    expect(body).toContain(`- ${SQL}\n- ${AGENT}`);
+    expect(body).not.toContain("Head of Engineering:");
   });
 
   it("keeps at most two pointers in InMail and asks for a fixed closing", async () => {
