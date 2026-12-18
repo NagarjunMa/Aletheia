@@ -23,8 +23,9 @@ recipient's profile.
    `- Requirement: claim`. The requirement is copied word for word from the job description (or the
    profile when there is none), at most 12 words, and checked by the server. The claim is one approved
    claim in its own words, checked word for word. Each pointer uses a different claim.
-3. **Closing:** what the company is looking for, what the user brings in the bigger picture, and
-   gratitude for the chance to help with a problem the job or profile names.
+3. **Closing, in a fixed shape:** "<Company> is looking for <words from the job>. I bring <the pointers'
+   work, in the claims' words>. I would be grateful for the chance to help with <a problem the job names>."
+   At most 45 words, or 30 in InMail, which also keeps at most two pointers.
 
 The judge (the application judge with email rules) checks every sentence and each pointer line, quoted
 with its requirement, and that the message does its job. One rewrite is allowed; a true first draft is
@@ -45,7 +46,8 @@ A rewrite lists every problem at once.
 ## Known limits
 
 - Live on 2026-12-18, the first version sent none of 6 emails: the checks refused a whole email for one
-  filler sentence, one bad pointer or extra length. Fixed as above; not yet rerun.
+  filler sentence, one bad pointer or extra length. After that fix, 1 of 6 was sent; 3 closings overreached
+  ("speaks to your mission") and 2 InMails ran long. The closing now has a fixed shape; not yet rerun.
 - Follow-ups keep the old writer.
 - The subject line is fixed.
 
