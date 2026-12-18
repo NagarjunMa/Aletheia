@@ -22,7 +22,8 @@ story is selected. Every other case keeps the existing writer and verifier workf
 4. One judge call rates every sentence against its source and says whether each part of the question is
    answered. Weak answers get one rewrite and one more judge call; the others are left alone.
 5. A sentence that stays untrue and rests on one claim can be replaced by that claim word for word, and
-   an untrue ending can be removed. The judge must pass that exact text before it is sent.
+   any other untrue sentence can be removed. The judge must pass that exact text before it is sent, in
+   the next call or in a last call when one of the four is left.
 6. Approvals, motivation and goals are checked again before the answers are sent.
 
 The user's motivation and goals are never evidence of work, and text that fails the injection, safety

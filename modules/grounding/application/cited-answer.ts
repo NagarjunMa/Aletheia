@@ -463,7 +463,7 @@ function skillWords(text: string) {
  * Whether text may be about the skill. One distinctive word in common is enough: a wrong match
  * only makes the opening neutral, while a missed one would deny real experience.
  */
-function mentionsSkill(text: string, skill: string) {
+export function mentionsSkill(text: string, skill: string) {
   const asked = [...skillWords(skill)].filter((word) => !GENERIC.has(word));
   const known = skillWords(text);
   return (
@@ -960,9 +960,9 @@ export type AnswerDecision = {
 const MIN_CLOSENESS = 3;
 
 /**
- * A repaired version of an answer with untrue sentences, to be judged again like any new text:
- * an untrue sentence that rests on one claim becomes that approved claim, word for word, and an
- * untrue ending is removed. Undefined when neither is possible or nothing is left.
+ * A repaired version of an answer with untrue sentences, always judged again like any new text:
+ * an untrue sentence that rests on one claim becomes that approved claim, word for word, and any
+ * other untrue sentence is removed. Undefined when nothing true is left.
  */
 export function repairedVersion(
   sentences: readonly CitedSentence[],
@@ -993,10 +993,8 @@ export function repairedVersion(
       citations: [{ document: source!, citedText: claim.text }],
     };
   });
-  while (kept.length && untrue.has(kept.at(-1)!.index)) kept.pop();
-  return kept.length && !kept.some(({ index }) => untrue.has(index))
-    ? kept
-    : undefined;
+  const left = kept.filter(({ index }) => !untrue.has(index));
+  return left.length ? left : undefined;
 }
 
 /** Only an untrue sentence, or an answer that misses the question, stops an answer. */
