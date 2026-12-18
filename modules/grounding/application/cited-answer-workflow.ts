@@ -13,6 +13,7 @@ import {
   decideAnswer,
   parseAnswerJudgements,
   parseAnswers,
+  mentionsSkill,
   repairedVersion,
   type AnswerFix,
   type AnswerGap,
@@ -213,12 +214,13 @@ export async function runCitedAnswers(
     again: boolean,
     until?: number,
   ) {
-    // Repaired first drafts are judged with the rewrites, so their final text has a verdict.
-    const repaired = again
-      ? [...progress].flatMap(([id, state]) =>
-          state.repaired ? [{ ...state.repaired, id: `${id}b` }] : [],
-        )
-      : [];
+    // Repaired drafts are judged in the next call, so their final text has a verdict.
+    const repaired = [...progress].flatMap(([id, state]) =>
+      state.repaired && !state.ready
+        ? [{ ...state.repaired, id: `${id}b` }]
+        : [],
+    );
+    for (const state of progress.values()) delete state.repaired;
     const items = [...drafts, ...repaired];
     if (!items.length) return;
     const reply = await caller.call(
@@ -257,13 +259,28 @@ export async function runCitedAnswers(
       const judgement = judgements.get(draft.id)!;
       const decision = decideAnswer(judgement);
       state.modelFault = false;
-      if (decision.outcome !== "reject") {
+      // The missing experience itself is never an unanswered part.
+      const otherParts = draft.gap
+        ? judgement.missingParts.filter(
+            (part) => !mentionsSkill(part, draft.gap!.skill),
+          )
+        : judgement.missingParts;
+      const plainGap =
+        draft.gap &&
+        !draft.sentences.length &&
+        judgement.openingTrue &&
+        !otherParts.length;
+      if (decision.outcome !== "reject" || plainGap) {
         state.ready = draft;
         delete state.need;
       } else if (!state.ready) {
-        state.need = "detail";
+        // The user wrote about this skill, so only they can add the work that shows it.
+        state.need =
+          decision.tooFar && draft.gap && !draft.statedGap
+            ? "experience"
+            : "detail";
         const sentences =
-          again || decision.unanswered || decision.tooFar || decision.gapUntrue
+          decision.unanswered || decision.tooFar || decision.gapUntrue
             ? undefined
             : repairedVersion(draft.sentences, judgement, documents);
         const checked =
@@ -289,8 +306,9 @@ export async function runCitedAnswers(
       // The judge confirmed the gap, so the plain statement of it is true on its own.
       if (
         decision.tooFar &&
-        !decision.incomplete &&
+        !(judgement.answered === "no" && otherParts.length) &&
         draft.gap &&
+        draft.statedGap &&
         !state.ready
       ) {
         const plain = checkAnswer(
@@ -309,7 +327,7 @@ export async function runCitedAnswers(
           delete state.need;
         }
       }
-      if (decision.outcome === "release") delete state.revision;
+      if (decision.outcome === "release" || plainGap) delete state.revision;
       else
         state.revision = {
           previous: draft.sentences.map(({ text }) => text),
@@ -368,6 +386,19 @@ export async function runCitedAnswers(
     } catch (error) {
       // An optional rewrite may fail; the answers that already passed are still good.
       if (!optional) throw error;
+    }
+  }
+
+  // A call is left over: judge the repaired drafts, whose text no judge has seen yet.
+  if (
+    !blocked &&
+    caller.position().ordinal < 4 &&
+    [...progress.values()].some(({ ready, repaired }) => !ready && repaired)
+  ) {
+    try {
+      await judge([], true);
+    } catch {
+      // Optional: without a verdict on the repaired text, the question is refused below.
     }
   }
 

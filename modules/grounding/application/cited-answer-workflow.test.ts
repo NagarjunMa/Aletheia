@@ -281,7 +281,7 @@ describe("cited application answers", () => {
     expect(calls).toHaveLength(2);
   });
 
-  it("never sends an invented reason or a claim that stays untrue", async () => {
+  it("never sends an invented reason, only what is left once the judge passes it", async () => {
     const invented: Part = {
       id: "q1",
       lines: [say("I have followed Northwind for years.", JOB_LINE), say(SQL)],
@@ -291,9 +291,10 @@ describe("cited application answers", () => {
       [WHY],
       [write(invented), bad, write(invented), bad],
     );
-    await expect(result).rejects.toBeInstanceOf(CitedAnswerGap);
-    expect(calls).toHaveLength(4);
-    expect(evidence.recheck).not.toHaveBeenCalled();
+    // The repaired answer without the invented sentence passed its own verdict in the 4th call.
+    expect((await result).drafts[0]!.body).toBe(SQL);
+    expect(String(calls[3]!.content)).toContain('<answer id="q1b">');
+    expect(evidence.recheck).toHaveBeenCalledTimes(1);
   });
 
   it("rewrites only the answer that missed a part, and names the part", async () => {
@@ -449,12 +450,23 @@ describe("cited application answers", () => {
     expect(calls).toHaveLength(4);
   });
 
-  it("never keeps an untrue sentence that rests on several sources", async () => {
+  it("removes an untrue sentence that rests on several sources", async () => {
     const reply = write({
       id: "q1",
       lines: [say("I led the bank.", [SQL, AGENT]), say(SQL)],
     });
     const bad = judge({ q1: { sentences: { 0: { verdict: "unsupported" } } } });
+    const { result } = run([EXPERIENCE], [reply, bad, reply, bad]);
+    expect((await result).drafts[0]!.body).toBe(SQL);
+  });
+
+  it("refuses when the judge rejects the repaired answer too", async () => {
+    const reply = write({
+      id: "q1",
+      lines: [say("I led the bank.", [SQL, AGENT]), say("I ran it.", SQL)],
+    });
+    const untrue = { sentences: { 0: { verdict: "unsupported" } } };
+    const bad = judge({ q1: untrue, q1b: { answered: "no" } });
     const { result } = run([EXPERIENCE], [reply, bad, reply, bad]);
     await expect(result).rejects.toBeInstanceOf(CitedAnswerGap);
   });
@@ -838,6 +850,66 @@ describe("experience the claims do not show", () => {
     expect(JSON.stringify(calls.map(({ content }) => content))).not.toContain(
       "PRIVATE_RESUME_CANARY",
     );
+  });
+});
+
+describe("observed in the live run", () => {
+  const SNOWFLAKE = "Do you have experience with Snowflake?";
+  const plain = write({ id: "q1", lacks: "Snowflake", lines: [] } as Part);
+
+  it("sends the plain statement even when the judge calls the gap itself unanswered", async () => {
+    const missed = judge({
+      q1: {
+        answered: "no",
+        closeness: 1,
+        missingParts: ["experience with Snowflake"],
+      },
+    });
+    const { result, calls } = run([SNOWFLAKE], [plain, missed]);
+    expect((await result).drafts[0]!.body).toBe(
+      "I do not have direct experience with Snowflake.",
+    );
+    expect(calls).toHaveLength(2);
+  });
+
+  it("asks for a claim when the profile mentions the skill but no work is close", async () => {
+    const far = judge({ q1: { closeness: 1, answered: "no" } });
+    const reply = write({ id: "q1", lacks: "Snowflake", lines: [say(AGENT)] });
+    const { result } = run([SNOWFLAKE], [reply, far, reply, far], {
+      evidence: {
+        ...evidenceOf().evidence,
+        mentions: [{ rootId: "resume", text: "Snowflake" }],
+      } as never,
+    });
+    const error = await result.catch((caught) => caught);
+    expect(error.gaps).toEqual([{ questionNumber: 1, need: "experience" }]);
+  });
+
+  it("uses the last call to judge the answer without an untrue middle sentence", async () => {
+    const long = write({
+      id: "q1",
+      lines: Array.from({ length: 14 }, () => say(SQL)),
+    });
+    const mixed = write({
+      id: "q1",
+      lines: [
+        say(SQL),
+        say("That is the role's work.", [SQL, JOB_LINE]),
+        say(AGENT),
+      ],
+    });
+    const { result, calls } = run(
+      [EXPERIENCE],
+      [
+        long,
+        mixed,
+        judge({ q1: { sentences: { 1: { verdict: "unsupported" } } } }),
+        judge(),
+      ],
+    );
+    expect((await result).drafts[0]!.body).toBe(`${SQL} ${AGENT}`);
+    expect(calls).toHaveLength(4);
+    expect(String(calls[3]!.content)).toContain('<answer id="q1b">');
   });
 });
 
