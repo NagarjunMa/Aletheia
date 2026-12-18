@@ -16,11 +16,13 @@ story is selected. Every other case keeps the existing writer and verifier workf
 2. The writer answers all questions in one call. It picks sources by what the question asks:
    - Experience, tech stack: claims that show what was built, how and with which tools.
    - Why this company, what excites them, motivation: three short parts. The skills the user brings (one
-     or two claims); how they match the role, each link pairing one claim with one requirement from the job;
+     or two claims); how they match the role, a short "That is the <requirement> this role asks for." after each claim;
      and why they believe in the mission, from the user's own saved motivation and what the job says the
      company does. No company-specific reason is invented.
    - AI use, failures, teamwork: one real story from the claims.
-3. The server checks that every sentence is cited, each quote and number is real, the length fits, and
+3. A sentence about the user's work must state its claims in their own words, joined only by and, also,
+   then or so: the server checks this word by word, so no tense, count or detail can change or go missing.
+   The server also checks that every sentence is cited, each quote and number is real, the length fits, and
    the safety, framing and excluded-claim rules pass.
 4. One judge call rates every sentence against its source and says whether each part of the question is
    answered. Weak answers get one rewrite and one more judge call; the others are left alone.

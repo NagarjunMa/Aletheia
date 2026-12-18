@@ -200,7 +200,7 @@ const WRITER_INSTRUCTIONS = [
   `- Experience, skills or tech stack: say directly whether and how the candidate has done it, using the claims that show it: what they built, how, with which tools, and the result. If no claim shows what is asked, never return it as missing. Add lacks to the answer tag with the missing tool, skill or field copied exactly from the question, as a short noun phrase, or several separated by commas: <answer id="q1" lacks="Snowflake">. If the question asks about the required stack without naming it, copy the missing skill from the job description instead. Write only the candidate's closest work, such as another database or another AI tool, and name what was really used. related_claims on a question lists claims that use the same kind of technology: prefer them. The server writes the sentence that says the candidate lacks it, so do not write one. If the claims show it only as a prototype, pilot, test or personal project and the question asks for production use, use lacks_production="..." instead. If nothing is related, leave the answer empty.`,
   "- Why this company, role or field, what excites them, motivation or goals: no one can know the candidate's private reasons for this company, so build the answer from what is known, in three short parts, in this order.",
   "  1. The skills the candidate brings: one or two claims that fit the role best, each in its own sentence.",
-  "  2. How those skills match the role: pair one claim with one specific line from the job description that it shows, such as 'That is the SQL and debugging work this role describes.' Name one requirement per link and cite both. Never say the role matches all of their work, or name a duty no cited claim shows.",
+  "  2. How those skills match the role: right after each claim, one short sentence 'That is the <requirement> this role asks for.', with the requirement words copied from one line of the job description and that line cited. Name only one requirement the claim before it shows. Never say the role matches all of their work.",
   "  3. Why they believe in the mission: one sentence connecting the candidate's own words about what they want to what the job description says the company does or aims for. If the own words say nothing about it, leave this part out. If the job description states no mission, connect the own words to the role instead.",
   "  Keep the whole answer short; the reader already knows the job description.",
   "- How the candidate uses AI, a challenge, a failure, or working with others: tell one real story from the claims: the situation, what the candidate did, and what happened. Use only what the claims state.",
@@ -208,7 +208,7 @@ const WRITER_INSTRUCTIONS = [
   "- Answer every part of the question, in the order asked. Start with the answer itself, not with a restatement of the question.",
   "- Length: as long as the question needs and no longer. Each question gives its limit. Obey any length the question itself asks for, such as two or three sentences. Never pad, repeat or add work that does not help answer the question.",
   "- Every sentence must carry a citation: cite claims for the candidate's work, own_words for what they want or value, and the job description for facts about the company or role. Write no sentence without a citation. Do not add linking or summing-up sentences such as 'That is exactly the environment I want' or 'This maps to my work': end on a claim or on the candidate's own words.",
-  "- You may join claims of the same project in one sentence. Never join claims of different projects, and never attach one claim's result to other work.",
+  "- A sentence about the candidate's work states its claims in the claims' own words: copy them exactly, joined only by and, also, then or so. Never change a word, tense or number, and never shorten one. You may join claims of the same project in one sentence. Never join claims of different projects, and never attach one claim's result to other work.",
   "- Keep each claim's actor, scope, numbers and qualifiers, such as prototype, pilot, simulated, staging, synthetic or internal. Keep its tense and its verb: wrote is not write, maintained or led. Copy numbers exactly.",
   "- Never present a job requirement as the candidate's experience. Never claim an opinion, feeling, preference, weakness, failure or plan the documents do not state.",
   "- Write plain, natural prose. No greeting, sign-off, headings, lists, quotation marks around sources, or em dashes. Do not mention claims, documents or sources.",
@@ -559,8 +559,58 @@ export function answerOpening(
   };
 }
 
+/** Words that join claims without saying anything about the work. */
+const JOINING_WORDS = new Set(["and", "also", "then", "so", "i"]);
+const wordsOf = (text: string) =>
+  (
+    text
+      .toLowerCase()
+      .match(/[\p{L}\p{N}][\p{L}\p{N}'’.,-]*[\p{L}\p{N}]|[\p{L}\p{N}]/gu) ?? []
+  ).map((word) => word.replace(/[.,]+$/u, ""));
+
+/**
+ * Sentences about the user's work that do not state their claims word for word. Only claim
+ * citations count; a sentence that also cites the job or the user's own words is the judge's.
+ * Every word must come from the cited claims or join them, and every word of each claim must
+ * appear across the sentences that cite it, so nothing is changed, added or left out.
+ */
+function rewordedClaims(
+  sentences: readonly CitedSentence[],
+  documents: readonly AnswerDocument[],
+) {
+  const claimOnly = sentences.filter(
+    ({ citations }) =>
+      citations.length &&
+      citations.every(({ document }) => isClaim(documents[document])),
+  );
+  const citedBy = new Map<number, string[]>();
+  for (const { text, citations } of claimOnly)
+    for (const { document } of citations)
+      citedBy.set(document, [...(citedBy.get(document) ?? []), text]);
+  return claimOnly.flatMap(({ index, text, citations }) => {
+    const claims = [...new Set(citations.map(({ document }) => document))];
+    const allowed = new Set([
+      ...JOINING_WORDS,
+      ...claims.flatMap((document) => wordsOf(documents[document]!.text)),
+    ]);
+    const complete = claims.every((document) => {
+      const said = new Set(wordsOf(citedBy.get(document)!.join(" ")));
+      return wordsOf(documents[document]!.text).every((word) => said.has(word));
+    });
+    return complete && wordsOf(text).every((word) => allowed.has(word))
+      ? []
+      : [
+          {
+            index,
+            claims: claims.map((document) => documents[document]!.text),
+          },
+        ];
+  });
+}
+
 export type AnswerFailure =
   | "gap_wording"
+  | "claim_reworded"
   | "no_related_work"
   | "uncited_sentence"
   | "bad_citation"
@@ -650,6 +700,15 @@ export function checkAnswer(
       },
     );
   if (broken) return broken;
+  const reworded = rewordedClaims(sentences, documents);
+  if (reworded.length)
+    return {
+      failure: "claim_reworded",
+      fixes: reworded.map(({ index, claims }) => ({
+        sentence: index,
+        reason: `claim_reworded: state the claim exactly as written, joined only by and, also, then or so: ${claims.map((claim) => `"${claim}"`).join(" and ")}.`,
+      })),
+    };
   const whole = (failure: AnswerFailure, reason: string) => ({
     failure,
     fixes: [{ reason: `${failure}: ${reason}` }],
@@ -749,7 +808,7 @@ export const ANSWER_JUDGE_SYSTEM = [
   "2. Claims of one project may be combined. Combining claims of different projects into one piece of work, or giving one claim's result to other work, is unsupported.",
   "3. A job requirement never proves the candidate's experience. Job citations support statements about the company or role only.",
   "4. Motivation, interest, goals, values and opinions are supported only when own_words state them or plainly imply them. Saying that a stated motivation fits something the job description says is fine when both are cited. A new reason, feeling, opinion or plan is unsupported.",
-  "5. A link between the candidate's work and the role is supported only when it names one specific requirement from the job description and cites a claim that shows that requirement, such as 'That is the SQL debugging work this role describes.' Saying that the role, all its duties, or 'exactly' this kind of work match the candidate's experience is unsupported unless cited claims show each duty it names.",
+  "5. A link between the candidate's work and the role is supported only when it names one specific requirement from the job description and a claim shows that requirement: the claim may be cited in the same sentence or be the one stated just before, as in 'That is the SQL proficiency this role asks for.' Saying that the role, all its duties, or 'exactly' this kind of work match the candidate's experience is unsupported unless cited claims show each duty it names.",
   "6. 'I believe in the mission' and similar are supported when own_words state the want or value behind it and the job description states the mission or work it refers to, both cited. Saying the candidate already shares the company's views, or adding a reason the own words do not give, is unsupported.",
   "missingQualifier: the short condition, qualifier, scope or number the sentence dropped, otherwise null. It is always null for a supported sentence.",
   "reason: one short sentence naming the problem. Use an empty string for a supported sentence.",
@@ -929,8 +988,19 @@ export function parseAnswerJudgements(
       {
         ...answer,
         sentences: answer.sentences.map((sentence) => {
+          const draft = drafts.find((candidate) => candidate.id === id)!;
+          const said = draft.sentences
+            .filter(({ index }) => index <= sentence.index)
+            .map(({ text }) => text);
+          // A limit the answer itself contains was kept, whatever the judge said.
           const lost = sentence.limits
-            .filter(({ kept }) => !kept)
+            .filter(
+              ({ kept, text }) =>
+                !kept &&
+                !said.some((earlier) =>
+                  earlier.toLowerCase().includes(text.trim().toLowerCase()),
+                ),
+            )
             .map(({ text }) => text);
           return lost.length && sentence.verdict === "supported"
             ? {

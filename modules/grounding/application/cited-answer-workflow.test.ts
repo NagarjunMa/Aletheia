@@ -336,7 +336,10 @@ describe("cited application answers", () => {
     const { result, calls } = run(
       ["What have you built with AI?"],
       [
-        write({ id: "q1", lines: [say("I built a support agent.", AGENT)] }),
+        write({
+          id: "q1",
+          lines: [say("I built a support agent.", [AGENT, JOB_LINE])],
+        }),
         judge(dropped),
         write({ id: "q1", lines: [say(AGENT)] }),
         judge(),
@@ -434,7 +437,13 @@ describe("cited application answers", () => {
   it("puts the approved claim back when its sentence stays untrue", async () => {
     const reply = write({
       id: "q1",
-      lines: [say("I wrote SQL checks for nightly loads.", SQL), say(AGENT)],
+      lines: [
+        say(
+          "I wrote SQL checks that compare bank files with nightly ledger loads in a three-month pilot.",
+          SQL,
+        ),
+        say(AGENT),
+      ],
     });
     const bad = judge({
       q1: {
@@ -453,7 +462,7 @@ describe("cited application answers", () => {
   it("removes an untrue sentence that rests on several sources", async () => {
     const reply = write({
       id: "q1",
-      lines: [say("I led the bank.", [SQL, AGENT]), say(SQL)],
+      lines: [say("I led the bank.", [SQL, JOB_LINE]), say(SQL)],
     });
     const bad = judge({ q1: { sentences: { 0: { verdict: "unsupported" } } } });
     const { result } = run([EXPERIENCE], [reply, bad, reply, bad]);
@@ -463,7 +472,10 @@ describe("cited application answers", () => {
   it("refuses when the judge rejects the repaired answer too", async () => {
     const reply = write({
       id: "q1",
-      lines: [say("I led the bank.", [SQL, AGENT]), say("I ran it.", SQL)],
+      lines: [
+        say("I led the bank.", [SQL, JOB_LINE]),
+        say("I ran it.", [SQL, JOB_LINE]),
+      ],
     });
     const untrue = { sentences: { 0: { verdict: "unsupported" } } };
     const bad = judge({ q1: untrue, q1b: { answered: "no" } });
@@ -853,6 +865,64 @@ describe("experience the claims do not show", () => {
   });
 });
 
+describe("claims in their own words", () => {
+  const TWO = `${SQL.slice(0, -1)}, and I also built a prototype support agent in Python.`;
+  it.each([
+    [
+      "a changed tense",
+      "I write SQL checks that compare nightly ledger loads with bank files in a three-month pilot.",
+    ],
+    [
+      "a changed count",
+      "I wrote SQL checks that compare nightly ledger loads with bank files in a three-month pilots.",
+    ],
+    [
+      "a dropped detail",
+      "I wrote SQL checks that compare nightly ledger loads with bank files.",
+    ],
+    [
+      "an added word",
+      "I wrote robust SQL checks that compare nightly ledger loads with bank files in a three-month pilot.",
+    ],
+  ])(
+    "rewrites a sentence about the user's work with %s",
+    async (_name, text) => {
+      const reply = write({ id: "q1", lines: [say(text, SQL)] });
+      const { result, calls } = run(
+        [EXPERIENCE],
+        [reply, write(experience), judge()],
+      );
+      expect((await result).drafts[0]!.body).toBe(SQL);
+      expect(calls[0]!.tool).toBeUndefined();
+      expect(JSON.stringify(calls[1]!.content)).toContain("claim_reworded");
+    },
+  );
+
+  it("allows joining claims with and, also, then", async () => {
+    const { result } = run(
+      [EXPERIENCE],
+      [write({ id: "q1", lines: [say(TWO, [SQL, AGENT])] }), judge()],
+    );
+    expect((await result).drafts[0]!.body).toBe(TWO);
+  });
+
+  it("does not count a limiting word the sentence contains as lost", async () => {
+    const { result, calls } = run(
+      [EXPERIENCE],
+      [
+        write({ id: "q1", lines: [say(AGENT)] }),
+        judge({
+          q1: {
+            sentences: { 0: { limits: [{ text: "Prototype", kept: false }] } },
+          },
+        }),
+      ],
+    );
+    expect((await result).drafts[0]!.body).toBe(AGENT);
+    expect(calls).toHaveLength(2);
+  });
+});
+
 describe("why this company", () => {
   it("asks for skills, then how they match the role, then the mission", async () => {
     const { result, calls } = run(
@@ -864,10 +934,10 @@ describe("why this company", () => {
     expect(instructions).toMatch(
       /1\. The skills the candidate brings.*2\. How those skills match the role.*3\. Why they believe in the mission/su,
     );
-    expect(instructions).toContain("one claim with one specific line");
+    expect(instructions).toContain("That is the");
     // The judge allows a match only when the claim shows that one requirement.
     expect(calls[1]!.system).toMatch(
-      /names one specific requirement from the job description and cites a claim that shows that requirement/u,
+      /names one specific requirement from the job description and a claim shows that requirement/u,
     );
     expect(calls[1]!.system).toMatch(/believe in.*mission/u);
   });
@@ -1055,7 +1125,7 @@ describe("independent review regressions", () => {
       id: "q1",
       lines: [
         say(SQL),
-        say("It was for the bank and every team.", [SQL, AGENT]),
+        say("It was for the bank and every team.", [SQL, JOB_LINE]),
       ],
     });
     const bad = { sentences: { 1: { verdict: "unsupported" } } };
@@ -1078,7 +1148,7 @@ describe("independent review regressions", () => {
       [
         write({
           id: "q1",
-          lines: [say(SQL), say("I led a team.", [SQL, AGENT])],
+          lines: [say(SQL), say("I led a team.", [SQL, JOB_LINE])],
         }),
         judge({ q1: { sentences: { 1: { verdict: "unsupported" } } } }),
         write({ id: "q1", need: "experience" }),
