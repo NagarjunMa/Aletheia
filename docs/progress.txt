@@ -3063,3 +3063,6 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 - Answers may be up to 200 words (extension 1.0.41); older extensions keep 50 to 150. A missing story, motivation or opinion is named instead of a 502. Live on 20 questions: no vague errors after fixes, and an independent review's nine findings are fixed. The final version has no single full live run.
 - A question about experience no claim shows is answered honestly: the server states the gap, the closest real work follows, and the judge scores how close it is. Application answers only. See docs/operations/cited-application-answers.md.
 - Skills are grouped by kind (backend, SQL database, cloud and so on), so a missing skill can be answered with one of the same kind: "not Python, but Node.js, another backend technology".
+
+2026-12-18 — Cited first emails and InMail (local, not pushed, flag off)
+- First emails and InMail move to citations and the application judge behind CITED_EMAILS_ENABLED: a reason for writing, one to three requirement pointers built by the server from a job requirement and a claim in its own words, and a closing. The server writes the subject, greeting, closing question and signature. Not measured live. See docs/operations/cited-emails.md.

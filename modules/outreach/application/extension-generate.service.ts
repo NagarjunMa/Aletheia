@@ -17,6 +17,11 @@ import {
   validateReviewedDraft,
 } from "@/modules/grounding/application/reviewed-draft";
 import {
+  CITED_EMAIL_VERSION,
+  citedEmailApplies,
+  runCitedEmail,
+} from "@/modules/grounding/application/cited-email-workflow";
+import {
   CITED_NOTE_VERSION,
   CitedNoteUnsupportedError,
   citedNoteApplies,
@@ -1285,15 +1290,28 @@ async function handlePost(
         ? naturalReviewed
         : undefined;
     if (citedNote) timing.config({ claimSelection: "cited_note" });
+    const citedEmail =
+      !messageFocus &&
+      reviewedEvidence &&
+      citedEmailApplies({
+        category,
+        mode: emailMode,
+        evidence: reviewedEvidence,
+      })
+        ? reviewedEvidence
+        : undefined;
+    if (citedEmail) timing.config({ claimSelection: "cited_email" });
     const promptVersion = citedNote
       ? CITED_NOTE_VERSION
-      : naturalReviewed
-        ? recipientDigestUsed
-          ? REVIEWED_WORKFLOW_DIGEST_VERSION
-          : REVIEWED_WORKFLOW_VERSION
-        : reviewedEvidence
-          ? REVIEWED_DRAFT_PROMPT_VERSION
-          : outreachPromptVersion(rhetoricalPlans, Boolean(messageFocus));
+      : citedEmail
+        ? CITED_EMAIL_VERSION
+        : naturalReviewed
+          ? recipientDigestUsed
+            ? REVIEWED_WORKFLOW_DIGEST_VERSION
+            : REVIEWED_WORKFLOW_VERSION
+          : reviewedEvidence
+            ? REVIEWED_DRAFT_PROMPT_VERSION
+            : outreachPromptVersion(rhetoricalPlans, Boolean(messageFocus));
     const focusMetadata = messageFocus
       ? { selectionStatus: "matched" as const }
       : {};
@@ -1335,42 +1353,62 @@ async function handlePost(
           admit: admitContinuation,
           provider: createCitedMessage,
         })
-      : naturalReviewed
-        ? await runReviewedGeneration({
+      : citedEmail &&
+          (category === "cold_email" || category === "linkedin_inmail")
+        ? await runCitedEmail({
             category,
-            emailMode,
-            conversation: sanitizedConversationContext,
-            ...(category === "cold_email"
-              ? { signature: groundedSignature(preparedGrounding.identity) }
-              : {}),
-            questions: [
-              {
-                id: "q1",
-                question:
-                  "Write a draft for the intended recipient and purpose.",
-              },
-            ],
-            opportunity: jdForPrompt,
+            jobDescription: jdForPrompt,
+            recipient: recipientContext,
             ...(validatedData.recipientFirstName
               ? { recipientFirstName: validatedData.recipientFirstName }
               : {}),
-            intent: validatedData.intent ?? "networking",
-            recipientContext,
-            ...(postPhrases?.length ? { postPhrases } : {}),
-            connectionNoteLimit,
-            evidence: naturalReviewed,
-            userPrompt: activePrompt.userPrompt,
+            words: { minimum: constraint.minimum, maximum: constraint.maximum },
+            signature: groundedSignature(preparedGrounding.identity),
+            evidence: citedEmail,
             writerTokens: getOutreachOutputBudget(category),
             deadline: workflowDeadline,
             requestSignal: request.signal,
             logger: log,
             observeCheck: timing.reviewedCheck,
-            observeRecipient: (recipientCorroboration) =>
-              timing.config({ recipientCorroboration }),
             admit: admitContinuation,
-            provider: createReviewedWorkflowMessage,
+            provider: createCitedMessage,
           })
-        : undefined;
+        : naturalReviewed
+          ? await runReviewedGeneration({
+              category,
+              emailMode,
+              conversation: sanitizedConversationContext,
+              ...(category === "cold_email"
+                ? { signature: groundedSignature(preparedGrounding.identity) }
+                : {}),
+              questions: [
+                {
+                  id: "q1",
+                  question:
+                    "Write a draft for the intended recipient and purpose.",
+                },
+              ],
+              opportunity: jdForPrompt,
+              ...(validatedData.recipientFirstName
+                ? { recipientFirstName: validatedData.recipientFirstName }
+                : {}),
+              intent: validatedData.intent ?? "networking",
+              recipientContext,
+              ...(postPhrases?.length ? { postPhrases } : {}),
+              connectionNoteLimit,
+              evidence: naturalReviewed,
+              userPrompt: activePrompt.userPrompt,
+              writerTokens: getOutreachOutputBudget(category),
+              deadline: workflowDeadline,
+              requestSignal: request.signal,
+              logger: log,
+              observeCheck: timing.reviewedCheck,
+              observeRecipient: (recipientCorroboration) =>
+                timing.config({ recipientCorroboration }),
+              admit: admitContinuation,
+              provider: createReviewedWorkflowMessage,
+            })
+          : undefined;
     const response =
       workflow?.message ??
       (await createOutreachDraftMessage({

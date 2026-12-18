@@ -10,6 +10,10 @@ Automatic claims (`AUTO_CLAIMS_ENABLED`, default off) judge extracted claims and
 approve only faithful ones after a confirmed save; its statement-length
 migration is not applied. See the "Automatic claims" section of the same document.
 
+Cited first emails and InMail (`CITED_EMAILS_ENABLED`, default off) write the reason, requirement
+pointers and closing from approved claims. See the
+[contract, outcomes and rollback](../operations/cited-emails.md).
+
 Cited application answers (`CITED_ANSWERS_ENABLED`, default off) answer up to five
 questions from approved claims and saved motivation. See the
 [contract, outcomes and rollback](../operations/cited-application-answers.md).
