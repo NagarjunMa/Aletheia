@@ -389,14 +389,17 @@ export async function runCitedAnswers(
     }
   }
 
-  // A call is left over: judge the repaired drafts, whose text no judge has seen yet.
+  // A call is left over: judge the repaired drafts, whose text no judge has seen yet. It keeps
+  // time back, so answers that are already good are still sent if it runs slow.
+  const lastCall = input.deadline - RELEASE_RESERVE_MS;
   if (
     !blocked &&
     caller.position().ordinal < 4 &&
+    lastCall - performance.now() >= MIN_OPTIONAL_REWRITE_MS &&
     [...progress.values()].some(({ ready, repaired }) => !ready && repaired)
   ) {
     try {
-      await judge([], true);
+      await judge([], true, lastCall);
     } catch {
       // Optional: without a verdict on the repaired text, the question is refused below.
     }
