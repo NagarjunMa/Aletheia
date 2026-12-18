@@ -273,7 +273,7 @@ describe("cited first emails", () => {
     await result;
     expect(JSON.stringify(calls[0]!.content)).toContain("I am writing because");
     expect(calls[1]!.system).toMatch(
-      /may leave out details, numbers and scope/u,
+      /It may leave out details, numbers and scope/u,
     );
     expect(calls[1]!.system).toMatch(
       /fits, matches or is what they have been focusing on is unsupported/u,
@@ -331,7 +331,13 @@ describe("cited first emails", () => {
     expect(instructions).toContain(
       "I would be grateful for the chance to help with",
     );
-    expect(calls[1]!.system).toMatch(/I bring <summary>/u);
+    expect(calls[1]!.system).toMatch(/I bring <skills>/u);
+    expect(calls[1]!.system).toMatch(
+      /listing skills from different projects side by side is not combining them/u,
+    );
+    expect(calls[1]!.system).toMatch(/Repeating another sentence is padding/u);
+    expect(instructions).toContain("Never restate a claim");
+    expect(instructions).toContain("keeping words like prototype or pilot");
   });
 
   it("drops the last pointer when the message is too long", async () => {

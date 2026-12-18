@@ -43,11 +43,35 @@ A rewrite lists every problem at once.
 | Untrue or too long after the rewrite | 422, "said more than your claims support" |
 | Malformed reply or a model fault     | 502, as today                             |
 
+## Evidence
+
+Live on 2026-12-18, 6 requests (4 for an invented candidate, a cold email and an InMail for one real
+profile), rerun after each round of fixes ($1.03 in total):
+
+- First version: none sent; one filler sentence, one bad pointer or a few extra words refused a whole email.
+- After dropping those parts instead: 5 of 6 sent, but openings claimed the candidate's work "fits closely",
+  and without a job description pointers were labelled with the recipient's background.
+- Final full run, with the fixed opening and the skills-list closing: 3 of 6 sent, with nothing untrue
+  found in the invented emails. Refused: one for repeating the job in the closing (now counted as padding,
+  not untrue), one for dropping "prototype" in the skills list (the writer is now told to keep it), and the
+  real InMail for running over 120 words twice. The last two fixes have not been run live.
+
+## Evidence
+
+Live on 2026-12-18, 6 requests (4 for an invented candidate, a cold email and an InMail for one real
+profile), rerun after each round of fixes ($1.03 in total):
+
+- First version: none sent; one filler sentence, one bad pointer or a few extra words refused a whole email.
+- After dropping those parts instead: 5 of 6 sent, but openings claimed the candidate's work "fits closely",
+  and without a job description pointers were labelled with the recipient's background.
+- Final full run, with the fixed opening and the skills-list closing: 3 of 6 sent, with nothing untrue
+  found in the invented emails. Refused: one for repeating the job in the closing (now counted as padding,
+  not untrue), one for dropping "prototype" in the skills list (the writer is now told to keep it), and the
+  real InMail for running over 120 words twice. The last two fixes have not been run live.
+
 ## Known limits
 
-- Live on 2026-12-18, the first version sent none of 6 emails: the checks refused a whole email for one
-  filler sentence, one bad pointer or extra length. After that fix, 1 of 6 was sent; 3 closings overreached
-  ("speaks to your mission") and 2 InMails ran long. The closing now has a fixed shape; not yet rerun.
+- InMail (80 to 120 words) is tight for this shape and can still be refused as too long.
 - Follow-ups keep the old writer.
 - The subject line is fixed.
 

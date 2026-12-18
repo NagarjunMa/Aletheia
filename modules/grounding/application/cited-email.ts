@@ -119,7 +119,7 @@ const WRITER_INSTRUCTIONS = [
   '2. One to <max_pointers> <pointer requirement="..."> elements, most important requirement first. requirement copies, word for word, a short requirement (at most 12 words) from the job description, each requirement once. When there is no job description, leave requirement empty: requirement="". The element contains only the one approved claim that shows it, copied exactly as written, citing that claim; never the candidate\'s own words. Each pointer uses a different claim. Leave out a requirement no claim shows.',
   "3. <closing>: at most <closing_words> words, in exactly this shape, with nothing added:",
   "   '<Company> is looking for <a phrase copied from the job description>.' citing the job description.",
-  "   'I bring <the work in the pointers, in words from those claims>.' citing those claims.",
+  "   'I bring <two or three skills, a few words each, named in the pointers\' claims>.', such as 'I bring SQL query tuning and prompt evaluation.', citing those claims and keeping words like prototype or pilot, as in 'a prototype support assistant'. Never restate a claim.",
   "   'I would be grateful for the chance to help with <a problem copied from the job description or profile>.' citing it.",
   "   Never say the work speaks to, matches or is exactly what the company does, never say what the candidate has been building toward, and never call the candidate perfect, ideal or the best.",
   "Rules:",
