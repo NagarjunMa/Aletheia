@@ -173,6 +173,7 @@ function run(
   options: Options & {
     words?: { minimum: number; maximum: number };
     evidence?: ReturnType<typeof evidenceOf>["evidence"];
+    budgetMs?: number;
   } = {},
 ) {
   const calls: CitedAnswerCall[] = [];
@@ -187,7 +188,7 @@ function run(
     evidence,
     words: options.words ?? { minimum: 1, maximum: 200 },
     writerTokens: 2_000,
-    deadline: performance.now() + 60_000,
+    deadline: performance.now() + (options.budgetMs ?? 60_000),
     logger: { info, warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never,
     admit: async () => ({ allowed: true }) as never,
     provider: async (call) => {
@@ -668,6 +669,11 @@ describe("experience the claims do not show", () => {
     ["experience with Snowflake", "Built pipelines in Snowflake"],
     ["De\u0301veloppement", "D\u00e9veloppement web"],
     ["large systems", "nothing in common"],
+    ["Power BI", "Dashboards in PowerBI"],
+    ["BigQuery", "Big Query exports"],
+    ["FastAPI", "Fast API services"],
+    ["MySQL", "My SQL"],
+    ["Power BI or Tableau", "Dashboards in PowerBI"],
   ])("does not deny %j when the user wrote %j", (skill, text) => {
     const opening = answerOpening({ skill, production: false }, [], {
       mentions: [{ rootId: "resume", text }],
@@ -973,6 +979,29 @@ describe("observed in the live run", () => {
     });
     const error = await result.catch((caught) => caught);
     expect(error.gaps).toEqual([{ questionNumber: 1, need: "experience" }]);
+  });
+
+  it("skips the last check when too little time is left, instead of losing the batch", async () => {
+    const long = write({
+      id: "q1",
+      lines: Array.from({ length: 14 }, () => say(SQL)),
+    });
+    const mixed = write({
+      id: "q1",
+      lines: [say(SQL), say("That is the role's work.", [SQL, JOB_LINE])],
+    });
+    const { result, calls } = run(
+      [EXPERIENCE],
+      [
+        long,
+        mixed,
+        judge({ q1: { sentences: { 1: { verdict: "unsupported" } } } }),
+        () => new Promise(() => {}),
+      ],
+      { budgetMs: 10_000 },
+    );
+    await expect(result).rejects.toBeInstanceOf(CitedAnswerGap);
+    expect(calls).toHaveLength(3);
   });
 
   it("uses the last call to judge the answer without an untrue middle sentence", async () => {

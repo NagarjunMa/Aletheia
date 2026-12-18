@@ -390,17 +390,16 @@ const skillParts = (skill: string) =>
     .map(comparable)
     .filter((part) => part.trim());
 
-/** Different names for one thing. Values are what both sides are compared as. */
+/**
+ * Different names the skills map does not cover. Values are what both sides are compared as.
+ * Named tools belong in `../domain/skill-categories.ts`, not here.
+ */
 const SAME_SKILL = new Map(
   Object.entries({
     js: "javascript",
     ts: "typescript",
-    postgresql: "postgres",
     psql: "postgres",
-    k8s: "kubernetes",
-    golang: "go",
     dotnet: "net",
-    mongo: "mongodb",
     tf: "terraform",
   }),
 );
@@ -408,8 +407,6 @@ const PHRASES: [RegExp, string][] = [
   [/machine[\s-]+learning/gu, " ml "],
   [/artificial[\s-]+intelligence/gu, " ai "],
   [/large[\s-]+language[\s-]+models?/gu, " llm "],
-  [/amazon[\s-]+web[\s-]+services?/gu, " aws "],
-  [/google[\s-]+cloud(?:[\s-]+platform)?/gu, " gcp "],
 ];
 /** Writing about one of these shows the skill itself, so it must not be denied. */
 const SHOWN_BY: Record<string, readonly string[]> = {
@@ -468,6 +465,15 @@ function skillWords(text: string) {
  * only makes the opening neutral, while a missed one would deny real experience.
  */
 export function mentionsSkill(text: string, skill: string) {
+  // The skills map knows each tool's spellings, such as PowerBI and Power BI.
+  const shown = skillsIn(text);
+  if (
+    skill
+      .split(/,|\/|\b(?:and|or|such as|like|including)\b/iu)
+      .map(knownSkill)
+      .some((known) => known && shown.includes(known))
+  )
+    return true;
   const asked = [...skillWords(skill)].filter((word) => !GENERIC.has(word));
   const known = skillWords(text);
   return (
