@@ -15,7 +15,10 @@ story is selected. Every other case keeps the existing writer and verifier workf
    saved motivation and career goals and the job description, each as a document with Citations.
 2. The writer answers all questions in one call. It picks sources by what the question asks:
    - Experience, tech stack: claims that show what was built, how and with which tools.
-   - Why this company, motivation: the user's own words, the job description, and one or two claims.
+   - Why this company, what excites them, motivation: three short parts. The skills the user brings (one
+     or two claims); how they match the role, each link pairing one claim with one requirement from the job;
+     and why they believe in the mission, from the user's own saved motivation and what the job says the
+     company does. No company-specific reason is invented.
    - AI use, failures, teamwork: one real story from the claims.
 3. The server checks that every sentence is cited, each quote and number is real, the length fits, and
    the safety, framing and excluded-claim rules pass.

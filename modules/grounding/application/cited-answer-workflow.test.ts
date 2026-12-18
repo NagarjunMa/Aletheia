@@ -853,6 +853,26 @@ describe("experience the claims do not show", () => {
   });
 });
 
+describe("why this company", () => {
+  it("asks for skills, then how they match the role, then the mission", async () => {
+    const { result, calls } = run(
+      [WHY],
+      [write({ id: "q1", lines: [whyLine] }), judge()],
+    );
+    await result;
+    const instructions = JSON.stringify(calls[0]!.content);
+    expect(instructions).toMatch(
+      /1\. The skills the candidate brings.*2\. How those skills match the role.*3\. Why they believe in the mission/su,
+    );
+    expect(instructions).toContain("one claim with one specific line");
+    // The judge allows a match only when the claim shows that one requirement.
+    expect(calls[1]!.system).toMatch(
+      /names one specific requirement from the job description and cites a claim that shows that requirement/u,
+    );
+    expect(calls[1]!.system).toMatch(/believe in.*mission/u);
+  });
+});
+
 describe("observed in the live run", () => {
   const SNOWFLAKE = "Do you have experience with Snowflake?";
   const plain = write({ id: "q1", lacks: "Snowflake", lines: [] } as Part);
