@@ -7,7 +7,7 @@ export const MAX_RESUME_PDF_PAGES = 20;
 const PDF_DESTROY_TIMEOUT_MS = 1_000;
 export const ACCEPTED_RESUME_MIME = new Set(["application/pdf", "text/plain"]);
 
-export type ParsedResume = {
+type ParsedResume = {
   text: string;
   truncated: boolean;
 };
@@ -48,7 +48,7 @@ type PdfLoadingTaskLike = {
   destroy(): Promise<void>;
 };
 
-export type PdfInspectionDependencies = {
+type PdfInspectionDependencies = {
   createLoadingTask?: (_bytes: Uint8Array) => Promise<PdfLoadingTaskLike>;
 };
 

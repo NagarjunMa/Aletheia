@@ -31,7 +31,7 @@ import { renderColdEmail } from "./render-cold-email";
 import { validateOutreachDraft } from "./validate-outreach-draft";
 import { validateOutreachProvenance } from "./validate-outreach-provenance";
 
-export type ProseCategory = "cold_email" | "linkedin_inmail";
+type ProseCategory = "cold_email" | "linkedin_inmail";
 export class ProseGroundingUnavailableError extends Error {
   constructor() {
     super("No complete reviewed fact combination fits this message mode");

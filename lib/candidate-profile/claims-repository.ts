@@ -18,7 +18,7 @@ export type ClaimRow = Pick<
   | "sort_order"
 >;
 
-export const CLAIM_ROW_FIELDS =
+const CLAIM_ROW_FIELDS =
   "id,short_id,evidence_id,resume_id,statement,short_statement,kind,source_hash,approved_at,sort_order" as const;
 
 export function claimSourceHash(source: string): string {

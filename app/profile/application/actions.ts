@@ -40,10 +40,9 @@ const profileCategorySchema = z.enum([
   "boundaries",
 ]);
 
-export type CandidateProfileCategory = z.infer<typeof profileCategorySchema>;
+type CandidateProfileCategory = z.infer<typeof profileCategorySchema>;
 
-export type CandidateProfileActionResult =
-  { ok: true } | { ok: false; error: string };
+type CandidateProfileActionResult = { ok: true } | { ok: false; error: string };
 
 function validationError(message: string): { ok: false; error: string } {
   return { ok: false, error: message };

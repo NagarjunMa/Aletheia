@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { GENERATION_FAILURE_CODES } from "@/lib/generation-timing";
 
-export const refundCategorySchema = z.enum([
+const refundCategorySchema = z.enum([
   "yc_application",
   "linkedin_connection",
   "cold_email",
@@ -37,7 +37,7 @@ export const refundCaseSchema = z.object({
   amount: z.number().int().nonnegative(),
 });
 export type RefundCase = z.infer<typeof refundCaseSchema>;
-export const reviewEventSchema = z.object({
+const reviewEventSchema = z.object({
   id: z.string().uuid(),
   actor_id: z.string().uuid(),
   action: z.enum(["approve", "reject", "comment"]),

@@ -49,7 +49,7 @@ const ycApplicationEvalMetadataSchema = z
   })
   .strict();
 
-export const evalMetadataSchema = z.discriminatedUnion("category", [
+const evalMetadataSchema = z.discriminatedUnion("category", [
   legacyEvalMetadataSchema,
   ycApplicationEvalMetadataSchema,
 ]);
@@ -78,7 +78,7 @@ const legacyFeedbackSchema = z
     }
   });
 
-export const qualityFeedbackSchema = z
+const qualityFeedbackSchema = z
   .object({
     format: z.literal("quality_summary"),
     category: z.enum([
@@ -110,7 +110,7 @@ export const qualityFeedbackSchema = z
       });
   });
 
-export const applicationFeedbackSchema = z
+const applicationFeedbackSchema = z
   .object({
     format: z.literal("application_summary"),
     category: z.literal("yc_application"),

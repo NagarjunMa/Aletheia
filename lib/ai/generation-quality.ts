@@ -14,7 +14,7 @@ export const QUALITY_REASONS = [
   "wrong_ask",
   "wrong_tone",
 ] as const;
-export const QUALITY_ARCHETYPES = [
+const QUALITY_ARCHETYPES = [
   "legacy",
   "mixed",
   "target_led",

@@ -45,7 +45,7 @@ type ClaimedUpload = {
   retry_count: number;
 };
 
-export type ResumeUploadServiceErrorCode =
+type ResumeUploadServiceErrorCode =
   | "ACTIVE_UPLOAD_LIMIT_REACHED"
   | "INVALID_UPLOAD_STATE"
   | "QUARANTINE_OBJECT_MISSING"

@@ -2,7 +2,7 @@
 // Detects and rewrites common AI tells (em-dashes, corporate buzzwords, formality formulas).
 // No scoring — patterns are either stripped or not. Score-as-truth was theater.
 
-export interface AIFingerprintPattern {
+interface AIFingerprintPattern {
   pattern: RegExp;
   replacement: string | ((_match: string) => string);
   name: string;
@@ -17,7 +17,7 @@ export interface AIFingerprintResult {
   warnings: string[];
 }
 
-export const AI_FINGERPRINT_PATTERNS: AIFingerprintPattern[] = [
+const AI_FINGERPRINT_PATTERNS: AIFingerprintPattern[] = [
   // Typography
   {
     pattern: /—/g,

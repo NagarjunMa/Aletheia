@@ -1,5 +1,5 @@
 export const LOG_SCHEMA_VERSION = 1;
-export const MAX_LOG_STRING_LENGTH = 160;
+const MAX_LOG_STRING_LENGTH = 160;
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

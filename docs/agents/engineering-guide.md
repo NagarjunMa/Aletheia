@@ -141,8 +141,8 @@ Chrome Extension (MV3)              Next.js Web App
 | ----------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | Framework         | Next.js 16 (App Router)                     | SSR, API routes, proxy, Vercel                                                                        |
 | UI                | React 19, Tailwind CSS, Radix UI, shadcn/ui | Dark mode via class strategy                                                                          |
-| Forms             | React Hook Form + Zod                       | Validation at API boundary                                                                            |
-| Database          | Supabase (PostgreSQL + Auth + RLS)          | `createClient()` for browser, `createServiceClient()` for admin                                       |
+| Forms             | Zod                                         | Validation at API boundary                                                                            |
+| Database          | Supabase (PostgreSQL + Auth + RLS)          | `createClient()` for browser, `createStatelessServiceClient()` for admin                              |
 | AI                | Anthropic Claude (`claude-sonnet-4-6`)      | `@anthropic-ai/sdk`                                                                                   |
 | Auth              | Supabase Auth SSR                           | Bearer token (extension), cookies (web)                                                               |
 | Extension         | Chrome Manifest V3                          | Service worker, content scripts, popup                                                                |
@@ -240,7 +240,7 @@ Copy `.env.local.example` → `.env.local` for local dev. Never commit secrets.
 
 ### DO
 
-- Use `createClient()` (browser) and `createServiceClient()` (server/admin) — never mix
+- Use `createClient()` (browser) and `createStatelessServiceClient()` (server/admin) — never mix
 - Validate all API inputs with Zod at the route boundary — use `.trim()` before `.min()` on string fields
 - Use `createLogger('module')` from `lib/logger.ts` for structured logging in API routes — no `console.log`
 - Use `createLogger('module')` from `lib/logger.edge.ts` in `proxy.ts` — proxy-safe logger for the network boundary

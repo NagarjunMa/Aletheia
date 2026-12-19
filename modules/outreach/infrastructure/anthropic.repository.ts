@@ -105,11 +105,6 @@ export function buildEmailDraftTool(
   } as const;
 }
 
-export const emailDraftTool = buildEmailDraftTool(
-  "linkedin_inmail",
-  "initial_outreach",
-);
-
 export function buildColdEmailDraftTool(emailMode: EmailMode) {
   const constraint = resolveOutputConstraint({
     category: "cold_email",

@@ -44,7 +44,7 @@ const reviewSchema = z
   .strict();
 export type CandidateFact = z.infer<typeof candidateFactSchema>;
 /** Approved current claims attached by a server loader; absent means v1. */
-export type ClaimBearing = { approvedClaims?: ApprovedClaim[] };
+type ClaimBearing = { approvedClaims?: ApprovedClaim[] };
 export type CandidateFactReview = z.infer<typeof reviewSchema>;
 
 /** Fixed field order; binds qualifications and links as well as the quoted field. */

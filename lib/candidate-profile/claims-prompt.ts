@@ -1,7 +1,7 @@
 import { evidenceReviewSource } from "./fact-review";
 import type { CandidateEvidenceRecord } from "./service";
 
-export type ClaimsPromptState = {
+type ClaimsPromptState = {
   count: number;
   firstId: string | null;
   show: boolean;
@@ -46,7 +46,7 @@ export type ClaimsRunStatus =
     }
   | { state: "failed" };
 
-export type ClaimsProgress = {
+type ClaimsProgress = {
   /**
    * `banner` is the full prompt, `chip` the one-line form after "Not now",
    * `review` means the only work left is reviewing pending claims, and

@@ -17,7 +17,7 @@ import { locateExcerpt } from "./verify-reviewed-paraphrase";
  * page and the pasted post once; the server keeps only the fields it can find verbatim in
  * their sources. The writer and verifier then see a short, source-exact rendering.
  */
-export const RECIPIENT_DIGEST_TOOL_NAME = "return_recipient_digest";
+const RECIPIENT_DIGEST_TOOL_NAME = "return_recipient_digest";
 const DIGEST_TIMEOUT_MS = 8_000;
 
 /** Server flag (default off). Only the reviewed LinkedIn workflow uses the digest. */
@@ -108,7 +108,7 @@ type DigestStatement = RecipientDigest["ownStatements"][number] & {
   /** The verbatim own-section passage around the quote, so dates and roles travel with it. */
   passage?: string;
 };
-export type VerifiedRecipientDigest = Omit<RecipientDigest, "ownStatements"> & {
+type VerifiedRecipientDigest = Omit<RecipientDigest, "ownStatements"> & {
   ownStatements: DigestStatement[];
 };
 

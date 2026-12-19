@@ -5,7 +5,7 @@ import {
   type AtomicClaim,
   type AtomicSource,
 } from "./atomic-claim";
-export type PlanCategory =
+type PlanCategory =
   "linkedin_connection" | "cold_email" | "linkedin_inmail" | "yc_application";
 const archetypes = [
   "target_led",

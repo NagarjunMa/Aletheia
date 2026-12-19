@@ -4,7 +4,7 @@ import {
   type Notification,
 } from "./milestones";
 
-export const MAX_TOASTS = 3;
+const MAX_TOASTS = 3;
 export const DEDUPE_MS = 2000;
 /** A dialog that could not open for this long becomes a toast. */
 export const DIALOG_WAIT_MS = 60_000;

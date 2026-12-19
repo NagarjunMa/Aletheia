@@ -48,7 +48,7 @@ export const ANSWER_NEEDS = [
 export type AnswerNeed = (typeof ANSWER_NEEDS)[number];
 /** Experience the question asks for that no claim shows, in the question's own words. */
 export type AnswerGap = { skill: string; production: boolean };
-export type DraftAnswer = { id: string } & (
+type DraftAnswer = { id: string } & (
   { sentences: CitedSentence[]; gap?: AnswerGap } | { need: AnswerNeed }
 );
 
@@ -371,7 +371,7 @@ export function parseAnswers(
 
 // --- Server checks ---------------------------------------------------------
 
-export const answerText = (sentences: readonly CitedSentence[]) =>
+const answerText = (sentences: readonly CitedSentence[]) =>
   sentences
     .map(({ text, newParagraph }, index) =>
       index ? `${newParagraph ? "\n\n" : " "}${text}` : text,
@@ -871,9 +871,7 @@ const judgementSchema = z.strictObject({
     }),
   ),
 });
-export type AnswerJudgement = z.infer<
-  typeof judgementSchema
->["answers"][number];
+type AnswerJudgement = z.infer<typeof judgementSchema>["answers"][number];
 
 /** Strict schemas check shape only; the server enforces the rest. */
 export const answerJudgeTool = {
@@ -1042,7 +1040,7 @@ export function parseAnswerJudgements(
   );
 }
 
-export type AnswerDecision = {
+type AnswerDecision = {
   /** release: send it. improve: true, but worth one rewrite. reject: must not be sent. */
   outcome: "release" | "improve" | "reject";
   /** Every sentence is true, but the question itself is not answered. */

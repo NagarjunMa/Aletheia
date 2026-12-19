@@ -3,7 +3,7 @@ import { getApplicationProfileReadiness } from "@/lib/candidate-profile/schema";
 import { readFactReview } from "@/lib/candidate-profile/fact-review";
 import type { CandidateApplicationProfile } from "@/lib/candidate-profile/service";
 
-export const DASHBOARD_CATEGORIES = [
+const DASHBOARD_CATEGORIES = [
   "linkedin_connection",
   "linkedin_inmail",
   "cold_email",

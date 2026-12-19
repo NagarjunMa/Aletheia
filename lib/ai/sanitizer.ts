@@ -72,7 +72,7 @@ export function stripModelPreambleAndSuffix(content: string): string {
   return lines.slice(start, end).join("\n").trim();
 }
 
-export interface SanitizationOptions {
+interface SanitizationOptions {
   maxLength?: number;
   preserveFormatting?: boolean;
   removeProfanity?: boolean;
@@ -82,7 +82,7 @@ export interface SanitizationOptions {
   humanize?: boolean;
 }
 
-export interface SanitizationResult {
+interface SanitizationResult {
   success: boolean;
   sanitizedContent: string;
   originalLength: number;

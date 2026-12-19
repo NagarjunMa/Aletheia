@@ -41,7 +41,7 @@ import {
 } from "./validate-atomic-claims";
 
 export const REVIEWED_DRAFT_PROMPT_VERSION = "reviewed-draft-4";
-export const REVIEWED_CONTEXT_MESSAGE =
+const REVIEWED_CONTEXT_MESSAGE =
   "The reviewed evidence exceeds the input limit. Choose a smaller set of reviewed stories, then try again.";
 export const reviewedDraftsEnabled = () =>
   process.env.REVIEWED_DRAFTS_ENABLED === "true";
@@ -628,7 +628,7 @@ export const LINKEDIN_CLOSINGS = [
   "Open to a brief chat?",
   "Open to connecting?",
 ] as const;
-export type LinkedinClosing = (typeof LINKEDIN_CLOSINGS)[number];
+type LinkedinClosing = (typeof LINKEDIN_CLOSINGS)[number];
 
 /**
  * The only sender reactions a reviewed LinkedIn note may attach to its post reference

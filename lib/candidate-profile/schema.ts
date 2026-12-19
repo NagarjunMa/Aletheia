@@ -12,7 +12,7 @@ export const CANDIDATE_EVIDENCE_KINDS = [
   "production_scale",
 ] as const;
 
-export const RELOCATION_PREFERENCES = ["yes", "no", "open"] as const;
+const RELOCATION_PREFERENCES = ["yes", "no", "open"] as const;
 
 export const TARGET_COMPANY_STAGES = [
   "pre_seed",
@@ -142,7 +142,7 @@ export type CandidateEvidenceInput = z.infer<
 >;
 export type CandidateEvidenceKind = (typeof CANDIDATE_EVIDENCE_KINDS)[number];
 
-export type ApplicationProfileReadiness = {
+type ApplicationProfileReadiness = {
   ready: boolean;
   completionPercent: number;
   missingRequired: string[];

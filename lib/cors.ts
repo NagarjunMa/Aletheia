@@ -11,7 +11,7 @@ function normalizeExtensionOrigin(value: string): string | null {
   return origin.replace(/\/+$/, "");
 }
 
-export function getAllowedExtensionOrigins(): string[] {
+function getAllowedExtensionOrigins(): string[] {
   const raw =
     process.env.CHROME_EXTENSION_IDS ?? process.env.CHROME_EXTENSION_ID ?? "";
 
@@ -21,7 +21,7 @@ export function getAllowedExtensionOrigins(): string[] {
     .filter((origin): origin is string => Boolean(origin));
 }
 
-export function isAllowedExtensionOrigin(origin: string | null): boolean {
+function isAllowedExtensionOrigin(origin: string | null): boolean {
   if (!origin) return false;
   return getAllowedExtensionOrigins().includes(origin.replace(/\/+$/, ""));
 }

@@ -13,7 +13,7 @@ export interface GoldenLinkedInConnectionCase {
   expectedRules: LinkedInConnectionQualityRule[];
 }
 
-export interface LinkedInConnectionQualityEvaluation {
+interface LinkedInConnectionQualityEvaluation {
   passed: boolean;
   passedRules: LinkedInConnectionQualityRule[];
   violations: Array<{ rule: LinkedInConnectionQualityRule; message: string }>;

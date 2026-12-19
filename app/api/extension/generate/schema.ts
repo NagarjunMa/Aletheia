@@ -485,16 +485,4 @@ export const ycApplicationReadinessFailureSchema = z
   })
   .strict();
 
-export type GenerateRequestContract = z.infer<
-  typeof generateRequestContractSchema
->;
 export type YcApplicationRequest = z.infer<typeof ycApplicationRequestSchema>;
-export type YcApplicationPublicSuccess = z.infer<
-  typeof ycApplicationPublicSuccessSchema
->;
-export type YcApplicationGenerationResult = z.infer<
-  typeof ycApplicationGenerationResultSchema
->;
-export type YcApplicationReadinessFailure = z.infer<
-  typeof ycApplicationReadinessFailureSchema
->;

@@ -9,12 +9,12 @@ import {
   type AtomicClaim,
 } from "@/modules/grounding/domain/atomic-claim";
 
-export const COLD_EMAIL_MAX_PROOF_POINTS = 2;
+const COLD_EMAIL_MAX_PROOF_POINTS = 2;
 
 const boundedSection = (maximum: number) =>
   z.string().trim().min(1).max(maximum);
 
-export const coldEmailProofPointSchema = z
+const coldEmailProofPointSchema = z
   .object({
     text: boundedSection(420),
     source_ids: z.array(z.string().trim().min(1).max(120)).min(1).max(3),
@@ -40,7 +40,6 @@ export const coldEmailDraftSchema = z
   })
   .strict();
 
-export type ColdEmailProofPoint = z.infer<typeof coldEmailProofPointSchema>;
 export type ColdEmailDraft = Omit<
   z.infer<typeof coldEmailDraftSchema>,
   "claims"
@@ -78,9 +77,6 @@ export const linkedinConnectionDraftSchema = z
   })
   .strict();
 
-export type LinkedinConnectionRelevance = z.infer<
-  typeof linkedinConnectionRelevanceSchema
->;
 export type LinkedinConnectionDraft = Omit<
   z.infer<typeof linkedinConnectionDraftSchema>,
   "claims"
