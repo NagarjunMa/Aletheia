@@ -174,11 +174,13 @@ export default function TermsPage() {
         <Section title="8. Fees">
           <p>
             New accounts receive one 40-credit trial. A connection note uses 2
-            credits; a cold email, InMail, or YC application answer uses 4.
-            Daily safeguards may limit use. Credits do not expire. Refill
-            checkout is not currently available, and no paid plan is being
-            offered through the Service at this time. No payment information is
-            collected by Aletheia.
+            credits, a cold email or InMail uses 3, and each application answer
+            uses 2. Extension versions before 1.0.42 use 4 credits for one
+            application request of up to five questions. A draft that fails is
+            not charged. Daily safeguards may limit use. Credits do not expire.
+            Refill checkout is not currently available, and no paid plan is
+            being offered through the Service at this time. No payment
+            information is collected by Aletheia.
           </p>
         </Section>
 

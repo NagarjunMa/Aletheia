@@ -210,6 +210,16 @@ export function buildGeneratePayload(
   };
 }
 
+/** The server charges this for each application answer; a test keeps the two equal. */
+export const APPLICATION_ANSWER_CREDITS = 2;
+
+/** The price shown on the application buttons, before the user is charged. */
+export function applicationCreditsLabel(questionCount) {
+  if (!Number.isInteger(questionCount) || questionCount < 1)
+    return `${APPLICATION_ANSWER_CREDITS} credits per question`;
+  return `${questionCount * APPLICATION_ANSWER_CREDITS} credits`;
+}
+
 /**
  * Describe the category-specific popup state without touching the DOM.
  */
@@ -224,7 +234,7 @@ export function getCategoryUiState(category, emailMode = "initial_outreach") {
       contextLabel: "Job Description (Optional)",
       contextPlaceholder: "Paste the complete job description if available...",
       contextMaxLength: YC_APPLICATION_JOB_DESCRIPTION_MAX_CHARS,
-      generateLabel: "Generate Answers · 4 credits",
+      generateLabel: `Generate Answers · ${applicationCreditsLabel(0)}`,
       outputLabel: "Application Answers",
       showAutoFill: false,
     };

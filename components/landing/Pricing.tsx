@@ -1,7 +1,8 @@
 const trialDetails = [
   "40 trial credits, granted once per account",
   "2 credits for a LinkedIn connection note",
-  "4 credits for cold email, InMail, or a YC application answer",
+  "3 credits for a cold email or InMail",
+  "2 credits for each application answer",
   "Credits do not expire; daily safeguards still apply",
 ];
 

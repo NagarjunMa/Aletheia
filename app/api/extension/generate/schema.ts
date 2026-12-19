@@ -1,5 +1,6 @@
 import { qualityMetadataSchema } from "@/lib/ai/generation-quality";
 import { z } from "zod";
+import { applicationCreditCost } from "@/lib/billing/credits";
 import { messageFocusSchema } from "@/modules/outreach/domain/message-focus";
 import { EMAIL_MODES } from "@/lib/ai/email-formatter";
 import {
@@ -345,12 +346,20 @@ export const ycApplicationPublicSuccessSchema = z
       });
     }
 
-    const expectedCost = value.billingMode === "credits" ? 4 : 0;
-    if (value.creditCost !== expectedCost) {
+    // Either price can apply, depending on the extension that asked.
+    const questions = value.answers?.length ?? 1;
+    const expectedCosts =
+      value.billingMode === "credits"
+        ? [
+            applicationCreditCost(questions, true),
+            applicationCreditCost(questions, false),
+          ]
+        : [0];
+    if (!expectedCosts.includes(value.creditCost)) {
       context.addIssue({
         code: "custom",
         path: ["creditCost"],
-        message: `creditCost must be ${expectedCost} for ${value.billingMode}`,
+        message: `creditCost must be ${expectedCosts.join(" or ")} for ${value.billingMode}`,
       });
     }
   });

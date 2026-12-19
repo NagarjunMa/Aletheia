@@ -283,6 +283,27 @@ describe("ALE-37 ordered public answer collection", () => {
     expect(ycApplicationPublicSuccessSchema.parse(payload)).toEqual(payload);
   });
 
+  it("accepts two credits a question or the older flat four", () => {
+    const answers = [
+      answer("q1", "Why this role?"),
+      answer("q2", "Why apply now?"),
+    ];
+    const answers3 = [...answers, answer("q3", "Why this team?")];
+    const body = (entries: typeof answers) =>
+      entries
+        .map((entry) => `**${entry.question}**\n${entry.body}`)
+        .join("\n\n");
+    const priced = (entries: typeof answers, creditCost: number) =>
+      ycApplicationPublicSuccessSchema.safeParse({
+        ...response(entries, body(entries)),
+        creditCost,
+      }).success;
+    expect(priced(answers3, 6)).toBe(true);
+    expect(priced(answers3, 4)).toBe(true);
+    expect(priced(answers3, 5)).toBe(false);
+    expect(priced(answers3, 10)).toBe(false);
+  });
+
   it("preserves an echoed question with emoji at the ten-unit minimum", () => {
     const entry = answer("q1", "😀😀😀😀😀");
     expect(

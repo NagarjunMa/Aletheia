@@ -31,7 +31,7 @@ Everything is behind two flags that default off.
   actions.
 - `NEXT_PUBLIC_CLAIM_INGESTION_ENABLED` (build-time, default off) shows the
   review UI. Changing it needs a redeploy.
-- `CLAIM_EXTRACTION_DAILY_LIMIT` (default 20 per user per day). Quota
+- `CLAIM_EXTRACTION_DAILY_LIMIT` (default 10 per user per day). Quota
   infrastructure failures deny the request and make no model call.
 
 ## Delivery rule
@@ -100,7 +100,7 @@ Regex qualifier and name checks blocked 10 or more faithful claims and missed
 - `generateClaims({ sourceKind, sourceId })` has the same authentication,
   ownership check and daily quota as `suggestClaims`. One quota unit covers one
   run, which makes up to two model calls: extraction, then the judge. The
-  default of 20 units a day therefore allows up to 40 model calls per user.
+  default of 10 units a day therefore allows up to 20 model calls per user.
 - Time limit: a run has 50 seconds in total. Each model call gets the remaining
   time, at most 30 seconds. If fewer than 15 seconds remain before the judge
   call, the judge is skipped and the claims are stored as pending
@@ -298,7 +298,7 @@ Do these in order, after the claims code and the claims prompt are merged to `ma
 
 1. **Back up and check:** confirm `candidate_claims` and `claim_extraction_usage` do not exist in production, and that `supabase/migrations/20261211170000_candidate_claims.sql` is the newest unapplied migration.
 2. **Apply the migration** (Supabase CLI or SQL editor). Verify: both tables exist with RLS enabled, the two triggers exist, `reserve_claim_extraction` is executable by `authenticated` only.
-3. **Set both flags in the Vercel project and redeploy** (the public one is build-time): `CLAIM_INGESTION_ENABLED=true`, `NEXT_PUBLIC_CLAIM_INGESTION_ENABLED=true`. Optionally set `CLAIM_EXTRACTION_DAILY_LIMIT` (default 20).
+3. **Set both flags in the Vercel project and redeploy** (the public one is build-time): `CLAIM_INGESTION_ENABLED=true`, `NEXT_PUBLIC_CLAIM_INGESTION_ENABLED=true`. Optionally set `CLAIM_EXTRACTION_DAILY_LIMIT` (default 10).
 4. **Verify on one account:** the "Turn your projects into approved claims" notice appears; "Suggest claims" returns claims; approving one makes it appear as an approved fact in generation; editing the project returns it to needing approval; a second account cannot see the first account's claims.
 5. **Watch:** error codes on the claim actions (content-free), daily-limit hits, and extraction failures for the first day.
 

@@ -2083,7 +2083,7 @@ test.describe("Store ZIP application questions", () => {
           reopened.getByRole("button", { name: "Undo skip for Question 2" }),
         ).toBeVisible();
         await expect(reopened.locator("#generateBtn")).toHaveText(
-          "Generate 1 supported answer · 4 credits",
+          "Generate 1 supported answer · 2 credits",
         );
         await expect
           .poll(() =>

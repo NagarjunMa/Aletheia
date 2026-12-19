@@ -798,7 +798,7 @@ test("skip question four, submit four, and keep the unanswered slot in order @sm
   await page.keyboard.press("Enter");
   await expect(
     page.getByRole("button", {
-      name: /Generate 4 supported answers.*4 credits/u,
+      name: /Generate 4 supported answers.*8 credits/u,
     }),
   ).toBeEnabled();
   await page.getByRole("button", { name: "Undo skip for Question 4" }).click();

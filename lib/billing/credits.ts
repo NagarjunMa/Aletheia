@@ -8,12 +8,43 @@ const DEFAULT_UNLIMITED_CREDIT_EMAILS = ["nagarjunmallesh@gmail.com"];
 
 export const TRIAL_CREDITS = 40;
 
+/** One application answer. A request costs this for each question asked. */
+export const APPLICATION_ANSWER_CREDITS = 2;
+/** What extensions before 1.0.42 show for any application request. */
+const LEGACY_APPLICATION_REQUEST_CREDITS = 4;
+const MAX_APPLICATION_QUESTIONS = 5;
+
+/**
+ * Prices follow what a request costs to produce: an email or InMail is about
+ * one and a half notes. Application answers are priced by
+ * `applicationCreditCost`; the entry here is the older flat price.
+ */
 export const GENERATION_CREDIT_COSTS = {
   linkedin_connection: 2,
-  cold_email: 4,
-  linkedin_inmail: 4,
-  yc_application: 4,
+  cold_email: 3,
+  linkedin_inmail: 3,
+  yc_application: LEGACY_APPLICATION_REQUEST_CREDITS,
 } as const;
+
+/**
+ * The price of one application request. `perQuestion` is false for an
+ * extension that still shows the flat price, so nobody pays more than the
+ * button said.
+ */
+export function applicationCreditCost(
+  questions: number,
+  perQuestion: boolean,
+): number {
+  if (
+    !Number.isInteger(questions) ||
+    questions < 1 ||
+    questions > MAX_APPLICATION_QUESTIONS
+  )
+    throw new Error("Invalid application question count");
+  return perQuestion
+    ? questions * APPLICATION_ANSWER_CREDITS
+    : LEGACY_APPLICATION_REQUEST_CREDITS;
+}
 
 export type BillableGenerationCategory = keyof typeof GENERATION_CREDIT_COSTS;
 
@@ -33,7 +64,7 @@ export const CREDIT_PACKS = {
   pro: {
     id: "pro",
     name: "Pro",
-    credits: 500,
+    credits: 350,
     priceUsd: 20,
   },
 } as const;
@@ -133,8 +164,8 @@ export async function reserveGenerationCredits(
   supabase: BillingSupabaseClient,
   userId: string,
   category: BillableGenerationCategory,
+  cost = getGenerationCreditCost(category),
 ): Promise<CreditReservation> {
-  const cost = getGenerationCreditCost(category);
   const { data, error } = await supabase.rpc("reserve_generation_credits", {
     p_user_id: userId,
     p_category: category,

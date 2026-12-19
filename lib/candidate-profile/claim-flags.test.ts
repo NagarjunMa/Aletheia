@@ -15,13 +15,13 @@ describe("claim ingestion flags", () => {
     vi.stubEnv("CLAIM_INGESTION_ENABLED", "true");
     expect(isClaimIngestionEnabled()).toBe(true);
   });
-  it("defaults the daily cap to 20 and rejects invalid values", () => {
-    expect(claimExtractionDailyLimit()).toBe(20);
+  it("defaults the daily cap to 10 and rejects invalid values", () => {
+    expect(claimExtractionDailyLimit()).toBe(10);
     vi.stubEnv("CLAIM_EXTRACTION_DAILY_LIMIT", "5");
     expect(claimExtractionDailyLimit()).toBe(5);
     for (const bad of ["0", "-1", "abc", "1.5", "1000"]) {
       vi.stubEnv("CLAIM_EXTRACTION_DAILY_LIMIT", bad);
-      expect(claimExtractionDailyLimit()).toBe(20);
+      expect(claimExtractionDailyLimit()).toBe(10);
     }
   });
 });

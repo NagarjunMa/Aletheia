@@ -66,6 +66,7 @@ import {
   RHETORICAL_YC_PROMPT_VERSION,
 } from "@/lib/ai/prompts/yc-application";
 import {
+  applicationCreditCost,
   CREDIT_BILLING_ENABLED,
   grantTrialCreditsOnce,
   isUnlimitedCreditUser,
@@ -146,7 +147,10 @@ export type GenerateYcApplicationDependencies = {
   grantTrialCredits: (
     _userId: string,
   ) => Promise<{ granted: boolean; balance: number }>;
-  reserveCredits: (_userId: string) => Promise<CreditReservation>;
+  reserveCredits: (
+    _userId: string,
+    _cost: number,
+  ) => Promise<CreditReservation>;
   releaseRateLimit: (
     _userId: string,
     _reservationId: string,
@@ -232,8 +236,13 @@ const defaultDependencies: GenerateYcApplicationDependencies = {
   isUnlimitedUser: isUnlimitedCreditUser,
   grantTrialCredits: (userId) =>
     grantTrialCreditsOnce(getSupabaseService(), userId),
-  reserveCredits: (userId) =>
-    reserveGenerationCredits(getSupabaseService(), userId, "yc_application"),
+  reserveCredits: (userId, cost) =>
+    reserveGenerationCredits(
+      getSupabaseService(),
+      userId,
+      "yc_application",
+      cost,
+    ),
   releaseRateLimit: releaseRateLimitReservation,
   startAttempt: startGenerationAttempt,
   finishAttempt: finishGenerationAttempt,
@@ -617,9 +626,16 @@ export async function generateYcApplication(
       timing?.config({ billingMode: "metered" });
       timing?.enter("billing");
       await dependencies.grantTrialCredits(input.caller.userId);
+      // Priced before the debit is marked pending, so a pricing error is never
+      // mistaken for an uncertain debit.
+      const price = applicationCreditCost(
+        questions.length,
+        answerContract.perQuestionCredits,
+      );
       input.onCreditReservationPending?.(true);
       const reservation = await dependencies.reserveCredits(
         input.caller.userId,
+        price,
       );
       input.onCreditReservationPending?.(false);
       creditCost = reservation.cost;

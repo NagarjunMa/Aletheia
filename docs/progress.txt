@@ -3071,3 +3071,7 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 - Shared React Email design (logo, dark evergreen card, "With regards, The Aletheia team") in emails/. Welcome email sent through Resend from the auth callback, at most once per account, behind WELCOME_EMAIL_ENABLED (default off).
 - Supabase Auth templates (confirm signup, reset password, change email, password changed) exported to supabase/templates by npm run email:export; a test keeps them in step with the source. They are pasted into the Supabase dashboard by hand.
 - Not built: monthly product updates (need opt-in and unsubscribe). Not checked in real mail clients beyond a Chromium render. See docs/operations/branded-emails.md.
+
+2026-12-19 — Credit pricing (feat/credit-pricing, local, not pushed, billing flag off)
+- Prices: note 2, email and InMail 3 (was 4), application answers 2 a question (was 4 a request), trial still 40, Pro pack 350 credits (was 500), free claims runs 10 a day (was 20). Extensions before 1.0.42 keep the flat 4 they display; extension 1.0.42 shows the per-question price. No migration.
+- Costs behind the prices are estimates. No checkout exists and CREDIT_BILLING_ENABLED stays off. See docs/operations/credit-pricing.md.
