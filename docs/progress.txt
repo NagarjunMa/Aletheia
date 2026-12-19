@@ -3066,3 +3066,8 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 
 2026-12-18 — Cited first emails and InMail (local, not pushed, flag off)
 - First emails and InMail move to citations and the application judge behind CITED_EMAILS_ENABLED: a reason for writing, one to three requirement pointers built by the server from a job requirement and a claim in its own words, and a closing. The server writes the subject, greeting, closing question and signature. Not measured live. See docs/operations/cited-emails.md.
+
+2026-12-19 — Branded emails (local, flag off)
+- Shared React Email design (logo, dark evergreen card, "With regards, The Aletheia team") in emails/. Welcome email sent through Resend from the auth callback, at most once per account, behind WELCOME_EMAIL_ENABLED (default off).
+- Supabase Auth templates (confirm signup, reset password, change email, password changed) exported to supabase/templates by npm run email:export; a test keeps them in step with the source. They are pasted into the Supabase dashboard by hand.
+- Not built: monthly product updates (need opt-in and unsubscribe). Not checked in real mail clients beyond a Chromium render. See docs/operations/branded-emails.md.
