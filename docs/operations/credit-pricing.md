@@ -40,6 +40,19 @@ extension version (`applicationAnswerContract`) and charges those requests the f
 nobody pays more than the button said. One question from an old extension costs 4, not 2.
 Raise `MINIMUM_SUPPORTED_EXTENSION_VERSION` to 1.0.42 after it is published to end the flat price.
 
+## Order for turning billing on
+
+1. Merge this change. Billing stays off.
+2. Publish extension 1.0.42 to the Chrome Web Store and set `CHROME_WEB_STORE_PUBLISHED_VERSION`.
+3. Raise `MINIMUM_SUPPORTED_EXTENSION_VERSION` to 1.0.42, so every request pays the price the
+   site states. Until then a single question from an older extension costs 4, not the 2 on the
+   pricing page.
+4. Only then set `CREDIT_BILLING_ENABLED=true`.
+
+A request that costs more than the balance is refused with the cost and the balance, and for
+application answers the number of questions the balance covers. Nothing can be bought until
+checkout exists, so a user who uses all 40 credits cannot continue.
+
 ## Known gaps
 
 - The server trusts the extension version header. A caller that sends an older version, or

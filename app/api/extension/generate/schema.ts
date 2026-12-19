@@ -7,6 +7,7 @@ import {
   APPLICATION_ANSWER_MAX_CHARACTERS,
   APPLICATION_ANSWER_MAX_WORDS,
   APPLICATION_ANSWER_MIN_WORDS,
+  APPLICATION_MAX_QUESTIONS,
   CITED_ANSWER_MAX_WORDS,
   LINKEDIN_BASIC_CONNECTION_MAX_CHARACTERS,
   LINKEDIN_CONNECTION_MAX_CHARACTERS,
@@ -171,7 +172,7 @@ const canonicalYcApplicationRequestSchema = z
         ),
       )
       .min(1)
-      .max(5),
+      .max(APPLICATION_MAX_QUESTIONS),
   })
   .strict();
 
@@ -289,7 +290,11 @@ export const ycApplicationPublicSuccessSchema = z
     success: z.literal(true),
     category: z.literal("yc_application"),
     body: z.string().trim().min(1).max(22_000),
-    answers: z.array(applicationAnswerSchema).min(1).max(5).optional(),
+    answers: z
+      .array(applicationAnswerSchema)
+      .min(1)
+      .max(APPLICATION_MAX_QUESTIONS)
+      .optional(),
     word_count: z.number().int().min(1).max(22_000),
     character_count: z.number().int().nonnegative(),
     usage: z

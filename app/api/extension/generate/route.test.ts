@@ -7050,6 +7050,36 @@ describe("Utility Functions", () => {
 });
 
 describe("POST /api/extension/generate", () => {
+  it.each([
+    ["1.0.42", true],
+    ["1.0.41", false],
+    [undefined, false],
+  ])(
+    "prices application answers for extension %s per question: %s",
+    async (version, perQuestionCredits) => {
+      const res = await POST(
+        makeRequest({
+          method: "POST",
+          headers: {
+            authorization: "Bearer verified-token",
+            ...(version && { "X-Aletheia-Extension-Version": version }),
+          },
+          body: {
+            category: "yc_application",
+            jd: "Build and operate an AI product with a small YC startup team while working closely with customers from idea through production.",
+          },
+        }),
+      );
+
+      expect(res.status).toBe(200);
+      expect(mockGenerateYcApplication).toHaveBeenCalledWith(
+        expect.objectContaining({
+          answerContract: expect.objectContaining({ perQuestionCredits }),
+        }),
+      );
+    },
+  );
+
   it("dispatches a valid YC request after auth and before legacy rate limiting", async () => {
     const res = await POST(
       makeRequest({

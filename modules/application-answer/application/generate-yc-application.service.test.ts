@@ -924,6 +924,7 @@ describe("generateYcApplication", () => {
     expect(response.status).toBe(402);
     await expect(response.json()).resolves.toMatchObject({
       code: "INSUFFICIENT_CREDITS",
+      message: "This needs 4 credits and you have 2.",
       creditCost: 4,
       creditsRemaining: 2,
     });
@@ -2494,6 +2495,24 @@ describe("ALE-37 batch orchestration", () => {
         caller.userId,
         6,
       );
+    });
+
+    it("tells a user with some credits how many questions fit", async () => {
+      const deps = metered();
+      deps.reserveCredits = vi.fn().mockResolvedValue({
+        allowed: false,
+        reservationId: null,
+        balanceAfter: 5,
+        cost: 6,
+      });
+      const response = await generate(deps);
+      expect(response.status).toBe(402);
+      await expect(response.json()).resolves.toMatchObject({
+        code: "INSUFFICIENT_CREDITS",
+        message:
+          "This needs 6 credits and you have 5. Ask 2 questions or fewer.",
+      });
+      expect(deps.createMessage).not.toHaveBeenCalled();
     });
 
     it("refunds the whole batch price when the answers are rejected", async () => {

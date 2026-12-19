@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/database/types";
+import { APPLICATION_MAX_QUESTIONS } from "@/lib/ai/output-constraints";
 
 export const CREDIT_BILLING_ENABLED =
   process.env.CREDIT_BILLING_ENABLED === "true";
@@ -12,7 +13,6 @@ export const TRIAL_CREDITS = 40;
 export const APPLICATION_ANSWER_CREDITS = 2;
 /** What extensions before 1.0.42 show for any application request. */
 const LEGACY_APPLICATION_REQUEST_CREDITS = 4;
-const MAX_APPLICATION_QUESTIONS = 5;
 
 /**
  * Prices follow what a request costs to produce: an email or InMail is about
@@ -38,12 +38,28 @@ export function applicationCreditCost(
   if (
     !Number.isInteger(questions) ||
     questions < 1 ||
-    questions > MAX_APPLICATION_QUESTIONS
+    questions > APPLICATION_MAX_QUESTIONS
   )
     throw new Error("Invalid application question count");
   return perQuestion
     ? questions * APPLICATION_ANSWER_CREDITS
     : LEGACY_APPLICATION_REQUEST_CREDITS;
+}
+
+/**
+ * Shown when a request costs more than the balance. For application answers
+ * priced by question it also says how many questions the balance covers.
+ */
+export function insufficientCreditsMessage(
+  cost: number,
+  balance: number,
+  application?: { questions: number },
+): string {
+  const needs = `This needs ${cost} ${cost === 1 ? "credit" : "credits"} and you have ${balance}.`;
+  const affordable = Math.floor(balance / APPLICATION_ANSWER_CREDITS);
+  if (!application || affordable < 1 || affordable >= application.questions)
+    return needs;
+  return `${needs} Ask ${affordable === 1 ? "1 question" : `${affordable} questions or fewer`}.`;
 }
 
 export type BillableGenerationCategory = keyof typeof GENERATION_CREDIT_COSTS;
