@@ -1,6 +1,7 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { createClient, ensureUserProfile } from "@/lib/supabase/server";
 import { createLogger } from "@/lib/logger";
+import { sendWelcomeEmail } from "@/lib/email/welcome";
 import { extensionLoginCompletion } from "@/ascendia-extension/lib/extension-login-proof.js";
 
 const log = createLogger("auth-callback");
@@ -40,6 +41,10 @@ export async function GET(request: Request) {
           );
         }
       }
+
+      // Runs after the redirect is sent; it never throws.
+      const user = data.user;
+      after(() => sendWelcomeEmail(user));
 
       // If signup came from extension, redirect to login page so the
       // auth-bridge content script can detect the session and auto-close the tab
