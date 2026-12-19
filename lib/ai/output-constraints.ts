@@ -29,6 +29,8 @@ export const APPLICATION_ANSWER_MAX_WORDS = 150;
 /** Cited answers follow the question's length; this is only the ceiling. */
 export const CITED_ANSWER_MAX_WORDS = 200;
 export const APPLICATION_ANSWER_MAX_CHARACTERS = 3_000;
+/** Questions in one application request; the request check and the price share it. */
+export const APPLICATION_MAX_QUESTIONS = 5;
 
 export function resolveOutputConstraint(input: {
   category: OutputConstraintCategory;

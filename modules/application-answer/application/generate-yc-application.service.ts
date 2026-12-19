@@ -69,6 +69,7 @@ import {
   applicationCreditCost,
   CREDIT_BILLING_ENABLED,
   grantTrialCreditsOnce,
+  insufficientCreditsMessage,
   isUnlimitedCreditUser,
   reserveGenerationCredits,
   type CreditReservation,
@@ -658,8 +659,13 @@ export async function generateYcApplication(
             success: false,
             error: "Insufficient credits",
             code: "INSUFFICIENT_CREDITS",
-            message:
-              "You are out of credits. Buy more credits in the Aletheia dashboard.",
+            message: insufficientCreditsMessage(
+              reservation.cost,
+              reservation.balanceAfter,
+              answerContract.perQuestionCredits
+                ? { questions: questions.length }
+                : undefined,
+            ),
             billingMode,
             creditCost,
             creditsRemaining,

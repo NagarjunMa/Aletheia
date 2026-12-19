@@ -738,6 +738,7 @@ describe("POST /api/extension/generate with credit billing enabled", () => {
     expect(res.status).toBe(402);
     expect(body).toMatchObject({
       code: "INSUFFICIENT_CREDITS",
+      message: "This needs 2 credits and you have 1.",
       creditCost: 2,
       creditsRemaining: 1,
     });

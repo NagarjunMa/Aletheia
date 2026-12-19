@@ -111,6 +111,7 @@ import {
 import {
   CREDIT_BILLING_ENABLED,
   grantTrialCreditsOnce,
+  insufficientCreditsMessage,
   isBillableGenerationCategory,
   isUnlimitedCreditUser,
   reserveGenerationCredits,
@@ -922,8 +923,10 @@ async function handlePost(
               success: false,
               error: "Insufficient credits",
               code: "INSUFFICIENT_CREDITS",
-              message:
-                "You are out of credits. Buy more credits in the Aletheia dashboard.",
+              message: insufficientCreditsMessage(
+                reservation.cost,
+                reservation.balanceAfter,
+              ),
               billingMode: "credits",
               creditCost,
               creditsRemaining,

@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
+import { APPLICATION_MAX_QUESTIONS } from "@/lib/ai/output-constraints";
 import { describe, expect, it, vi } from "vitest";
 import {
   applyCreditPurchase,
   APPLICATION_ANSWER_CREDITS,
   applicationCreditCost,
+  insufficientCreditsMessage,
   CREDIT_PACKS,
   GENERATION_CREDIT_COSTS,
   getGenerationCreditCost,
@@ -62,6 +64,34 @@ describe("credit billing rules", () => {
   it("charges application answers for each question", () => {
     expect(applicationCreditCost(1, true)).toBe(2);
     expect(applicationCreditCost(5, true)).toBe(10);
+  });
+
+  it("says what a request needs and what is left", () => {
+    expect(insufficientCreditsMessage(2, 0)).toBe(
+      "This needs 2 credits and you have 0.",
+    );
+    expect(insufficientCreditsMessage(3, 1)).toBe(
+      "This needs 3 credits and you have 1.",
+    );
+  });
+
+  it("suggests fewer questions only when some would fit", () => {
+    expect(insufficientCreditsMessage(10, 6, { questions: 5 })).toBe(
+      "This needs 10 credits and you have 6. Ask 3 questions or fewer.",
+    );
+    expect(insufficientCreditsMessage(10, 3, { questions: 5 })).toBe(
+      "This needs 10 credits and you have 3. Ask 1 question.",
+    );
+    expect(insufficientCreditsMessage(4, 1, { questions: 2 })).toBe(
+      "This needs 4 credits and you have 1.",
+    );
+  });
+
+  it("prices up to the number of questions a request may hold", () => {
+    expect(applicationCreditCost(APPLICATION_MAX_QUESTIONS, true)).toBe(10);
+    expect(() =>
+      applicationCreditCost(APPLICATION_MAX_QUESTIONS + 1, true),
+    ).toThrow();
   });
 
   it("matches the price the extension shows", () => {
