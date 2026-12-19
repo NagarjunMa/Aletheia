@@ -38,39 +38,6 @@ export async function createClient() {
   );
 }
 
-// Service Role client for admin operations (use carefully!)
-// The service role key is read once and never logged or exposed.
-export async function createServiceClient() {
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!serviceRoleKey) {
-    throw new Error(
-      "SUPABASE_SERVICE_ROLE_KEY environment variable is not set",
-    );
-  }
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  if (!supabaseUrl) {
-    throw new Error("NEXT_PUBLIC_SUPABASE_URL environment variable is not set");
-  }
-  const cookieStore = await cookies();
-
-  return createServerClient<Database>(supabaseUrl, serviceRoleKey, {
-    cookies: {
-      getAll() {
-        return cookieStore.getAll();
-      },
-      setAll(cookiesToSet) {
-        try {
-          cookiesToSet.forEach(({ name, value, options }) => {
-            cookieStore.set(name, value, options);
-          });
-        } catch {
-          // Handle cookie setting errors.
-        }
-      },
-    },
-  });
-}
-
 function getServiceClientConfig() {
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!serviceRoleKey) {
@@ -125,25 +92,6 @@ export function createBearerAuthClient() {
   });
 }
 
-// Helper function to get authenticated user
-export async function getUser() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-
-  if (error) {
-    log.error(
-      { errorCode: "SUPABASE_USER_LOOKUP_FAILED" },
-      "Error getting user",
-    );
-    return null;
-  }
-
-  return user;
-}
-
 /** User-data requests retain the verified Bearer JWT and table RLS. */
 export function createBearerDataClient(accessToken: string) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -154,34 +102,6 @@ export function createBearerDataClient(accessToken: string) {
     global: { headers: { Authorization: `Bearer ${accessToken}` } },
     auth: { persistSession: false, autoRefreshToken: false },
   });
-}
-
-// Helper function to get user profile
-export async function getUserProfile(userId?: string) {
-  const supabase = await createClient();
-
-  let targetUserId = userId;
-  if (!targetUserId) {
-    const user = await getUser();
-    if (!user) return null;
-    targetUserId = user.id;
-  }
-
-  const { data: profile, error } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("id", targetUserId)
-    .single();
-
-  if (error) {
-    log.error(
-      { errorCode: "SUPABASE_PROFILE_LOOKUP_FAILED" },
-      "Error getting profile",
-    );
-    return null;
-  }
-
-  return profile;
 }
 
 // Helper function to check if user exists and create profile if needed
@@ -233,32 +153,4 @@ export async function ensureUserProfile(user: User) {
 
   log.info({ userId: user.id.substring(0, 12) }, "Profile created");
   return newProfile;
-}
-
-// Type-safe table access helpers for server
-export async function getServerTables() {
-  const supabase = await createClient();
-
-  return {
-    profiles: () => supabase.from("profiles"),
-    generated_drafts: () => supabase.from("generated_drafts"),
-    user_feedback: () => supabase.from("user_feedback"),
-    user_preferences: () => supabase.from("user_preferences"),
-    user_resumes: () => supabase.from("user_resumes"),
-    extension_rate_limits: () => supabase.from("extension_rate_limits"),
-  };
-}
-
-// Service role table access (admin operations only)
-export async function getServiceTables() {
-  const supabase = await createServiceClient();
-
-  return {
-    profiles: () => supabase.from("profiles"),
-    generated_drafts: () => supabase.from("generated_drafts"),
-    user_feedback: () => supabase.from("user_feedback"),
-    user_preferences: () => supabase.from("user_preferences"),
-    user_resumes: () => supabase.from("user_resumes"),
-    extension_rate_limits: () => supabase.from("extension_rate_limits"),
-  };
 }

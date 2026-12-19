@@ -41,7 +41,7 @@ export const OUTREACH_FALLBACK_REASONS = [
 
 export type OutreachFallbackReason = (typeof OUTREACH_FALLBACK_REASONS)[number];
 
-export type OutreachGroundingBudget = {
+type OutreachGroundingBudget = {
   maxEvidence: number;
   maxSourceChars: number;
   maxTotalChars: number;

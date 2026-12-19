@@ -197,7 +197,7 @@ function renderToolAnswer(claims: AtomicClaim[]): YcApplicationToolOutput {
   };
 }
 
-export type YcToolValidationCode =
+type YcToolValidationCode =
   | "YC_TOOL_SCHEMA"
   | "YC_TOOL_ENVELOPE"
   | "YC_TOOL_TRUNCATED"

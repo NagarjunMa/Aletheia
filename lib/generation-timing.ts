@@ -116,8 +116,8 @@ const REVIEWED_CHECKS = [
 ] as const;
 type ReviewedCheck = (typeof REVIEWED_CHECKS)[number];
 export type ObserveReviewedCheck = (
-  check: ReviewedCheck,
-  failureDetail?: "rejected",
+  _check: ReviewedCheck,
+  _failureDetail?: "rejected",
 ) => void;
 const MAX_NUMBER = 1_000_000_000;
 // Shared with the offline projection; never accept arbitrary error text/codes.

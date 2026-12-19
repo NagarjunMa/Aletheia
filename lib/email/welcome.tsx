@@ -12,12 +12,12 @@ const WELCOME_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const SENT_AT = "welcome_email_sent_at";
 const MAX_FIRST_NAME = 40;
 
-export function isWelcomeEmailEnabled(): boolean {
+function isWelcomeEmailEnabled(): boolean {
   return process.env.WELCOME_EMAIL_ENABLED === "true";
 }
 
 /** The fields of a Supabase user this module reads. */
-export type WelcomeUser = {
+type WelcomeUser = {
   id: string;
   email?: string | undefined;
   email_confirmed_at?: string | undefined;

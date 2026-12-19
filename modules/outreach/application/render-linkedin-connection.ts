@@ -22,7 +22,7 @@ export class LinkedinConnectionValidationError extends Error {
   }
 }
 
-export interface LinkedinConnectionValidationMetadata {
+interface LinkedinConnectionValidationMetadata {
   actualCharacterCount?: number;
   maximumCharacterCount?: number;
   invalidFields?: string[];

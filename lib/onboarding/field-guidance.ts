@@ -76,7 +76,7 @@ export const FIELD_GUIDANCE = {
   },
 } satisfies Record<string, FieldGuide>;
 
-export type CounterState = {
+type CounterState = {
   count: number;
   max: number;
   longest?: number;

@@ -1,4 +1,4 @@
-export type FeedbackAdmission =
+type FeedbackAdmission =
   | { allowed: true }
   | { allowed: false; unavailable: true }
   | { allowed: false; unavailable: false; retryTime: number };

@@ -3,16 +3,6 @@ export const MAX_RESUME_BYTES = 5 * 1024 * 1024;
 export const MAX_RESUME_TEXT_LENGTH = 50_000;
 
 export type ResumeMimeType = (typeof RESUME_MIME_TYPES)[number];
-export type ResumeValidationStatus = "ready" | "warning" | "rejected";
-export type ResumeUploadState =
-  | "reserved"
-  | "uploaded"
-  | "validating"
-  | "ready"
-  | "rejected"
-  | "failed"
-  | "canceled"
-  | "expired";
 
 export type ResumeRejectionCode =
   | "FILE_EMPTY"

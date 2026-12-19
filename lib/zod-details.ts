@@ -1,6 +1,6 @@
 import type { ZodError } from "zod";
 
-export type ValidationDetail = {
+type ValidationDetail = {
   field: string;
   message: string;
 };

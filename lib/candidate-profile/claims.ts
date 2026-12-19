@@ -104,7 +104,7 @@ export function hasNumberOutsideSource(
   return false;
 }
 
-export type ClaimVerification =
+type ClaimVerification =
   | { ok: true; start: number; end: number }
   | {
       ok: false;

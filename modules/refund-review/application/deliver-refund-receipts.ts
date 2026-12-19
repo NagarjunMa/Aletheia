@@ -7,7 +7,7 @@ export const deliveryConfigSchema = z.object({
   anchor: z.string().datetime({ offset: true }),
   apiKey: z.string().min(1),
 });
-export type DeliveryConfig = z.infer<typeof deliveryConfigSchema>;
+type DeliveryConfig = z.infer<typeof deliveryConfigSchema>;
 /** This worker has no credit mutation capability. Mail outcomes cannot re-credit. */
 export async function deliverRefundReceipts(
   config: DeliveryConfig,

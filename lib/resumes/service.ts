@@ -26,7 +26,7 @@ export type ResumeListItem = Pick<
   review_verified: boolean;
 };
 
-export type ResumeUploadResult = {
+type ResumeUploadResult = {
   resume: ResumeListItem;
   truncated: boolean;
 };

@@ -29,7 +29,7 @@ export interface EmailQualityContext {
   allowsExploring?: boolean;
 }
 
-export interface GoldenCandidateSource {
+interface GoldenCandidateSource {
   id: string;
   kind: "evidence" | "profile" | "resume";
   label: string;
@@ -57,7 +57,7 @@ export interface GoldenEmailCase {
   grounding?: GoldenEmailGrounding;
 }
 
-export interface EmailQualityEvaluation {
+interface EmailQualityEvaluation {
   passed: boolean;
   score: number;
   totalRules: number;

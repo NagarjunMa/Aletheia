@@ -16,9 +16,9 @@ const ProfileUpdateSchema = z.object({
     .default(""),
 });
 
-export type ProfileUpdateInput = z.infer<typeof ProfileUpdateSchema>;
+type ProfileUpdateInput = z.infer<typeof ProfileUpdateSchema>;
 
-export type ProfileUpdateResult = { ok: true } | { ok: false; error: string };
+type ProfileUpdateResult = { ok: true } | { ok: false; error: string };
 
 export async function updateProfile(
   input: ProfileUpdateInput,

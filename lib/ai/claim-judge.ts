@@ -14,7 +14,7 @@ export class ClaimJudgeError extends Error {
   }
 }
 
-export const CLAIM_VERDICTS = [
+const CLAIM_VERDICTS = [
   "faithful",
   "adds_information",
   "drops_condition",
@@ -27,7 +27,7 @@ export type ClaimJudgement = {
   /** `none` only when the claim has no short statement. */
   short: ClaimVerdict | "none";
 };
-export type JudgedClaimInput = { statement: string; shortStatement?: string };
+type JudgedClaimInput = { statement: string; shortStatement?: string };
 
 const JUDGE_TIMEOUT_MS = 30_000;
 const JUDGE_MAX_TOKENS = 2_000;

@@ -1,7 +1,7 @@
 // Shared heuristic for untrusted profile and application context. Screening is
 // defense in depth; callers still enforce source scope and final claim coverage.
 
-export interface InjectionScanResult {
+interface InjectionScanResult {
   triggered: boolean;
   reasons: string[];
 }

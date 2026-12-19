@@ -75,13 +75,13 @@ function requirementSections(post: string) {
 }
 
 /** Lines under the usual requirement headings, otherwise every line of the post. */
-export function postRequirements(post: string) {
+function postRequirements(post: string) {
   const sections = requirementSections(post);
   return sections.length ? sections : linesOf(post);
 }
 
 /** A relevance score means little against a post such as "We're growing the team. More soon." */
-export const postIsSubstantive = (post: string) =>
+const postIsSubstantive = (post: string) =>
   requirementSections(post).length > 0 ||
   wordsIn(post) >= SUBSTANTIVE_POST_WORDS;
 
@@ -284,7 +284,7 @@ export type NoteFailure =
   | "excluded_claim";
 
 /** The exact note the recipient receives, after the final limit, safety and exclusion checks. */
-export function composeNote(
+function composeNote(
   middle: string,
   input: CitedNoteInput,
   allowDroppingGreeting: boolean,
@@ -488,7 +488,7 @@ const judgementSchema = z.strictObject({
   ),
   readability: z.enum(["clear", "unclear"]),
 });
-export type NoteJudgement = z.infer<typeof judgementSchema>;
+type NoteJudgement = z.infer<typeof judgementSchema>;
 
 /** Strict schemas check shape only; the server enforces the rest. */
 export const noteJudgeTool = {

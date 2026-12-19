@@ -7,7 +7,7 @@ import { outputWorkUnits } from "@/modules/outreach/domain/generation-admission"
 import { AtomicClaimValidationError } from "./validate-atomic-claims";
 
 /** One draft may use at most this many model calls, including its repair. */
-export const MAX_WORKFLOW_CALLS = 4;
+const MAX_WORKFLOW_CALLS = 4;
 
 export class ReviewedContinuationDenied extends Error {
   readonly admission: Extract<AttemptAdmissionResult, { allowed: false }>;

@@ -4,7 +4,7 @@ import {
   discourseSampleSchema,
   type DiscourseEvaluation,
 } from "./discourse-quality";
-export const discourseFixtureSchema = discourseSampleSchema.extend({
+const discourseFixtureSchema = discourseSampleSchema.extend({
   expectedViolations: z.array(z.enum(DISCOURSE_DIMENSIONS)).max(6),
 });
 export function parseDiscourseFixtures(input: unknown) {

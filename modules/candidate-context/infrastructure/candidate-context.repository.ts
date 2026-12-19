@@ -37,7 +37,7 @@ export class CandidateContextRepositoryError extends Error {
   }
 }
 
-export type CandidateContextRepositoryDependencies = {
+type CandidateContextRepositoryDependencies = {
   createCallerClient?: (_accessToken: string) => SupabaseClient<Database>;
   logger?: SafeLogger;
   includeResumeReviews?: boolean;

@@ -1,6 +1,6 @@
 import type { createStatelessServiceClient } from "@/lib/supabase/server";
-export const QUALITY_RETENTION_DAYS = 90;
-export const QUALITY_CLEANUP_BATCH_SIZE = 100;
+const QUALITY_RETENTION_DAYS = 90;
+const QUALITY_CLEANUP_BATCH_SIZE = 100;
 export async function cleanupQualityFeedback(
   db: ReturnType<typeof createStatelessServiceClient>,
   now = Date.now(),

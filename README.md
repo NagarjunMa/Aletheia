@@ -242,7 +242,7 @@ npx supabase gen types typescript --linked > lib/database/types.ts
 
 Do not hand-edit `lib/database/types.ts`.
 
-**RLS:** Enabled on all tables. Use `createClient()` (anon) for user queries. Only use `createServiceClient()` (service role) for background jobs.
+**RLS:** Enabled on all tables. Use `createClient()` (anon) for user queries. Only use `createStatelessServiceClient()` (service role) for background jobs.
 
 ---
 
@@ -460,7 +460,7 @@ Single visual language across landing, auth, dashboard, profile, settings, priva
 
 | Rule                       | Detail                                                                                                 |
 | -------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Supabase client            | `createClient()` = browser; `createServiceClient()` = server/admin. Never mix.                         |
+| Supabase client            | `createClient()` = browser; `createStatelessServiceClient()` = server/admin. Never mix.                |
 | Zod schemas                | Always in `schema.ts` — not inline in `route.ts`                                                       |
 | SDK instantiation          | Lazy factory functions only — no module-level instances (breaks Vercel edge cold starts).              |
 | Style learning / analytics | Fire-and-forget. Never `await` in generate response path.                                              |

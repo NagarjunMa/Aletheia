@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // JavaScript string length: UTF-16 code units, matching the future popup counter.
-export const MESSAGE_FOCUS_MAX_LENGTH = 500;
+const MESSAGE_FOCUS_MAX_LENGTH = 500;
 
 export function messageFocusEnabled(): boolean {
   // The current Anthropic SDK logs raw request bodies in wire debug mode.

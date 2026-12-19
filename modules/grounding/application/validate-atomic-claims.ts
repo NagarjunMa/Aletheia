@@ -25,7 +25,7 @@ export class AtomicClaimValidationError extends Error {
   }
 }
 
-export { normalizeClaimText, allowedClaimTexts } from "../domain/atomic-claim";
+export { normalizeClaimText } from "../domain/atomic-claim";
 
 export function claimExclusionCheck(excludedClaims: readonly string[]) {
   // Deny-only matching retains legacy whitespace folding.

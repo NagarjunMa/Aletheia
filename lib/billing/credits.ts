@@ -62,7 +62,7 @@ export function insufficientCreditsMessage(
   return `${needs} Ask ${affordable === 1 ? "1 question" : `${affordable} questions or fewer`}.`;
 }
 
-export type BillableGenerationCategory = keyof typeof GENERATION_CREDIT_COSTS;
+type BillableGenerationCategory = keyof typeof GENERATION_CREDIT_COSTS;
 
 export const CREDIT_PACKS = {
   starter: {
@@ -85,9 +85,9 @@ export const CREDIT_PACKS = {
   },
 } as const;
 
-export type CreditPackId = keyof typeof CREDIT_PACKS;
+type CreditPackId = keyof typeof CREDIT_PACKS;
 
-export type CreditAccount = {
+type CreditAccount = {
   balance: number;
   lifetimeCreditsPurchased: number;
   lifetimeCreditsUsed: number;

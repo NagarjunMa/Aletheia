@@ -61,7 +61,7 @@ export type ClaimActionErrorCode =
   | "CLAIMS_TOO_MANY_APPROVED"
   | "CLAIMS_UNSAFE_TEXT";
 
-export type ClaimActionFailure = {
+type ClaimActionFailure = {
   ok: false;
   code: ClaimActionErrorCode;
   error: string;
@@ -88,10 +88,10 @@ export type ClaimWarning = {
   code: "NUMBER_NOT_IN_SOURCE";
 };
 
-export type ClaimListResult =
+type ClaimListResult =
   { ok: true; sourceHash: string; claims: ClaimView[] } | ClaimActionFailure;
 
-export type SuggestClaimsResult =
+type SuggestClaimsResult =
   | {
       ok: true;
       sourceHash: string;
@@ -101,7 +101,7 @@ export type SuggestClaimsResult =
     }
   | ClaimActionFailure;
 
-export type GenerateClaimsResult =
+type GenerateClaimsResult =
   | {
       ok: true;
       sourceHash: string;
@@ -119,7 +119,7 @@ export type GenerateClaimsResult =
     }
   | ClaimActionFailure;
 
-export type SaveClaimReviewResult =
+type SaveClaimReviewResult =
   | {
       ok: true;
       sourceHash: string;

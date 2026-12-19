@@ -60,7 +60,7 @@ export const PROFILE_CATEGORY_OPTIONS = [
   },
 ] as const satisfies readonly ProfileCategoryOption[];
 
-export type EvidenceKindOption = {
+type EvidenceKindOption = {
   value: CandidateEvidenceKind;
   label: string;
   prompt: string;

@@ -33,7 +33,7 @@ const SUSPICIOUS_CHARACTERS =
   /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ufffd]/gu;
 const log = createLogger("resume-validator");
 
-export type ResumeValidatorOptions = {
+type ResumeValidatorOptions = {
   timeoutMs?: number;
   logger?: SafeLogger;
   inspectPdf?: (

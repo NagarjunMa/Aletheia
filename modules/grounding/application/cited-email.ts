@@ -40,7 +40,7 @@ export type EmailInput = {
 };
 
 export const EMAIL_SUBJECT = "A brief introduction";
-export const EMAIL_INVITATION = "Would you be open to a brief chat?";
+const EMAIL_INVITATION = "Would you be open to a brief chat?";
 const MAX_CLAIMS = 12;
 const MAX_POINTERS = 3;
 const MAX_REQUIREMENT_WORDS = 12;
@@ -83,7 +83,7 @@ export function emailDocuments(input: EmailInput): AnswerDocument[] {
 }
 
 /** The server's framing, so its words are counted against the limit. */
-export function emailFraming(input: EmailInput) {
+function emailFraming(input: EmailInput) {
   return {
     greeting:
       linkedinGreeting(input.recipientFirstName, input.recipient) ??
@@ -189,11 +189,11 @@ export function emailWriterContent(
   ];
 }
 
-export type EmailPointer = {
+type EmailPointer = {
   requirement: string;
   sentences: CitedSentence[];
 };
-export type EmailDraft = {
+type EmailDraft = {
   opening: CitedSentence[];
   pointers: EmailPointer[];
   closing: CitedSentence[];
@@ -256,7 +256,7 @@ const capitalised = (text: string) =>
 const textOf = (sentences: readonly CitedSentence[]) =>
   sentences.map(({ text }) => text).join(" ");
 
-export type EmailFailure =
+type EmailFailure =
   | AnswerFailure
   | "pointer_requirement"
   | "pointer_claim"

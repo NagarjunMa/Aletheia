@@ -11,7 +11,7 @@
 
 // Local structural types — avoids depending on the Sentry types subpath,
 // which moved across SDK versions. Only the fields we touch are typed.
-export type ScrubberHeaders = Record<string, string> | undefined;
+type ScrubberHeaders = Record<string, string> | undefined;
 export interface ScrubberRequest {
   url?: string;
   headers?: ScrubberHeaders;
