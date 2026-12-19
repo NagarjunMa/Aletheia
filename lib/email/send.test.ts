@@ -56,7 +56,7 @@ describe("sendEmail", () => {
   it("rejects an invalid recipient before any request", async () => {
     await expect(
       sendEmail("k", { ...payload, to: "not-an-email" }),
-    ).rejects.toThrow();
+    ).rejects.toThrow("EMAIL_INVALID");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
