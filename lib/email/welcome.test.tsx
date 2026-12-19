@@ -19,7 +19,7 @@ const user = {
   email: "asha@example.com",
   email_confirmed_at: "2026-12-19T11:00:00Z",
   created_at: "2026-12-19T10:00:00Z",
-  app_metadata: {},
+  app_metadata: { provider: "google" },
   user_metadata: { full_name: "Asha Rao" },
 };
 
@@ -80,7 +80,10 @@ describe("sendWelcomeEmail", () => {
     await expect(sendWelcomeEmail(user, now)).resolves.toBe("sent");
 
     expect(updateUserById).toHaveBeenCalledWith(user.id, {
-      app_metadata: { welcome_email_sent_at: now.toISOString() },
+      app_metadata: {
+        provider: "google",
+        welcome_email_sent_at: now.toISOString(),
+      },
     });
     expect(updateUserById.mock.invocationCallOrder[0]).toBeLessThan(
       sendEmail.mock.invocationCallOrder[0]!,

@@ -67,7 +67,9 @@ export async function sendWelcomeEmail(
 
     const { error } =
       await createStatelessServiceClient().auth.admin.updateUserById(user.id, {
-        app_metadata: { [SENT_AT]: now.toISOString() },
+        // Sent whole, so the provider fields survive whichever way the server
+        // applies the update.
+        app_metadata: { ...user.app_metadata, [SENT_AT]: now.toISOString() },
       });
     if (error) throw new Error("WELCOME_MARK_FAILED");
 

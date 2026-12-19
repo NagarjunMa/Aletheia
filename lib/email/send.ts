@@ -25,7 +25,9 @@ export async function sendEmail(
 ): Promise<string> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) throw new Error("EMAIL_NOT_CONFIGURED");
-  const { replyTo, to, ...rest } = emailPayloadSchema.parse(payload);
+  const parsed = emailPayloadSchema.safeParse(payload);
+  if (!parsed.success) throw new Error("EMAIL_INVALID");
+  const { replyTo, to, ...rest } = parsed.data;
 
   let response: Response;
   try {

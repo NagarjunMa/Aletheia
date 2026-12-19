@@ -187,7 +187,14 @@ export function Layout({
                 alt="Aletheia home"
                 width="230"
                 height="64"
-                style={{ display: "inline-block", border: "none" }}
+                // The text styles show when a client blocks images.
+                style={{
+                  display: "inline-block",
+                  border: "none",
+                  color: color.text,
+                  fontFamily: font.display,
+                  fontSize: "24px",
+                }}
               />
             </Link>
           </Section>

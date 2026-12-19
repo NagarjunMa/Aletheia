@@ -45,23 +45,33 @@ function Step({
   return (
     <Row style={{ margin: "0 0 18px" }}>
       <Column style={{ width: "44px", verticalAlign: "top" }}>
-        <Text
-          style={{
-            width: "30px",
-            height: "30px",
-            margin: 0,
-            borderRadius: "15px",
-            border: `1px solid ${color.highlight}`,
-            color: color.highlight,
-            fontFamily: font.body,
-            fontSize: "13px",
-            fontWeight: 600,
-            lineHeight: "30px",
-            textAlign: "center",
-          }}
-        >
-          {index}
-        </Text>
+        {/* A sized cell: Outlook ignores width and height on text. */}
+        <table role="presentation" cellPadding={0} cellSpacing={0}>
+          <tbody>
+            <tr>
+              <td
+                width={30}
+                height={30}
+                align="center"
+                valign="middle"
+                style={{
+                  width: "30px",
+                  height: "30px",
+                  borderRadius: "15px",
+                  border: `1px solid ${color.highlight}`,
+                  color: color.highlight,
+                  fontFamily: font.body,
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  lineHeight: "28px",
+                  textAlign: "center",
+                }}
+              >
+                {index}
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </Column>
       <Column style={{ verticalAlign: "top" }}>
         <Text
