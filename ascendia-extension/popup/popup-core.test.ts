@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  applicationCreditsLabel,
   isPersonalUsageReminderReached,
   DEFAULT_YC_APPLICATION_QUESTION,
   buildApplicationAuthDraft,
@@ -682,6 +683,17 @@ describe("ALE-37 answer ordering and compatibility body", () => {
   });
 });
 
+describe("application price label", () => {
+  it("shows two credits for each question to be answered", () => {
+    expect(applicationCreditsLabel(1)).toBe("2 credits");
+    expect(applicationCreditsLabel(5)).toBe("10 credits");
+  });
+
+  it("shows the price per question before any question is entered", () => {
+    expect(applicationCreditsLabel(0)).toBe("2 credits per question");
+  });
+});
+
 describe("YC category UI and validation", () => {
   it("does not require a LinkedIn profile and exposes only YC inputs", () => {
     expect(getCategoryUiState("yc_application", "initial_outreach")).toEqual(
@@ -692,7 +704,7 @@ describe("YC category UI and validation", () => {
         showQuestion: true,
         contextRequired: false,
         contextMaxLength: 20000,
-        generateLabel: "Generate Answers · 4 credits",
+        generateLabel: "Generate Answers · 2 credits per question",
         outputLabel: "Application Answers",
         showAutoFill: false,
       }),

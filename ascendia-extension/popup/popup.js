@@ -23,6 +23,7 @@ import {
   APPLICATION_AUTH_DRAFT_KEY,
   buildGeneratePayload,
   calculateCharCount,
+  applicationCreditsLabel,
   getCategoryUiState,
   getGenerationErrorPresentation,
   getGroundingStatusPresentation,
@@ -2021,6 +2022,13 @@ function updateGenerateAvailability() {
       ),
     );
   const regenerate = document.getElementById("regenerateApplicationBtn");
+  // The price follows the number of questions that will be sent.
+  const price = applicationCreditsLabel(
+    included ??
+      parseApplicationQuestions(
+        document.getElementById("ycQuestionInput")?.value,
+      ).length,
+  );
   const subsetLabel =
     included === null
       ? ""
@@ -2030,13 +2038,16 @@ function updateGenerateAvailability() {
           included +
           " supported " +
           (included === 1 ? "answer" : "answers") +
-          " · 4 credits";
+          " · " +
+          price;
   if (regenerate) {
     regenerate.disabled = button.disabled;
-    regenerate.textContent = subsetLabel || "Generate again · 4 credits";
+    regenerate.textContent = subsetLabel || "Generate again · " + price;
   }
   if (generateText)
-    generateText.textContent = subsetLabel || uiState.generateLabel;
+    generateText.textContent =
+      subsetLabel ||
+      (applicationMode ? "Generate Answers · " + price : uiState.generateLabel);
 }
 
 async function updateUsageStats() {

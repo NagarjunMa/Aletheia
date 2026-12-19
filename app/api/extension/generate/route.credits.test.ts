@@ -878,12 +878,12 @@ describe("POST /api/extension/generate with credit billing enabled", () => {
     expect(mockRpc).toHaveBeenCalledWith("reserve_generation_credits", {
       p_user_id: "test-user-id",
       p_category: "cold_email",
-      p_cost: 4,
+      p_cost: 3,
     });
     expect(mockRpc).toHaveBeenCalledWith("refund_generation_credits", {
       p_user_id: "test-user-id",
       p_reservation_id: "reservation-1",
-      p_amount: 4,
+      p_amount: 3,
       p_metadata: { reason: "parse_failed" },
     });
     expect(mockRpc.mock.calls.map((call) => call[0])).toContain(
@@ -945,7 +945,7 @@ describe("POST /api/extension/generate with credit billing enabled", () => {
       expect(mockRpc).toHaveBeenCalledWith("refund_generation_credits", {
         p_user_id: "test-user-id",
         p_reservation_id: "reservation-1",
-        p_amount: 4,
+        p_amount: 3,
         p_metadata: { reason: "parse_failed" },
       });
       expect(mockRpc).toHaveBeenCalledWith("release_generation_daily_slot", {

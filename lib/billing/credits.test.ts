@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
   applyCreditPurchase,
+  APPLICATION_ANSWER_CREDITS,
+  applicationCreditCost,
   CREDIT_PACKS,
   GENERATION_CREDIT_COSTS,
   getGenerationCreditCost,
@@ -32,15 +35,15 @@ describe("credit billing rules", () => {
   it("defines the public-launch credit model", () => {
     expect(TRIAL_CREDITS).toBe(40);
     expect(GENERATION_CREDIT_COSTS.linkedin_connection).toBe(2);
-    expect(GENERATION_CREDIT_COSTS.cold_email).toBe(4);
-    expect(GENERATION_CREDIT_COSTS.linkedin_inmail).toBe(4);
-    expect(GENERATION_CREDIT_COSTS.yc_application).toBe(4);
+    expect(GENERATION_CREDIT_COSTS.cold_email).toBe(3);
+    expect(GENERATION_CREDIT_COSTS.linkedin_inmail).toBe(3);
+    expect(APPLICATION_ANSWER_CREDITS).toBe(2);
     expect(CREDIT_PACKS.starter).toMatchObject({
       credits: 60,
       priceUsd: 5,
     });
     expect(CREDIT_PACKS.plus).toMatchObject({ credits: 100, priceUsd: 7 });
-    expect(CREDIT_PACKS.pro).toMatchObject({ credits: 500, priceUsd: 20 });
+    expect(CREDIT_PACKS.pro).toMatchObject({ credits: 350, priceUsd: 20 });
   });
 
   it("recognizes only generation categories that consume credits", () => {
@@ -52,8 +55,41 @@ describe("credit billing rules", () => {
 
   it("returns server-side generation costs", () => {
     expect(getGenerationCreditCost("linkedin_connection")).toBe(2);
-    expect(getGenerationCreditCost("cold_email")).toBe(4);
-    expect(getGenerationCreditCost("linkedin_inmail")).toBe(4);
+    expect(getGenerationCreditCost("cold_email")).toBe(3);
+    expect(getGenerationCreditCost("linkedin_inmail")).toBe(3);
+  });
+
+  it("charges application answers for each question", () => {
+    expect(applicationCreditCost(1, true)).toBe(2);
+    expect(applicationCreditCost(5, true)).toBe(10);
+  });
+
+  it("matches the price the extension shows", () => {
+    expect(
+      readFileSync("ascendia-extension/popup/popup-core.js", "utf8"),
+    ).toContain(
+      `export const APPLICATION_ANSWER_CREDITS = ${APPLICATION_ANSWER_CREDITS};`,
+    );
+  });
+
+  it("keeps the flat price an older extension shows", () => {
+    expect(applicationCreditCost(1, false)).toBe(4);
+    expect(applicationCreditCost(5, false)).toBe(4);
+  });
+
+  it.each([0, 6, 1.5, Number.NaN])(
+    "refuses to price %s application questions",
+    (questions) => {
+      expect(() => applicationCreditCost(questions, true)).toThrow();
+    },
+  );
+
+  it("trial credits cover one of everything a new user can try", () => {
+    const tryEverything =
+      10 * getGenerationCreditCost("linkedin_connection") +
+      3 * getGenerationCreditCost("cold_email") +
+      applicationCreditCost(5, true);
+    expect(tryEverything).toBeLessThanOrEqual(TRIAL_CREDITS);
   });
 
   it("marks the development account as unlimited credit access", () => {
@@ -99,12 +135,30 @@ describe("credit billing RPC wrappers", () => {
       allowed: true,
       reservationId: "reservation-1",
       balanceAfter: 36,
-      cost: 4,
+      cost: 3,
     });
     expect(rpcMock).toHaveBeenCalledWith("reserve_generation_credits", {
       p_user_id: "user-1",
       p_category: "cold_email",
-      p_cost: 4,
+      p_cost: 3,
+    });
+  });
+
+  it("reserves the given cost for a batch of application answers", async () => {
+    const { client, rpcMock } = createRpcClient(() => ({
+      data: [
+        { allowed: true, reservation_id: "reservation-1", balance_after: 30 },
+      ],
+      error: null,
+    }));
+
+    await expect(
+      reserveGenerationCredits(client, "user-1", "yc_application", 10),
+    ).resolves.toMatchObject({ allowed: true, cost: 10 });
+    expect(rpcMock).toHaveBeenCalledWith("reserve_generation_credits", {
+      p_user_id: "user-1",
+      p_category: "yc_application",
+      p_cost: 10,
     });
   });
 
@@ -162,7 +216,7 @@ describe("credit billing RPC wrappers", () => {
     ).resolves.toEqual({ applied: true, balance: 540 });
     expect(rpcMock).toHaveBeenCalledWith("apply_credit_purchase", {
       p_user_id: "user-1",
-      p_credits: 500,
+      p_credits: 350,
       p_stripe_checkout_session_id: "cs_test_123",
       p_metadata: {
         pack: "pro",

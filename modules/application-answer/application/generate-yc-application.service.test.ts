@@ -488,6 +488,7 @@ describe("generateYcApplication", () => {
       });
       expect(deps.reserveCredits).toHaveBeenCalledExactlyOnceWith(
         caller.userId,
+        4,
       );
     } finally {
       vi.unstubAllEnvs();
@@ -2421,6 +2422,107 @@ describe("ALE-37 batch orchestration", () => {
     expect(deps.refundCredits).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
+  it("charges one question two credits from an extension that shows that price", async () => {
+    const deps = dependencies();
+    const response = await generateYcApplication(
+      {
+        caller,
+        request,
+        corsHeaders: {},
+        applicationBaseUrl: "https://www.aletheia.live",
+        answerContract: {
+          ...applicationAnswerContract("1.0.42"),
+          words: applicationAnswerContract("1.0.40").words,
+        },
+      },
+      deps,
+    );
+    expect(response.status).toBe(200);
+    expect(deps.reserveCredits).toHaveBeenCalledExactlyOnceWith(
+      caller.userId,
+      2,
+    );
+  });
+
+  describe("per-question credits", () => {
+    const perQuestion = {
+      ...applicationAnswerContract("1.0.42"),
+      // These fixtures use the older answer length.
+      words: applicationAnswerContract("1.0.40").words,
+    };
+    const three = [...questions, "What did you ship most recently?"];
+    const ids = ["q1", "q2", "q3"];
+    const metered = (output: unknown = batch(ids)) => {
+      const deps = batchDeps(output);
+      deps.reserveCredits = vi.fn(async (_userId: string, cost: number) => ({
+        allowed: true,
+        reservationId: "22222222-2222-4222-8222-222222222222",
+        balanceAfter: 40 - cost,
+        cost,
+      }));
+      return deps;
+    };
+    const generate = (
+      deps: ReturnType<typeof batchDeps>,
+      answerContract = perQuestion,
+    ) =>
+      generateYcApplication(
+        {
+          caller,
+          request: {
+            category: "yc_application",
+            jd: request.jd,
+            questions: three,
+          },
+          corsHeaders: {},
+          applicationBaseUrl: "https://aletheia.live",
+          answerContract,
+        },
+        deps,
+      );
+
+    it("charges two credits for each question in the batch", async () => {
+      const deps = metered();
+      const response = await generate(deps);
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({
+        billingMode: "credits",
+        creditCost: 6,
+        creditsRemaining: 34,
+      });
+      expect(deps.reserveCredits).toHaveBeenCalledExactlyOnceWith(
+        caller.userId,
+        6,
+      );
+    });
+
+    it("refunds the whole batch price when the answers are rejected", async () => {
+      const output = batch(ids);
+      output.answers[1]!.claims[0]!.supporting_excerpt += " UNSUPPORTED";
+      const deps = metered(output);
+      const response = await generate(deps);
+      expect(response.status).toBe(502);
+      expect(deps.refundCredits).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ amount: 6 }),
+        expect.any(String),
+        expect.anything(),
+      );
+    });
+
+    it("keeps four credits a batch for an extension that shows that price", async () => {
+      const deps = metered();
+      const response = await generate(
+        deps,
+        applicationAnswerContract("1.0.40"),
+      );
+      expect(response.status).toBe(200);
+      expect(deps.reserveCredits).toHaveBeenCalledExactlyOnceWith(
+        caller.userId,
+        4,
+      );
+    });
+  });
+
   it("orders exact IDs, validates independently and charges one batch", async () => {
     const deps = batchDeps();
     const response = await run(deps);

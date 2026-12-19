@@ -30,7 +30,7 @@ const faqs = [
   },
   {
     q: "What does Aletheia cost today?",
-    a: "New accounts receive one 40-credit trial. Connection notes use 2 credits; cold email, InMail, and YC application answers use 4. Refill checkout is not currently available, and no paid plan is being offered on this site.",
+    a: "New accounts receive one 40-credit trial. Connection notes use 2 credits, a cold email or InMail uses 3, and each application answer uses 2. Refill checkout is not currently available, and no paid plan is being offered on this site.",
   },
   {
     q: "Where can I install Aletheia?",

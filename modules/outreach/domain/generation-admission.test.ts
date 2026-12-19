@@ -41,11 +41,19 @@ describe("application answer contract", () => {
     expect(applicationAnswerContract("1.0.40")).toEqual({
       words: { minimum: 50, maximum: 150 },
       specificGaps: false,
+      perQuestionCredits: false,
     });
     expect(applicationAnswerContract("1.0.41")).toEqual({
       words: { minimum: 1, maximum: 200 },
       specificGaps: true,
+      perQuestionCredits: false,
     });
+  });
+
+  it("prices each question only for an extension that shows that price", () => {
+    expect(applicationAnswerContract("1.0.41").perQuestionCredits).toBe(false);
+    expect(applicationAnswerContract("1.0.42").perQuestionCredits).toBe(true);
+    expect(applicationAnswerContract("1.1.0").perQuestionCredits).toBe(true);
   });
 });
 

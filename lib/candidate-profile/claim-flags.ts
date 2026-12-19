@@ -1,4 +1,4 @@
-const DEFAULT_DAILY_LIMIT = 20;
+const DEFAULT_DAILY_LIMIT = 10;
 const MAX_DAILY_LIMIT = 200;
 
 export function isClaimIngestionEnabled(): boolean {

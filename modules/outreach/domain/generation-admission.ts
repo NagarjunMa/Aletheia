@@ -47,30 +47,32 @@ export function reviewedDraftBudgetMs(extensionVersion: string): number {
 
 /** The first extension that shows answers of up to 200 words and the newer gap reasons. */
 const LONG_ANSWER_EXTENSION_VERSION = "1.0.41";
+/** The first extension whose button shows a price for each question. Older ones show 4 credits. */
+const PER_QUESTION_CREDITS_EXTENSION_VERSION = "1.0.42";
 
 export type ApplicationAnswerContract = {
   words: { minimum: number; maximum: number };
   /** The extension can explain a missing story, motivation or opinion. */
   specificGaps: boolean;
+  /** The extension shows the price as two credits for each question. */
+  perQuestionCredits: boolean;
 };
 
 /** Older extensions reject an answer outside 50 to 150 words and ignore unknown gap reasons. */
 export function applicationAnswerContract(
   extensionVersion: string,
 ): ApplicationAnswerContract {
-  return compareChromeExtensionVersions(
-    extensionVersion,
-    LONG_ANSWER_EXTENSION_VERSION,
-  ) < 0
-    ? {
-        words: {
+  const since = (version: string) =>
+    compareChromeExtensionVersions(extensionVersion, version) >= 0;
+  const longAnswers = since(LONG_ANSWER_EXTENSION_VERSION);
+  return {
+    words: longAnswers
+      ? { minimum: 1, maximum: CITED_ANSWER_MAX_WORDS }
+      : {
           minimum: APPLICATION_ANSWER_MIN_WORDS,
           maximum: APPLICATION_ANSWER_MAX_WORDS,
         },
-        specificGaps: false,
-      }
-    : {
-        words: { minimum: 1, maximum: CITED_ANSWER_MAX_WORDS },
-        specificGaps: true,
-      };
+    specificGaps: longAnswers,
+    perQuestionCredits: since(PER_QUESTION_CREDITS_EXTENSION_VERSION),
+  };
 }
