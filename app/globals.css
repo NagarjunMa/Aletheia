@@ -451,59 +451,8 @@
   }
 }
 
-.landing-hero-word {
-  animation: hero-word-rise 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.landing-hero-reveal {
-  animation: hero-block-rise 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.landing-hero-underline-path {
-  stroke-dasharray: 170;
-  stroke-dashoffset: 170;
-  animation: hero-underline-draw 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
 .landing-section-reveal {
   animation: section-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.landing-scroll-indicator {
-  opacity: 0.6;
-  animation: fade-in-slow 0.6s ease 1.15s both;
-}
-
-.landing-scroll-dot {
-  animation: scroll-dot 1.6s ease-in-out infinite;
-}
-
-@keyframes hero-word-rise {
-  from {
-    transform: translate3d(0, 18px, 0);
-  }
-
-  to {
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes hero-block-rise {
-  from {
-    opacity: 0.001;
-    transform: translate3d(0, 14px, 0);
-  }
-
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes hero-underline-draw {
-  to {
-    stroke-dashoffset: 0;
-  }
 }
 
 @keyframes section-rise {
@@ -515,17 +464,6 @@
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes scroll-dot {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-
-  50% {
-    transform: translateY(8px);
   }
 }
 
@@ -546,43 +484,9 @@
   transform: translateY(0);
 }
 
-.landing-pricing-cta {
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
-  text-decoration: none;
-  background: transparent;
-  color: var(--l-text);
-  border: 2px solid var(--l-text);
-  border-radius: var(--l-radius, 0);
-}
-
-.landing-pricing-cta:hover {
-  background: var(--l-text);
-  color: var(--l-bg);
-}
-
-.landing-pricing-cta.is-highlighted {
-  background: var(--l-blue);
-  color: var(--l-bg);
-  border-color: var(--l-blue);
-}
-
-.landing-pricing-cta.is-highlighted:hover {
-  background: var(--l-blue-light);
-  border-color: var(--l-blue-light);
-  color: #051f20;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .shader-background,
-  .landing-hero-word,
-  .landing-hero-reveal,
-  .landing-hero-underline-path,
-  .landing-section-reveal,
-  .landing-scroll-indicator,
-  .landing-scroll-dot {
+  .landing-section-reveal {
     animation: none;
   }
 
@@ -740,16 +644,6 @@
   to {
     opacity: 1;
     transform: translateY(0);
-  }
-}
-
-@keyframes fade-in-slow {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
   }
 }
 
@@ -1323,9 +1217,7 @@
   );
 }
 
-.landing-marketing .landing-section-reveal,
-.landing-marketing .landing-hero-reveal,
-.landing-marketing .landing-hero-word {
+.landing-marketing .landing-section-reveal {
   animation: none;
 }
 
@@ -1503,14 +1395,12 @@
   }
 }
 
-.landing-marketing
-  :is(.btn-primary, .btn-secondary, .landing-menu-icon, #faq button) {
+.landing-marketing :is(.btn-primary, .btn-secondary, #faq button) {
   position: relative;
   isolation: isolate;
 }
 
-.landing-marketing
-  :is(.btn-primary, .btn-secondary, .landing-menu-icon, #faq button)::after {
+.landing-marketing :is(.btn-primary, .btn-secondary, #faq button)::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -1542,7 +1432,7 @@
 }
 
 .landing-marketing
-  :is(.btn-primary, .btn-secondary, .landing-menu-icon, #faq button):is(
+  :is(.btn-primary, .btn-secondary, #faq button):is(
     :hover,
     :focus-visible
   )::after {
@@ -1555,8 +1445,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .landing-marketing
-    :is(.btn-primary, .btn-secondary, .landing-menu-icon, #faq button)::after {
+  .landing-marketing :is(.btn-primary, .btn-secondary, #faq button)::after {
     animation: none !important;
     transition: none;
   }

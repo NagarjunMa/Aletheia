@@ -8,10 +8,19 @@ import { applicationAnswerContract } from "@/modules/outreach/domain/generation-
 
 export type LandingFaq = { question: string; answer: string };
 
-/** Follows the version in the Chrome Web Store, because older versions charge one flat price. */
+/** Older extensions charge one flat price, so the price follows the version in the store. */
+function chargesPerQuestion(): boolean {
+  try {
+    return applicationAnswerContract(getPublishedExtensionVersion())
+      .perQuestionCredits;
+  } catch {
+    // A mistyped version setting must not take the landing page down.
+    return false;
+  }
+}
+
 function applicationPrice(): string {
-  return applicationAnswerContract(getPublishedExtensionVersion())
-    .perQuestionCredits
+  return chargesPerQuestion()
     ? `${APPLICATION_ANSWER_CREDITS} credits for each application answer`
     : `${GENERATION_CREDIT_COSTS.yc_application} credits for a set of up to five application answers`;
 }
@@ -29,12 +38,12 @@ export function landingFaqs(): LandingFaq[] {
     {
       question: "What is Aletheia?",
       answer:
-        "Aletheia is a Chrome extension and web app that drafts LinkedIn connection notes, cold emails, InMail and job application answers. It writes about your work using facts you have reviewed and approved, and checks the draft against them before you see it. You edit and send everything yourself.",
+        "Aletheia is a Chrome extension and web app that drafts LinkedIn connection notes, cold emails, InMail and job application answers. It writes about your work using facts from projects you have confirmed, and checks the draft against them before you see it. You edit and send everything yourself.",
     },
     {
       question: "Does Aletheia make things up?",
       answer:
-        "It is built not to. Your work is described from facts you approved, and each draft is checked for anything added or changed. If a truthful draft isn’t possible, you are told what is missing. AI checks can still miss something, so read every draft before you use it.",
+        "It is built not to. Your work is described from projects and résumé details you confirmed, and each draft is checked for anything added or changed. If a truthful draft isn’t possible, you are told what is missing. AI checks can still miss something, so read every draft before you use it.",
     },
     {
       question: "What if a question asks about experience I don’t have?",
@@ -49,12 +58,12 @@ export function landingFaqs(): LandingFaq[] {
     {
       question: "How is Aletheia different from ChatGPT?",
       answer:
-        "A general chatbot works from whatever you type into the conversation. Aletheia keeps a library of your projects and the facts you approved, picks the ones that fit the person or job, and checks the draft against them. It also works next to the LinkedIn profile you have open.",
+        "A general chatbot works from whatever you type into the conversation. Aletheia keeps a library of your confirmed projects and the facts in them, picks the ones that fit the person or job, and checks the draft against them. It also works next to the LinkedIn profile you have open.",
     },
     {
-      question: "Why do I need to approve facts first?",
+      question: "Why do I need to add and confirm projects?",
       answer:
-        "A résumé bullet often leaves out what you did and what changed. Add a project, confirm the details, and Aletheia can use them in your drafts. If you edit a project later, its facts need your approval again.",
+        "A résumé bullet often leaves out what you did and what changed. Add a project, confirm the details, and Aletheia takes short facts from it to use in your drafts. You can edit or delete any of those facts.",
     },
     {
       question: "What does the extension read?",

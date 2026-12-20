@@ -234,11 +234,16 @@
 }
 
 .matches dd {
+  position: relative;
   grid-column: 3;
   color: var(--l-text);
 }
 
 .link {
+  position: absolute;
+  top: 0.8em;
+  right: calc(100% + 1rem);
+  width: clamp(1.5rem, 4vw, 4rem);
   height: 2px;
   background: var(--l-accent);
   transform-origin: left;
@@ -372,7 +377,10 @@
   }
 
   .link {
+    position: static;
+    display: block;
     width: 3rem;
+    margin-bottom: 0.6rem;
   }
 }
 

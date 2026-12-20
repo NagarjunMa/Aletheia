@@ -5,7 +5,7 @@ import DemoExample from "@/components/demo/DemoExample";
 export const metadata: Metadata = {
   title: "Example LinkedIn connection note",
   description:
-    "See how Aletheia turns a LinkedIn profile and facts you approved into a connection note. All names and companies are fictional.",
+    "See how Aletheia turns a LinkedIn profile and work you confirmed into a connection note. All names and companies are fictional.",
   alternates: {
     canonical: "/demo",
   },
@@ -34,7 +34,7 @@ export default function DemoPage() {
             color: "var(--l-text)",
           }}
         >
-          How a note is built from approved facts
+          How a note is built from confirmed work
         </h1>
         <p
           className="mb-12 max-w-2xl text-sm"

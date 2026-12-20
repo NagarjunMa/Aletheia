@@ -1,12 +1,12 @@
 # Aletheia
 
-> Aletheia is a Chrome extension and web app that drafts LinkedIn connection notes, cold emails, InMail and job application answers. It writes about the user's work from facts they have reviewed and approved, and checks each draft against those facts. The user edits and sends everything.
+> Aletheia is a Chrome extension and web app that drafts LinkedIn connection notes, cold emails, InMail and job application answers. It writes about the user's work from projects they have confirmed, and checks each draft against the facts in them. The user edits and sends everything.
 
 - Application answers cover YC, Greenhouse, Ashby and other forms, up to five questions at a time.
 - When a question asks for experience the user does not have, the answer can say so and offer the closest work they have done.
 - Aletheia never clicks Send, submits a form or contacts anyone. It never asks for a LinkedIn password.
 - LinkedIn profiles are read only after consent, and sent to Aletheia only when the user requests a draft.
-- New accounts get a free 40-credit trial. There is no paid plan to buy yet.
+- New accounts get a free credit trial. There is no paid plan to buy yet.
 - Aletheia is independent and not affiliated with LinkedIn or Apollo.io.
 
 ## Pages

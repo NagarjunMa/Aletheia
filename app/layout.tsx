@@ -38,7 +38,7 @@ export const metadata: Metadata = {
     template: "%s | Aletheia",
   },
   description:
-    "Aletheia drafts LinkedIn notes, emails and job application answers from facts you approved, checks each draft against them, and never sends anything for you.",
+    "Aletheia drafts LinkedIn notes, emails and job application answers from work you confirmed, checks each draft against it, and never sends anything for you.",
   authors: [{ name: "Nagarjun Mallesh" }],
   icons: {
     icon: "/Aletheia.svg",

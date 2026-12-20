@@ -10,8 +10,8 @@ const steps = [
     body: "Upload your résumé and add one or two projects: what you built, how, and what changed.",
   },
   {
-    title: "Approve the facts",
-    body: "Read the facts Aletheia takes from your projects. Keep the ones that are right and edit the rest.",
+    title: "Confirm the details",
+    body: "Confirm a project when it is right. Aletheia takes short facts from it, and you can edit or delete any of them.",
   },
   {
     title: "Draft, edit, send",

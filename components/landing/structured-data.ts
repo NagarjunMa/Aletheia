@@ -33,7 +33,7 @@ export function landingStructuredData(faqs: LandingFaq[]): string {
         name: "Aletheia",
         url: ORIGIN,
         description:
-          "Chrome extension and web app that drafts LinkedIn connection notes, cold emails, InMail and job application answers from facts the user has approved. Users review and send everything themselves.",
+          "Chrome extension and web app that drafts LinkedIn connection notes, cold emails, InMail and job application answers from work the user has confirmed. Users review and send everything themselves.",
         applicationCategory: "BusinessApplication",
         operatingSystem: "Chrome",
         installUrl: getChromeWebStoreUrl(),
