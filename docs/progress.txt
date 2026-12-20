@@ -3081,3 +3081,7 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 - Motion: the hero plays one draft check (an invented figure is struck out), a line follows the scroll through four steps, and the stated-gap answer lights up word by word. Reduced motion shows the finished state.
 - The application price follows CHROME_WEB_STORE_PUBLISHED_VERSION: 4 credits a request until 1.0.42 is published, then 2 a question. Update that variable when the store version changes.
 - Titles, share previews, JSON-LD (organization, app, FAQ) and public/llms.txt added. ScrollTrigger's `once` option crashed the page when it opened part-way down from another page, so it is not used.
+
+2026-12-20 — Development branch and database (in progress)
+- Feature branches now target `development`; `development` → `main` releases. CI runs on pull requests to both. Vercel previews are to use a separate development Supabase project; before this they used production.
+- scripts/copy-schema-to-dev.sh copies structure only from production into the development project. Not yet run: the development project does not exist. See docs/operations/development-environment.md.
