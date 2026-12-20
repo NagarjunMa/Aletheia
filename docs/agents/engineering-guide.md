@@ -226,9 +226,10 @@ Copy `.env.local.example` → `.env.local` for local dev. Never commit secrets.
 ## Deployment
 
 - **Platform:** Vercel. Single project — auto-deploys `main` to production.
+- **Branches:** feature branches merge into `development`; a `development` → `main` pull request releases to production. Vercel deploys `development` as a preview backed by the separate development Supabase project. See [the development environment](../operations/development-environment.md).
 - **CI pipeline:**
-  - `ci.yml` — PR gate: lint + type-check + unit tests + guardrails + smoke build (triggers on `pull_request` to `main`)
-  - Merge to `main` → Vercel deploys automatically. No staging environment.
+  - `ci.yml` — PR gate: lint + type-check + unit tests + guardrails + smoke build (triggers on `pull_request` to `main` and `development`)
+  - Merge to `main` → Vercel deploys to production automatically.
 - **Pre-commit:** lint-staged formats and fixes staged files before the hook runs repository lint, type-check, unit tests, guardrails, and a production build. Extension changes additionally run the version policy, extension CI target, and ZIP packaging.
 - **Extension distribution:** Public installs go through the Chrome Web Store. `npm run build:extension` creates a local, gitignored upload artifact at `ascendia-extension/dist/aletheia-extension.zip`; it is not written to `public/` and is not served by Vercel. Version metadata at `/api/extension/version` reports app/extension versions and the configured Chrome Web Store URL.
 - **Database migrations:** `supabase/migrations/` — apply via Supabase CLI or SQL Editor
