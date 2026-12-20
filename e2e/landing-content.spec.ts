@@ -242,3 +242,19 @@ test("shared links and titles describe each public page @smoke", async ({
   }
   expect(titles.size).toBe(4);
 });
+
+test("draft check waits until a phone visitor can see it @smoke", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto("/");
+  const reason = page.getByText(/isn’t in your facts/u);
+  await page.waitForTimeout(5_000);
+  await expect(reason).toBeHidden();
+  await page
+    .locator("[data-check-draft]")
+    .evaluate((draft) =>
+      draft.scrollIntoView({ block: "center", behavior: "instant" }),
+    );
+  await expect(reason).toBeVisible({ timeout: 8_000 });
+});

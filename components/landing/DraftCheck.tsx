@@ -3,10 +3,11 @@
 import { useRef } from "react";
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { RotateCcw } from "lucide-react";
 import styles from "./landing-story.module.css";
 
-gsap.registerPlugin(useGSAP);
+gsap.registerPlugin(useGSAP, ScrollTrigger);
 
 const OPENING = "Hi Dana, your post on safer model releases stood out. ";
 const APPROVED_FACT =
@@ -32,7 +33,12 @@ export default function DraftCheck() {
         };
 
         timeline.current = gsap
-          .timeline({ delay: 0.7, defaults: { ease: "power2.out" } })
+          .timeline({
+            delay: 0.7,
+            defaults: { ease: "power2.out" },
+            // Phones show the panel below the first screen, so it waits to be seen.
+            scrollTrigger: { trigger: "[data-check-draft]", start: "top 85%" },
+          })
           .from("[data-check-line]", {
             scaleY: 0,
             duration: 1,

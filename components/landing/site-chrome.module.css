@@ -422,20 +422,26 @@
   transform-origin: top;
 }
 
+/* Small screens have no free margin, so only a thin track stays, inside the page gutter. */
 @media (max-width: 1023px) {
   .scrollProgress {
     top: auto;
     right: auto;
-    bottom: max(8px, env(safe-area-inset-bottom));
-    left: max(8px, env(safe-area-inset-left));
-    width: 28px;
-    gap: 4px;
-    padding-block: 5px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    left: max(6px, env(safe-area-inset-left));
+    width: 3px;
+    padding: 0;
     transform: none;
+    border: 0;
+    background: none;
+  }
+
+  .scrollProgress > span:last-child {
+    display: none;
   }
 
   .scrollTrack {
-    height: 28px;
+    height: 64px;
   }
 }
 
