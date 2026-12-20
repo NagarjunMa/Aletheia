@@ -23,9 +23,6 @@ export default function TrustProof() {
       <div className="mx-auto max-w-7xl pt-20">
         <div className="landing-section-reveal grid gap-10 md:grid-cols-[0.8fr_1.2fr] md:items-end">
           <div>
-            <span className="section-label mb-5 block">
-              Trust, made visible
-            </span>
             <h2
               style={{
                 fontFamily: "var(--font-cormorant), Georgia, serif",
@@ -36,7 +33,7 @@ export default function TrustProof() {
                 letterSpacing: "-0.02em",
               }}
             >
-              Clear boundaries are part of the product.
+              Your data and your name stay yours
             </h2>
           </div>
           <div
@@ -65,6 +62,26 @@ export default function TrustProof() {
               Optional auto-fill places a reviewed draft into a supported field.
               Aletheia never clicks Send, submits a form, or contacts anyone for
               you.
+            </p>
+            <p
+              className="p-6 text-sm leading-relaxed"
+              style={{
+                background: "var(--l-surface)",
+                color: "var(--l-text-muted)",
+              }}
+            >
+              You can list claims or topics Aletheia must leave out of your
+              drafts. Your facts, résumé and drafts are not written to our logs.
+            </p>
+            <p
+              className="p-6 text-sm leading-relaxed"
+              style={{
+                background: "var(--l-surface)",
+                color: "var(--l-text-muted)",
+              }}
+            >
+              Ask for your account to be deleted and we remove it and its data
+              within 30 days. Email the address below.
             </p>
           </div>
         </div>

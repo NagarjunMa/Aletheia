@@ -9,9 +9,9 @@ const CHROME_WEB_STORE_URL =
   "https://chromewebstore.google.com/detail/pneenlhefkghefjpaafgllkjkpfjnkgg";
 
 export const metadata: Metadata = {
-  title: "Install Aletheia from the Chrome Web Store",
+  title: "Install the Chrome extension",
   description:
-    "Install the official Aletheia Chrome extension to prepare reviewed LinkedIn connection notes, InMail, tailored emails, and grounded YC application answers.",
+    "Install the Aletheia Chrome extension, add your projects and approve the facts it can use in LinkedIn notes, emails and job application answers.",
   robots: { index: true, follow: true },
   alternates: {
     canonical: "/install",
@@ -36,8 +36,12 @@ const STEPS: { title: string; body: string }[] = [
     body: "Upload or select your primary resume in the dashboard so drafts can reference your real background.",
   },
   {
+    title: "Add a project and approve its facts",
+    body: "In your dashboard, describe something you built, how you did it and what changed. Then review the facts Aletheia can use. Application answers and outreach about your work need them.",
+  },
+  {
     title: "Draft and review",
-    body: "Open a supported LinkedIn profile for outreach or enter opportunity details for an application answer. Review the draft before use. Optional auto-fill can place it in a supported LinkedIn or Apollo field; it never sends or submits anything.",
+    body: "Open a supported LinkedIn profile for outreach or paste up to five application questions. Review the draft before use. Optional auto-fill can place it in a supported LinkedIn or Apollo field; it never sends or submits anything.",
   },
 ];
 
@@ -116,7 +120,7 @@ export default function InstallPage() {
               fontFamily: "var(--font-cormorant), Georgia, serif",
             }}
           >
-            Start in 5 steps
+            Start in 6 steps
           </h2>
           <ol className="space-y-6">
             {STEPS.map((step, i) => (
