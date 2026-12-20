@@ -3075,3 +3075,9 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 2026-12-19 — Credit pricing (feat/credit-pricing, local, not pushed, billing flag off)
 - Prices: note 2, email and InMail 3 (was 4), application answers 2 a question (was 4 a request), trial still 40, Pro pack 350 credits (was 500), free claims runs 10 a day (was 20). Extensions before 1.0.42 keep the flat 4 they display; extension 1.0.42 shows the per-question price. No migration.
 - Costs behind the prices are estimates. No checkout exists and CREDIT_BILLING_ENABLED stays off. See docs/operations/credit-pricing.md.
+
+2026-12-19 — Truthful landing page (feat/landing-truthful-story, local, not pushed)
+- The page now leads with approved facts, the draft check and stated gaps. Application answers are described for any form, not only YC. The demo note states only work in its sample facts.
+- Motion: the hero plays one draft check (an invented figure is struck out), a line follows the scroll through four steps, and the stated-gap answer lights up word by word. Reduced motion shows the finished state.
+- The application price follows CHROME_WEB_STORE_PUBLISHED_VERSION: 4 credits a request until 1.0.42 is published, then 2 a question. Update that variable when the store version changes.
+- Titles, share previews, JSON-LD (organization, app, FAQ) and public/llms.txt added. ScrollTrigger's `once` option crashed the page when it opened part-way down from another page, so it is not used.

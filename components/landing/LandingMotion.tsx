@@ -53,6 +53,14 @@ export default function LandingMotion({ children }: LandingMotionProps) {
             return;
           }
 
+          // The title only moves: hiding it would delay the largest paint.
+          gsap.from("[data-landing-hero-title]", {
+            y: desktop ? 28 : 18,
+            duration: 0.82,
+            ease: "power3.out",
+            clearProps: "transform",
+          });
+
           gsap.fromTo(
             heroItems,
             {

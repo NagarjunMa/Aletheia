@@ -16,7 +16,6 @@ export default function CTA() {
       <div className="mx-auto max-w-5xl pt-24">
         <div className="landing-section-reveal grid md:grid-cols-2 gap-10 md:gap-16 items-center">
           <div>
-            <span className="section-label mb-6 block">Get the extension</span>
             <h2
               style={{
                 fontFamily: "var(--font-cormorant), Georgia, serif",
@@ -27,21 +26,18 @@ export default function CTA() {
                 letterSpacing: "-0.02em",
               }}
             >
-              Start with a{" "}
-              <em style={{ fontStyle: "italic" }}>draft you control.</em>
+              Write your next message from facts you approved
             </h2>
             <p
               className="mt-5 text-sm leading-relaxed"
               style={{ color: "var(--l-text-muted)", maxWidth: "48ch" }}
             >
-              Install Aletheia from the official Chrome Web Store, add the
-              source material you want to use, and refine every draft in your
-              own voice. It can fill a reviewed draft into a supported field,
-              but it never sends for you.
+              Install Aletheia, add a project, approve its facts and draft a
+              message to someone you have been meaning to contact.
             </p>
 
             <p className="mt-6 text-xs" style={{ color: "var(--l-text-dim)" }}>
-              40-credit trial · Browser-managed updates · No automated sending
+              40-credit trial. You send every message yourself.
             </p>
           </div>
 

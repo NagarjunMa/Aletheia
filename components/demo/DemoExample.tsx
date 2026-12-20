@@ -20,7 +20,7 @@ export default function DemoExample() {
           className="mb-3 text-[0.65rem] tracking-widest uppercase"
           style={{ color: "var(--l-text-dim)" }}
         >
-          Illustrative input — selected profile + your resume
+          Example input: the profile you open and your facts
         </p>
         <h3
           style={{
@@ -52,7 +52,7 @@ export default function DemoExample() {
           className="mt-6 text-xs uppercase tracking-widest"
           style={{ color: "var(--l-text-dim)" }}
         >
-          Your resume snippet
+          Facts you approved
         </p>
         <p
           className="mt-2 text-xs whitespace-pre-line"
@@ -73,8 +73,7 @@ export default function DemoExample() {
           className="mb-3 text-[0.65rem] tracking-widest uppercase"
           style={{ color: "var(--l-blue)" }}
         >
-          Illustrative output — connection note ({SAMPLE_DRAFT.character_count}{" "}
-          chars)
+          Example output: connection note ({SAMPLE_DRAFT.body.length} chars)
         </p>
         <p
           data-testid="demo-draft"

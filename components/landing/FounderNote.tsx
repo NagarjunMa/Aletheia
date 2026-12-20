@@ -1,5 +1,3 @@
-// TODO(founder-photo): drop a real headshot at /public/founder.jpg and
-// replace the initials avatar below with a <Image> tag.
 const FOUNDER_NAME = "Nagarjun Mallesh";
 const FOUNDER_LOCATION = "Boston, Massachusetts";
 const FOUNDER_INITIALS = "NM";

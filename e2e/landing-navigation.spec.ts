@@ -220,3 +220,20 @@ test("landing progress follows the full page and remains readable on mobile @smo
   await expect(page).toHaveURL(/\/privacy$/u);
   await expect(indicator).toHaveCount(0);
 });
+
+test("landing opens part-way down from another page without failing @smoke", async ({
+  page,
+}) => {
+  for (const section of ["How it works", "Pricing", "FAQ"]) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/privacy");
+    await page
+      .getByRole("navigation", { name: "Primary navigation" })
+      .getByRole("link", { name: section, exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/#/u);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(
+      "written from facts you approved",
+    );
+  }
+});

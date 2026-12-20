@@ -1,12 +1,14 @@
-const trialDetails = [
-  "40 trial credits, granted once per account",
-  "2 credits for a LinkedIn connection note",
-  "3 credits for a cold email or InMail",
-  "2 credits for each application answer",
-  "Credits do not expire; daily safeguards still apply",
-];
+import { TRIAL_CREDITS } from "@/lib/billing/credits";
+import { landingPrices } from "./landing-content";
 
 export default function Pricing() {
+  const trialDetails = [
+    `${TRIAL_CREDITS} trial credits, granted once per account`,
+    ...landingPrices(),
+    "Credits go back to your balance when no usable draft is produced",
+    "Credits do not expire; daily safeguards still apply",
+  ];
+
   return (
     <section
       id="pricing"
@@ -16,9 +18,6 @@ export default function Pricing() {
       <div className="divider" />
       <div className="mx-auto max-w-5xl pt-20">
         <div className="landing-section-reveal mx-auto mb-14 max-w-2xl text-center">
-          <span className="section-label mx-auto mb-5 block w-fit">
-            Current access
-          </span>
           <h2
             style={{
               fontFamily: "var(--font-cormorant), Georgia, serif",
@@ -29,15 +28,14 @@ export default function Pricing() {
               letterSpacing: "-0.02em",
             }}
           >
-            Start with the work in front of you.
+            Try it free with 40 credits
           </h2>
           <p
             className="mt-5 text-sm leading-relaxed"
             style={{ color: "var(--l-text-muted)" }}
           >
-            Aletheia currently includes a 40-credit trial. Refill checkout is
-            not available yet, so no paid plan or purchase is being advertised
-            here.
+            Enough for about 20 connection notes. Refill checkout is not
+            available yet, so there is nothing to buy and no card to enter.
           </p>
         </div>
 

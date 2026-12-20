@@ -1382,6 +1382,8 @@
   );
   filter: blur(52px);
   transform-origin: left bottom;
+  /* Fades out before the hero clips it, so no edge shows. */
+  mask-image: linear-gradient(to bottom, black 40%, transparent 78%);
 }
 
 .landing-hero-grid {
@@ -1403,49 +1405,23 @@
   width: 100%;
   max-width: 90rem;
   margin: 0 auto;
-  grid-template-columns: minmax(0, 1.28fr) minmax(19rem, 0.72fr);
-  gap: clamp(3rem, 7vw, 8rem);
-  align-items: end;
+  grid-template-columns: minmax(0, 1.12fr) minmax(22rem, 0.88fr);
+  gap: clamp(3rem, 5vw, 6rem);
+  align-items: center;
 }
 
 .landing-hero-copy {
   min-width: 0;
 }
 
-.landing-hero-kicker {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-  align-items: center;
-  margin-bottom: clamp(2rem, 5vw, 4.25rem);
-  color: var(--l-text-dim);
-  font-size: 0.65rem;
-  font-weight: 700;
-  letter-spacing: 0.17em;
-  text-transform: uppercase;
-}
-
-.landing-hero-kicker > span:first-child {
-  color: var(--l-accent);
-}
-
 .landing-marketing .landing-hero-title {
   margin: 0;
-  max-width: 13ch;
+  max-width: 17ch;
   color: var(--l-text);
-  font-size: clamp(3.5rem, 7.3vw, 7.6rem);
+  font-size: clamp(3.2rem, 5.4vw, 5.9rem);
   font-weight: 300 !important;
   letter-spacing: -0.052em;
-  line-height: 0.83;
-}
-
-.landing-hero-title > span {
-  display: block;
-}
-
-.landing-hero-title em {
-  color: var(--ref-mint);
-  font-weight: 300;
+  line-height: 0.95;
 }
 
 .landing-hero-support {
@@ -1629,108 +1605,6 @@
   background: linear-gradient(90deg, var(--l-accent), transparent);
 }
 
-.landing-context-ledger-topline {
-  display: flex;
-  justify-content: space-between;
-  color: var(--l-text-dim);
-  font-size: 0.59rem;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.landing-context-ledger-heading {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-  padding: clamp(2rem, 4vw, 3rem) 0;
-}
-
-.landing-context-mark {
-  display: grid;
-  width: 3.4rem;
-  height: 3.4rem;
-  flex: 0 0 auto;
-  place-items: center;
-  color: var(--l-accent);
-  border: 1px solid var(--l-border-strong);
-  font-family: var(--font-flaviotte), Georgia, serif;
-  font-size: 1.45rem;
-}
-
-.landing-context-ledger-heading p {
-  margin: 0;
-  font-family: var(--font-cormorant), Georgia, serif;
-  font-size: clamp(1.28rem, 2vw, 1.75rem);
-  line-height: 1.03;
-}
-
-.landing-context-ledger-heading p:last-child {
-  color: var(--l-text-muted);
-  font-style: italic;
-}
-
-.landing-context-list {
-  margin: 0;
-  border-top: 1px solid var(--l-border);
-}
-
-.landing-context-row {
-  padding: 1rem 0;
-  border-bottom: 1px solid var(--l-border);
-}
-
-.landing-context-row dt {
-  display: grid;
-  grid-template-columns: 1.35rem 1.25rem 1fr;
-  gap: 0.65rem;
-  align-items: center;
-  color: var(--l-text);
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.11em;
-  text-transform: uppercase;
-}
-
-.landing-context-row dt > span {
-  color: var(--l-text-dim);
-  font-size: 0.58rem;
-}
-
-.landing-context-row dt svg {
-  color: var(--l-accent);
-}
-
-.landing-context-row dd {
-  margin: 0.45rem 0 0 3.25rem;
-  color: var(--l-text-muted);
-  font-size: 0.77rem;
-  line-height: 1.5;
-}
-
-.landing-context-result {
-  margin-top: 1.5rem;
-  padding: 1rem;
-  border: 1px solid rgba(90, 157, 130, 0.24);
-  background: rgba(90, 157, 130, 0.07);
-}
-
-.landing-context-result > div {
-  display: flex;
-  gap: 0.6rem;
-  align-items: center;
-  color: var(--l-text);
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-}
-
-.landing-context-result p {
-  margin: 0.45rem 0 0 1.15rem;
-  color: var(--l-text-dim);
-  font-size: 0.64rem;
-}
-
 .landing-context-status {
   width: 0.5rem;
   height: 0.5rem;
@@ -1738,30 +1612,6 @@
   border-radius: 999px;
   background: var(--l-accent);
   box-shadow: 0 0 0 4px rgba(90, 157, 130, 0.12);
-}
-
-.landing-hero-scroll {
-  position: absolute;
-  z-index: 2;
-  right: clamp(1.25rem, 4vw, 3rem);
-  bottom: 1.5rem;
-  display: inline-flex;
-  gap: 0.65rem;
-  align-items: center;
-  color: var(--l-text-dim);
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.landing-hero-scroll:hover {
-  color: var(--l-text);
-}
-
-.landing-hero-scroll:focus-visible {
-  outline: 2px solid var(--l-accent);
-  outline-offset: 4px;
 }
 
 .landing-marketing .divider {
@@ -1798,7 +1648,7 @@
 }
 
 .landing-marketing main > section:not(#hero) h2 {
-  max-width: 16ch;
+  max-width: 18ch;
   font-size: clamp(2.65rem, 5vw, 4.8rem) !important;
   line-height: 0.98 !important;
   letter-spacing: -0.035em !important;
@@ -1809,26 +1659,6 @@
   line-height: 1.12 !important;
 }
 
-.landing-marketing .why-card {
-  min-height: 350px !important;
-  border-color: var(--l-border) !important;
-  border-radius: 3px !important;
-  background:
-    linear-gradient(145deg, rgba(247, 250, 249, 0.035), transparent 48%),
-    var(--l-surface-dark) !important;
-  box-shadow: 0 30px 80px -62px rgba(90, 157, 130, 0.6);
-  transition:
-    border-color 0.24s ease,
-    background-color 0.24s ease,
-    transform 0.24s ease;
-}
-
-.landing-marketing .why-card:hover {
-  border-color: var(--l-border-strong) !important;
-  transform: translateY(-3px);
-}
-
-.landing-marketing #product article,
 .landing-marketing #trust p,
 .landing-marketing #pricing > div > div:last-child,
 .landing-marketing #cta > div > div > div:last-child {
@@ -1836,28 +1666,9 @@
   background-color: var(--l-surface) !important;
 }
 
-.landing-marketing #product > div:last-child > div:last-child,
 .landing-marketing #trust .grid.gap-px {
   background: transparent !important;
   gap: 1px;
-}
-
-.landing-marketing #product article {
-  border: 1px solid var(--l-border);
-  transition:
-    border-color 0.24s ease,
-    background-color 0.24s ease;
-}
-
-.landing-marketing #product article:hover {
-  border-color: var(--l-border-strong);
-  background-color: rgba(8, 38, 26, 0.82) !important;
-}
-
-.landing-marketing #how-it-works [style*="animation: float-card"] {
-  animation: none !important;
-  border-radius: 3px !important;
-  box-shadow: 0 34px 90px -64px rgba(90, 157, 130, 0.74);
 }
 
 .landing-marketing #pricing .text-5xl {
@@ -1902,8 +1713,7 @@
   }
 
   .landing-marketing .landing-hero-title {
-    font-size: clamp(3.35rem, 12vw, 6rem);
-    line-height: 0.88;
+    font-size: clamp(2.9rem, 9vw, 5.2rem);
   }
 
   .landing-hero-support {
@@ -1927,16 +1737,12 @@
   }
 
   .landing-marketing .landing-hero-title {
-    font-size: clamp(4.3rem, 6.5vw, 5.5rem);
+    font-size: clamp(3.2rem, 5.3vw, 4.2rem);
   }
 
   .landing-hero-support {
     grid-template-columns: 1fr;
     margin-top: 2.5rem;
-  }
-
-  .landing-hero-kicker {
-    margin-bottom: 2.5rem;
   }
 }
 
@@ -1947,14 +1753,9 @@
     padding-bottom: 5.5rem;
   }
 
-  .landing-hero-kicker {
-    margin-bottom: 2.2rem;
-    font-size: 0.58rem;
-  }
-
   .landing-marketing .landing-hero-title {
-    font-size: clamp(3.05rem, 15vw, 4.75rem);
-    letter-spacing: -0.045em;
+    font-size: clamp(2.6rem, 11.5vw, 3.8rem);
+    letter-spacing: -0.04em;
   }
 
   .landing-hero-support {
@@ -1963,11 +1764,6 @@
 
   .landing-context-ledger {
     justify-self: stretch;
-  }
-
-  .landing-hero-scroll {
-    left: 1.25rem;
-    right: auto;
   }
 
   .landing-hero-grid {
@@ -1986,7 +1782,6 @@
     scroll-behavior: auto !important;
   }
 
-  .landing-marketing .why-card:hover,
   .landing-marketing .btn-primary:hover,
   .landing-marketing .btn-secondary:hover {
     transform: none;

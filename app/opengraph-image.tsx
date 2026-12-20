@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "Aletheia — review-first writing for professional outreach";
+export const alt =
+  "Aletheia: LinkedIn notes, emails and job answers, written from facts you approved";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -39,7 +40,7 @@ export default function OpenGraphImage() {
             letterSpacing: 2,
           }}
         >
-          REVIEW-FIRST PROFESSIONAL OUTREACH
+          LINKEDIN NOTES, EMAILS AND JOB ANSWERS
         </div>
         <div
           style={{
@@ -50,24 +51,26 @@ export default function OpenGraphImage() {
             fontWeight: 700,
           }}
         >
-          Bring the right context to every introduction.
+          Written from facts you approved.
         </div>
       </div>
       <div style={{ display: "flex", gap: 14 }}>
-        {["Choose context", "Refine draft", "You decide"].map((step) => (
-          <div
-            key={step}
-            style={{
-              display: "flex",
-              border: "1px solid #285d49",
-              padding: "15px 20px",
-              color: "#f7faf9",
-              fontSize: 21,
-            }}
-          >
-            {step}
-          </div>
-        ))}
+        {["Approve your facts", "Get a checked draft", "Send it yourself"].map(
+          (step) => (
+            <div
+              key={step}
+              style={{
+                display: "flex",
+                border: "1px solid #285d49",
+                padding: "15px 20px",
+                color: "#f7faf9",
+                fontSize: 21,
+              }}
+            >
+              {step}
+            </div>
+          ),
+        )}
       </div>
     </div>,
     size,

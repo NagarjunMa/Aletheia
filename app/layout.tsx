@@ -34,23 +34,11 @@ const flaviotte = localFont({
 export const metadata: Metadata = {
   metadataBase: new URL("https://www.aletheia.live"),
   title: {
-    default: "LinkedIn Messaging & Professional Outreach Assistant | Aletheia",
+    default: "AI LinkedIn Notes, Emails & Application Answers | Aletheia",
     template: "%s | Aletheia",
   },
   description:
-    "Compose thoughtful LinkedIn connection notes, polished InMail, tailored emails, and grounded YC application answers from context you choose. Review every draft before sending.",
-  keywords: [
-    "LinkedIn connection message",
-    "LinkedIn InMail",
-    "cold email",
-    "professional outreach",
-    "Chrome extension",
-    "resume based drafts",
-    "follow up email",
-    "job application writing",
-    "job search networking",
-    "professional networking drafts",
-  ],
+    "Aletheia drafts LinkedIn notes, emails and job application answers from facts you approved, checks each draft against them, and never sends anything for you.",
   authors: [{ name: "Nagarjun Mallesh" }],
   icons: {
     icon: "/Aletheia.svg",
@@ -58,19 +46,9 @@ export const metadata: Metadata = {
       { url: "/aletheia-apple-touch.png", sizes: "180x180", type: "image/png" },
     ],
   },
-  openGraph: {
-    title: "LinkedIn Messaging & Professional Outreach Assistant | Aletheia",
-    description:
-      "Compose thoughtful LinkedIn connection notes, polished InMail, tailored emails, and grounded YC application answers from context you choose. Review every draft before sending.",
-    type: "website",
-    locale: "en_US",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "LinkedIn Messaging & Professional Outreach Assistant | Aletheia",
-    description:
-      "Compose thoughtful LinkedIn connection notes, polished InMail, tailored emails, and grounded YC application answers from context you choose. Review every draft before sending.",
-  },
+  // Titles and descriptions come from each page, so shared links describe the page itself.
+  openGraph: { type: "website", locale: "en_US", siteName: "Aletheia" },
+  twitter: { card: "summary_large_image" },
   robots: {
     index: true,
     follow: true,

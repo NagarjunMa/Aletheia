@@ -4,7 +4,7 @@ import Link from "next/link";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Status — Aletheia",
+  title: "Status",
   description: "Current build version, commit SHA, and last deploy time.",
   alternates: {
     canonical: "/status",

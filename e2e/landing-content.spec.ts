@@ -60,7 +60,7 @@ test("landing communicates review-first and no-send boundaries @smoke", async ({
 
   await expect(
     page.getByRole("heading", {
-      name: /bring the right context to every professional introduction/i,
+      name: /linkedin notes, emails and job answers, written from facts you approved/i,
     }),
   ).toBeVisible();
   await expect(page.getByText(/never clicks send/i).first()).toBeVisible();
@@ -79,7 +79,7 @@ test("landing uses the editorial evergreen hierarchy and semantic navigation @sm
   await expect(page.locator("#main-content")).toHaveCount(1);
   await expect(
     page.getByRole("complementary", {
-      name: /how aletheia prepares a review-first draft/i,
+      name: /example of aletheia checking a draft against approved facts/i,
     }),
   ).toBeVisible();
 
@@ -106,7 +106,7 @@ test("landing remains readable with reduced motion and at mobile width @smoke", 
 
   await expect(
     page.getByRole("heading", {
-      name: /bring the right context to every professional introduction/i,
+      name: /linkedin notes, emails and job answers, written from facts you approved/i,
     }),
   ).toBeVisible();
 
@@ -189,4 +189,56 @@ test("crawler metadata exposes only public canonical routes @smoke", async ({
   expect(sitemapText).toContain("https://www.aletheia.live/install");
   expect(sitemapText).not.toContain("/auth/login");
   expect(image.headers()["content-type"]).toContain("image/png");
+});
+
+test("draft check shows its finished state without motion and can be replayed @smoke", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const check = page.getByRole("complementary", {
+    name: /example of aletheia checking a draft/i,
+  });
+  await expect(check.getByText(/isn’t in your facts/u)).toBeVisible();
+  await expect(check.getByRole("button", { name: "Play again" })).toBeHidden();
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const reason = check.getByText(/isn’t in your facts/u);
+  await expect(reason).toBeVisible({ timeout: 8_000 });
+  await check.getByRole("button", { name: "Play again" }).click();
+  await expect(reason).toBeHidden();
+  await expect(reason).toBeVisible({ timeout: 8_000 });
+});
+
+test("every story step becomes readable while scrolling @smoke", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const items = page.locator("[data-story-item]");
+  for (let index = 0; index < (await items.count()); index += 1) {
+    await items
+      .nth(index)
+      .evaluate((item) =>
+        item.scrollIntoView({ block: "center", behavior: "instant" }),
+      );
+    await expect(items.nth(index)).toBeVisible();
+    await expect(items.nth(index)).toHaveCSS("opacity", "1");
+  }
+});
+
+test("shared links and titles describe each public page @smoke", async ({
+  page,
+}) => {
+  const titles = new Set<string>();
+  for (const route of ["/", "/demo", "/install", "/status"]) {
+    await page.goto(route);
+    const title = await page.title();
+    expect(title.match(/Aletheia/gu)).toHaveLength(1);
+    await expect(page.locator('meta[property="og:title"]')).toHaveAttribute(
+      "content",
+      title,
+    );
+    titles.add(title);
+  }
+  expect(titles.size).toBe(4);
 });
