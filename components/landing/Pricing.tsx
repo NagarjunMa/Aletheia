@@ -1,4 +1,4 @@
-import { TRIAL_CREDITS } from "@/lib/billing/credits";
+import { GENERATION_CREDIT_COSTS, TRIAL_CREDITS } from "@/lib/billing/credits";
 import { landingPrices } from "./landing-content";
 
 export default function Pricing() {
@@ -28,14 +28,18 @@ export default function Pricing() {
               letterSpacing: "-0.02em",
             }}
           >
-            Try it free with 40 credits
+            Try it free with {TRIAL_CREDITS} credits
           </h2>
           <p
             className="mt-5 text-sm leading-relaxed"
             style={{ color: "var(--l-text-muted)" }}
           >
-            Enough for about 20 connection notes. Refill checkout is not
-            available yet, so there is nothing to buy and no card to enter.
+            Enough for about{" "}
+            {Math.floor(
+              TRIAL_CREDITS / GENERATION_CREDIT_COSTS.linkedin_connection,
+            )}{" "}
+            connection notes. Refill checkout is not available yet, so there is
+            nothing to buy and no card to enter.
           </p>
         </div>
 

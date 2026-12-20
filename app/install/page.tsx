@@ -11,7 +11,7 @@ const CHROME_WEB_STORE_URL =
 export const metadata: Metadata = {
   title: "Install the Chrome extension",
   description:
-    "Install the Aletheia Chrome extension, add your projects and approve the facts it can use in LinkedIn notes, emails and job application answers.",
+    "Install the Aletheia Chrome extension, add your projects and confirm the work it can describe in LinkedIn notes, emails and job application answers.",
   robots: { index: true, follow: true },
   alternates: {
     canonical: "/install",
@@ -36,8 +36,8 @@ const STEPS: { title: string; body: string }[] = [
     body: "Upload or select your primary resume in the dashboard so drafts can reference your real background.",
   },
   {
-    title: "Add a project and approve its facts",
-    body: "In your dashboard, describe something you built, how you did it and what changed. Then review the facts Aletheia can use. Application answers and outreach about your work need them.",
+    title: "Add a project and confirm it",
+    body: "In your dashboard, describe something you built, how you did it and what changed. Confirm it when the details are right, then check the short facts Aletheia takes from it. Application answers and outreach about your work need them.",
   },
   {
     title: "Draft and review",

@@ -52,7 +52,7 @@ export default function DemoExample() {
           className="mt-6 text-xs uppercase tracking-widest"
           style={{ color: "var(--l-text-dim)" }}
         >
-          Facts you approved
+          Work you confirmed
         </p>
         <p
           className="mt-2 text-xs whitespace-pre-line"

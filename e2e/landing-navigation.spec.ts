@@ -233,7 +233,7 @@ test("landing opens part-way down from another page without failing @smoke", asy
       .click();
     await expect(page).toHaveURL(/\/#/u);
     await expect(page.getByRole("heading", { level: 1 })).toContainText(
-      "written from facts you approved",
+      "written from work you confirmed",
     );
   }
 });

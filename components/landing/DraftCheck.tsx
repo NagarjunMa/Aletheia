@@ -10,11 +10,11 @@ import styles from "./landing-story.module.css";
 gsap.registerPlugin(useGSAP, ScrollTrigger);
 
 const OPENING = "Hi Dana, your post on safer model releases stood out. ";
-const APPROVED_FACT =
+const CONFIRMED_FACT =
   "I added rollback tests in staging that caught two failed model releases before production.";
 const INVENTED = " This cut incidents by 40%.";
 const CLOSING = " Open to connecting?";
-const CHECKED_LENGTH = (OPENING + APPROVED_FACT + CLOSING).length;
+const CHECKED_LENGTH = (OPENING + CONFIRMED_FACT + CLOSING).length;
 
 /** The finished state is the markup; the timeline only plays the steps that lead to it. */
 export default function DraftCheck() {
@@ -25,13 +25,6 @@ export default function DraftCheck() {
     () => {
       const media = gsap.matchMedia();
       media.add("(prefers-reduced-motion: no-preference)", () => {
-        const count = { value: CHECKED_LENGTH + INVENTED.length };
-        const countLabel = root.current?.querySelector("[data-check-count]");
-        const showCount = () => {
-          if (countLabel)
-            countLabel.textContent = String(Math.round(count.value));
-        };
-
         timeline.current = gsap
           .timeline({
             delay: 0.7,
@@ -59,12 +52,6 @@ export default function DraftCheck() {
             { "--strike": "0%", color: "#f7faf9", duration: 0.55 },
             2.3,
           )
-          .fromTo(
-            count,
-            { value: CHECKED_LENGTH + INVENTED.length },
-            { value: CHECKED_LENGTH, duration: 0.6, onUpdate: showCount },
-            2.45,
-          )
           .from(
             "[data-check-reason]",
             { autoAlpha: 0, x: -10, duration: 0.45 },
@@ -78,7 +65,6 @@ export default function DraftCheck() {
 
         return () => {
           timeline.current = null;
-          if (countLabel) countLabel.textContent = String(CHECKED_LENGTH);
         };
       });
       return () => media.revert();
@@ -91,23 +77,23 @@ export default function DraftCheck() {
       ref={root}
       className={`landing-context-ledger ${styles.check}`}
       data-landing-hero-item
-      aria-label="Example of Aletheia checking a draft against approved facts"
+      aria-label="Example of Aletheia checking a draft against confirmed work"
     >
-      <p className={styles.checkLabel}>A fact you approved</p>
+      <p className={styles.checkLabel}>From a project you confirmed</p>
       <div className={styles.thread}>
         <span
           className={styles.threadLine}
           data-check-line
           aria-hidden="true"
         />
-        <p className={styles.fact}>{APPROVED_FACT}</p>
+        <p className={styles.fact}>{CONFIRMED_FACT}</p>
 
         <div data-check-draft>
           <p className={styles.checkLabel}>LinkedIn note to Dana</p>
           <p className={styles.draft}>
             {OPENING}
             <mark className={styles.supported} data-check-supported>
-              {APPROVED_FACT}
+              {CONFIRMED_FACT}
             </mark>
             <del className={styles.invented} data-check-invented>
               {INVENTED}
@@ -122,10 +108,7 @@ export default function DraftCheck() {
       </p>
       <p className={styles.ready} data-check-ready>
         <span className="landing-context-status" aria-hidden="true" />
-        <span>
-          Ready for you to review,{" "}
-          <span data-check-count>{CHECKED_LENGTH}</span> of 300 characters
-        </span>
+        <span>Ready for you to review, {CHECKED_LENGTH} of 300 characters</span>
       </p>
       <div className={styles.checkFoot}>
         <span>Example with fictional people</span>

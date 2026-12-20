@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TRIAL_CREDITS } from "@/lib/billing/credits";
 
 const CHROME_WEB_STORE_URL =
   process.env.NEXT_PUBLIC_CHROME_WEB_STORE_URL ??
@@ -26,18 +27,18 @@ export default function CTA() {
                 letterSpacing: "-0.02em",
               }}
             >
-              Write your next message from facts you approved
+              Write your next message from work you confirmed
             </h2>
             <p
               className="mt-5 text-sm leading-relaxed"
               style={{ color: "var(--l-text-muted)", maxWidth: "48ch" }}
             >
-              Install Aletheia, add a project, approve its facts and draft a
-              message to someone you have been meaning to contact.
+              Install Aletheia, add a project, confirm it and draft a message to
+              someone you have been meaning to contact.
             </p>
 
             <p className="mt-6 text-xs" style={{ color: "var(--l-text-dim)" }}>
-              40-credit trial. You send every message yourself.
+              {TRIAL_CREDITS}-credit trial. You send every message yourself.
             </p>
           </div>
 

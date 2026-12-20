@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 
 export const alt =
-  "Aletheia: LinkedIn notes, emails and job answers, written from facts you approved";
+  "Aletheia: LinkedIn notes, emails and job answers, written from work you confirmed";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -51,11 +51,11 @@ export default function OpenGraphImage() {
             fontWeight: 700,
           }}
         >
-          Written from facts you approved.
+          Written from work you confirmed.
         </div>
       </div>
       <div style={{ display: "flex", gap: 14 }}>
-        {["Approve your facts", "Get a checked draft", "Send it yourself"].map(
+        {["Confirm your work", "Get a checked draft", "Send it yourself"].map(
           (step) => (
             <div
               key={step}

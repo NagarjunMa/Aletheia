@@ -17,6 +17,15 @@ describe("landing prices", () => {
   });
 });
 
+describe("mistyped store version", () => {
+  it("falls back to the flat price and keeps the page up", () => {
+    vi.stubEnv("CHROME_WEB_STORE_PUBLISHED_VERSION", "v1.0.42");
+    expect(landingPrices()).toContain(
+      "4 credits for a set of up to five application answers",
+    );
+  });
+});
+
 describe("landing structured data", () => {
   it("publishes exactly the questions and answers shown on the page", () => {
     const faqs = landingFaqs();
@@ -43,7 +52,7 @@ describe("landing structured data", () => {
 });
 
 describe("demo draft", () => {
-  it("states only work found in the approved facts and fits a note", () => {
+  it("states only work found in the confirmed work and fits a note", () => {
     const work = SAMPLE_DRAFT.body.match(/I built [^.]+\./u)?.[0];
     expect(work).toBeTruthy();
     expect(SAMPLE_RESUME).toContain(work);

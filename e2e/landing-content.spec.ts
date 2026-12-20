@@ -60,7 +60,7 @@ test("landing communicates review-first and no-send boundaries @smoke", async ({
 
   await expect(
     page.getByRole("heading", {
-      name: /linkedin notes, emails and job answers, written from facts you approved/i,
+      name: /linkedin notes, emails and job answers, written from work you confirmed/i,
     }),
   ).toBeVisible();
   await expect(page.getByText(/never clicks send/i).first()).toBeVisible();
@@ -79,7 +79,7 @@ test("landing uses the editorial evergreen hierarchy and semantic navigation @sm
   await expect(page.locator("#main-content")).toHaveCount(1);
   await expect(
     page.getByRole("complementary", {
-      name: /example of aletheia checking a draft against approved facts/i,
+      name: /example of aletheia checking a draft against confirmed work/i,
     }),
   ).toBeVisible();
 
@@ -106,7 +106,7 @@ test("landing remains readable with reduced motion and at mobile width @smoke", 
 
   await expect(
     page.getByRole("heading", {
-      name: /linkedin notes, emails and job answers, written from facts you approved/i,
+      name: /linkedin notes, emails and job answers, written from work you confirmed/i,
     }),
   ).toBeVisible();
 

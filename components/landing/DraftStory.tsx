@@ -17,8 +17,8 @@ const TRAINING = "I trained five new support agents.";
 
 const steps: { title: string; body: string; visual: ReactNode }[] = [
   {
-    title: "You approve the facts",
-    body: "Add a project and Aletheia breaks it into short facts. They use only what you wrote. Change the project later and its facts need your approval again.",
+    title: "You confirm your work",
+    body: "Add a project and confirm the details. Aletheia takes short facts from it, using only what you wrote. You can edit or delete any of them.",
     visual: (
       <ul className={styles.facts}>
         {[`I built a prototype ${ASSISTANT_REST}`, ROLLBACK, TRAINING].map(
@@ -41,13 +41,17 @@ const steps: { title: string; body: string; visual: ReactNode }[] = [
       <dl className={styles.matches}>
         <div data-story-item>
           <dt>Experience building AI assistants</dt>
-          <span className={styles.link} data-story-link aria-hidden="true" />
-          <dd>I built a prototype {ASSISTANT_REST}</dd>
+          <dd>
+            <span className={styles.link} data-story-link aria-hidden="true" />I
+            built a prototype {ASSISTANT_REST}
+          </dd>
         </div>
         <div data-story-item>
           <dt>Careful release practices</dt>
-          <span className={styles.link} data-story-link aria-hidden="true" />
-          <dd>{ROLLBACK}</dd>
+          <dd>
+            <span className={styles.link} data-story-link aria-hidden="true" />
+            {ROLLBACK}
+          </dd>
         </div>
         <div className={styles.unused} data-story-item>
           <dt>Not asked for in this job</dt>

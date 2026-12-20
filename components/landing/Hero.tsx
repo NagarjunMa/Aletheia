@@ -1,4 +1,5 @@
 import { ArrowUpRight } from "lucide-react";
+import { TRIAL_CREDITS } from "@/lib/billing/credits";
 import DraftCheck from "./DraftCheck";
 
 export default function Hero() {
@@ -14,15 +15,15 @@ export default function Hero() {
       <div className="landing-hero-shell">
         <div className="landing-hero-copy">
           <h1 className="landing-hero-title" data-landing-hero-title>
-            LinkedIn notes, emails and job answers, written from facts you
-            approved.
+            LinkedIn notes, emails and job answers, written from work you
+            confirmed.
           </h1>
 
           <div className="landing-hero-support" data-landing-hero-item>
             <p>
-              Add your projects and approve the facts. Aletheia picks the ones
-              that fit the person or job, drafts the message, and checks it
-              against your facts before you see it.
+              Add your projects and confirm the details. Aletheia picks the
+              facts that fit the person or job, drafts the message, and checks
+              it against them before you see it.
             </p>
 
             <div className="landing-hero-actions">
@@ -36,8 +37,8 @@ export default function Hero() {
             </div>
 
             <p className="landing-hero-assurance">
-              Free 40-credit trial. Aletheia never clicks Send and never asks
-              for your LinkedIn password.
+              Free {TRIAL_CREDITS}-credit trial. Aletheia never clicks Send and
+              never asks for your LinkedIn password.
             </p>
           </div>
         </div>
