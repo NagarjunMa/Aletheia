@@ -4,6 +4,8 @@ updates:
   # Dependabot auto-PRs SHA updates so we don't drift on security patches.
   - package-ecosystem: github-actions
     directory: /
+    # Updates land on development like any other change.
+    target-branch: development
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
