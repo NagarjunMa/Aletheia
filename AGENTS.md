@@ -6,6 +6,24 @@ The guide’s **Mandatory Engineering Loop** applies to non-trivial implementati
 configuration, schema, extension and security work. Preserve the Linear workflow
 templates below and record the applicable verification evidence.
 
+## Branches and pull requests
+
+`development` holds work in progress; `main` is what production users run.
+
+- Start every new branch from the latest `origin/development`.
+- Open every pull request against `development`
+  (`gh pr create --base development`). Do not rely on the default base, which
+  is `main`.
+- Target `main` only for a release pull request from `development`, or for a
+  hotfix the user explicitly asks to land on `main`. After a hotfix, merge
+  `main` back into `development`.
+- Never push directly to `main` or `development`.
+- Apply a new database migration to the development Supabase project first.
+  Production migrations and production configuration changes need the user's
+  explicit go-ahead.
+
+See [the development environment](docs/operations/development-environment.md).
+
 ## Linear issue engineering workflow
 
 Treat the templates below as persistent instructions. The user does not need to
@@ -27,7 +45,7 @@ retrieve and read the complete issue first. Then treat the request as:
 > - preserve unrelated changes;
 > - do not mark the issue complete yet.
 
-Before editing for a new issue, synchronize local `main`, create an
+Before editing for a new issue, synchronize local `development`, create an
 industry-standard issue-prefixed branch without `codex` in its name, and
 inspect the applicable repository instructions, implementation, tests, and
 acceptance criteria. When continuing an already-active issue, remain on its
