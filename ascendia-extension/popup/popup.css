@@ -1540,6 +1540,14 @@ textarea:focus-visible {
 .application-unanswered {
   color: var(--green-lightest);
 }
+.application-checks {
+  margin: -6px 0 12px;
+  padding-left: 18px;
+  color: var(--green-lightest);
+}
+.application-checks li {
+  margin: 0 0 4px;
+}
 #applicationSkipActions[hidden],
 #applicationUndoActions[hidden] {
   display: none;

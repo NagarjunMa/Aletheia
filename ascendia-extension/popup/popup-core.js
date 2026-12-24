@@ -337,6 +337,17 @@ export function statedGapNotice(answer) {
     : "";
 }
 
+/** What the user should confirm or fill in before sending this answer. */
+export function answerChecks(answer) {
+  const checks = answer?.checks;
+  if (!Array.isArray(checks)) return [];
+  return checks
+    .filter((check) => typeof check === "string")
+    .map((check) => check.trim())
+    .filter((check) => check && check.length <= 200)
+    .slice(0, 4);
+}
+
 export function getApplicationEvidenceGuidance(response, questions, ordinals) {
   const questionCount = questions?.length ?? 0;
   if (questionCount < 1 || questionCount > 5) return;
@@ -681,13 +692,17 @@ export function applicationMetadata(output) {
 export function projectStoredApplication(output) {
   const parsed = parseGenerationResponse(output);
   const answers = parsed.answers?.map(
-    ({ questionId, body, word_count, character_count, statedGap }) => ({
+    ({ questionId, body, word_count, character_count, statedGap, checks }) => ({
       questionId,
       body,
       word_count,
       character_count,
       // The reopened answer still states the gap, so it still needs checking.
       ...(statedGapNotice({ statedGap }) ? { statedGap } : {}),
+      // A reopened answer still needs the same confirmations.
+      ...(answerChecks({ checks }).length
+        ? { checks: answerChecks({ checks }) }
+        : {}),
     }),
   );
   const body = answers
