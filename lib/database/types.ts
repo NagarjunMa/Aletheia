@@ -217,6 +217,87 @@ export type Database = {
           },
         ];
       };
+      candidate_understanding: {
+        Row: {
+          content: string;
+          created_at: string;
+          error_code: string | null;
+          evidence_id: string | null;
+          id: string;
+          model: string;
+          resume_id: string | null;
+          source_hash: string;
+          status: string;
+          updated_at: string;
+          user_id: string;
+          version: string;
+        };
+        Insert: {
+          content?: string;
+          created_at?: string;
+          error_code?: string | null;
+          evidence_id?: string | null;
+          id?: string;
+          model: string;
+          resume_id?: string | null;
+          source_hash: string;
+          status: string;
+          updated_at?: string;
+          user_id: string;
+          version: string;
+        };
+        Update: {
+          content?: string;
+          created_at?: string;
+          error_code?: string | null;
+          evidence_id?: string | null;
+          id?: string;
+          model?: string;
+          resume_id?: string | null;
+          source_hash?: string;
+          status?: string;
+          updated_at?: string;
+          user_id?: string;
+          version?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "candidate_understanding_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "candidate_understanding_evidence_id_fkey";
+            columns: ["evidence_id"];
+            isOneToOne: false;
+            referencedRelation: "candidate_evidence";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "candidate_understanding_resume_id_fkey";
+            columns: ["resume_id"];
+            isOneToOne: false;
+            referencedRelation: "user_resumes";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      understanding_build_usage: {
+        Row: { build_count: number; usage_date: string; user_id: string };
+        Insert: { build_count?: number; usage_date: string; user_id: string };
+        Update: { build_count?: number; usage_date?: string; user_id?: string };
+        Relationships: [
+          {
+            foreignKeyName: "understanding_build_usage_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       claim_extraction_usage: {
         Row: { extraction_count: number; usage_date: string; user_id: string };
         Insert: {
@@ -1287,6 +1368,10 @@ export type Database = {
         }[];
       };
       reserve_claim_extraction: {
+        Args: { p_limit: number };
+        Returns: boolean;
+      };
+      reserve_understanding_build: {
         Args: { p_limit: number };
         Returns: boolean;
       };
