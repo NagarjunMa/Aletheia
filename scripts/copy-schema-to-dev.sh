@@ -51,7 +51,9 @@ echo "Reading the production structure (no rows)..."
 # Structure of the app's own schema, with grants and row-level security.
 "$PG_BIN/pg_dump" "$PROD_DB_URL" --schema-only --schema=public --no-owner \
   --no-publications --no-subscriptions |
-  grep -v -E '^(CREATE SCHEMA public;|COMMENT ON SCHEMA public )' \
+  # Default privileges of Supabase's own admin role cannot be set by the project
+  # owner, and a new project already has them.
+  grep -v -E '^(CREATE SCHEMA public;|COMMENT ON SCHEMA public |ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin )' \
     >"$work/public.sql"
 
 # Policies and triggers the app adds to Supabase's own storage and auth tables.
@@ -91,8 +93,11 @@ echo "Applying to the development database..."
 {
   echo "BEGIN;"
   echo "CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;"
-  cat "$work/public.sql" "$work/buckets.sql" "$work/storage.sql" \
-    "$work/triggers.sql"
+  cat "$work/public.sql"
+  # pg_dump clears the search path; the policy and trigger text read above
+  # names public objects without their schema.
+  echo "SET search_path TO public, extensions;"
+  cat "$work/buckets.sql" "$work/storage.sql" "$work/triggers.sql"
   echo "COMMIT;"
 } | dev -f -
 # Separate, because a fresh project may already hold this schema.
