@@ -89,6 +89,22 @@ createRoot(document.getElementById('root')).render(params.has('resume-manager')?
             .map(mockAction)
             .join(";"),
         }));
+        // Imported as "./understanding-actions" by the editor and by its full path by the page.
+        api.onResolve(
+          { filter: /(^\.|\/application)\/understanding-actions$/ },
+          () => ({
+            path: "understanding-actions",
+            namespace: "mock",
+          }),
+        );
+        api.onLoad(
+          { filter: /^understanding-actions$/, namespace: "mock" },
+          () => ({
+            contents: ["buildUnderstanding", "loadUnderstandingStatus"]
+              .map(mockAction)
+              .join(";"),
+          }),
+        );
         api.onLoad({ filter: /^supabase$/, namespace: "mock" }, () => ({
           contents:
             "export async function createClient(){return {auth:{async getUser(){return {data:{user:{id:'synthetic-owner',email:'a@example.test'}},error:null}}}}}",
