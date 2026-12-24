@@ -21,7 +21,12 @@ export function buildUnderstoodInput(input: {
   sections: readonly StoredSection[];
   /** When the user picked projects, only those are used; the résumé always is. */
   selectedEvidenceIds?: readonly string[];
-}): { understood: UnderstoodInput; hashes: Map<string, string> } {
+}): {
+  understood: UnderstoodInput;
+  hashes: Map<string, string>;
+  /** Changes when a source, claim, exclusion or the user's own words change. */
+  fingerprint: string;
+} {
   const { profile, confirmedEvidence } = input.candidate;
   const excludedClaims = profile.excludedClaims;
   const usable = (text: string) =>
@@ -75,17 +80,18 @@ export function buildUnderstoodInput(input: {
 
   const motivation = profile.startupMotivation.trim();
   const goals = profile.careerGoals.trim();
+  const personal = {
+    ...(motivation && safeReviewedDraftInput(motivation) ? { motivation } : {}),
+    ...(goals && safeReviewedDraftInput(goals) ? { goals } : {}),
+  };
   return {
-    understood: {
-      sources,
-      personal: {
-        ...(motivation && safeReviewedDraftInput(motivation)
-          ? { motivation }
-          : {}),
-        ...(goals && safeReviewedDraftInput(goals) ? { goals } : {}),
-      },
-      excludedClaims,
-    },
+    understood: { sources, personal, excludedClaims },
     hashes,
+    // Stored sections are left out: one may finish building during a request.
+    fingerprint: JSON.stringify([
+      sources.map(({ key, claims }) => [key, hashes.get(key), claims]),
+      personal,
+      excludedClaims,
+    ]),
   };
 }

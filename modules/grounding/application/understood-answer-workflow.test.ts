@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WITHHELD_ANSWER, type UnderstoodInput } from "./understood-answer";
+import {
+  WITHHELD_ANSWER,
+  WITHHELD_CHECK,
+  type UnderstoodInput,
+} from "./understood-answer";
 import {
   runUnderstoodAnswers,
   understoodAnswersApply,
@@ -224,7 +228,7 @@ describe("runUnderstoodAnswers", () => {
     expect(drafts[1]).toEqual({
       id: "q2",
       body: WITHHELD_ANSWER,
-      checks: [],
+      checks: [WITHHELD_CHECK],
       withheld: true,
       removed: 0,
     });

@@ -121,14 +121,14 @@ export async function prepareYcGroundingContext(
             input: built.understood,
             recheck: async () => {
               const current = buildUnderstoodInput({
-                candidate,
+                candidate: await load(),
                 ...(await loadSources()),
                 ...selection,
-              }).hashes;
-              // An edited, unconfirmed or deleted source no longer supports the answer.
-              for (const [key, hash] of built.hashes)
-                if (current.get(key) !== hash)
-                  throw new AtomicClaimValidationError("CLAIM_SUPPORT");
+              });
+              // An edited, unconfirmed or deleted source, a changed claim or a new
+              // exclusion no longer supports the answer.
+              if (current.fingerprint !== built.fingerprint)
+                throw new AtomicClaimValidationError("CLAIM_SUPPORT");
             },
           };
       } catch {

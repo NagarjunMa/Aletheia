@@ -63,7 +63,9 @@ only those and the résumé are sent. A source, claim or line that trips the inj
      does not answer the question, or it fails the framing and safety checks.
 4. An answer over its word limit gets one shorten call and a second judgement; if it is still too long,
    or no time is left, it is withheld.
-5. Before release the sources are read again; if any was edited, unconfirmed or deleted during the
+   A withheld answer carries one fixed check telling the user to write it. A whole answer in square
+   brackets is never sent as written: only the two fixed notices are.
+5. Before release the sources, approved claims, exclusions and the user's own words are read again; if any was edited, unconfirmed or deleted during the
    request, nothing is sent.
 
 At most four model calls, within the existing admission, deadline and credit rules. No answer is sent
@@ -131,6 +133,12 @@ written for the test. Approved claims were not among the measured sources.
   the local database could not start (the disk was full) when this was built.
 - The route has not been run against a live model. The measurement used the script, not the route.
 - A withheld answer inside a released request is still charged; only an all-withheld request is refunded.
+- An independent review found three major defects, all fixed with tests: a bracketed answer could be
+  sent unjudged, checks could be cut off, and an oversized section could not be saved. The fixes have
+  not had a second review.
+- Removals share one check line, so the judge's reason is shown only when one sentence was removed.
+- The number rule accepts a version without its minor part but still removes "10k" for "10,000".
+- A signed-in user can write their own stored section through the API; it is their own data.
 - A user cannot read or correct a stored section. Sections are verified automatically.
 - Résumé claims are still created by hand; the readiness count does include the résumé.
 - Emails and LinkedIn notes keep the cited paths.

@@ -230,6 +230,28 @@ describe("understood sources", () => {
     vi.unstubAllEnvs();
   });
 
+  it("refuse release when the user excluded a claim during the request", async () => {
+    enable();
+    const later = candidateData();
+    later.profile = {
+      ...later.profile,
+      excludedClaims: ["TypeScript service"],
+    };
+    const context = await prepareYcGroundingContext(
+      { caller, ...target, questions: [target.question] },
+      {
+        loadCandidateData: vi
+          .fn()
+          .mockResolvedValueOnce(candidateData())
+          .mockResolvedValue(later),
+        loadUnderstoodSources: vi.fn().mockResolvedValue(loaded()) as never,
+        recordGrounding: vi.fn(),
+      },
+    );
+    await expect(context.understood!.recheck()).rejects.toThrow();
+    vi.unstubAllEnvs();
+  });
+
   it("refuse release when a source changed or was removed during the request", async () => {
     enable();
     const same = vi.fn().mockResolvedValue(loaded());

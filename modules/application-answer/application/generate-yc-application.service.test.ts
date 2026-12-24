@@ -5053,7 +5053,9 @@ describe("understood application answers", () => {
     expect(body.answers[1].body).toMatch(
       /^\[We could not confirm this answer/u,
     );
-    expect(body.answers[1]).not.toHaveProperty("checks");
+    expect(body.answers[1].checks).toEqual([
+      "This answer was not written. Write it yourself before you submit.",
+    ]);
     expect(deps.refundCredits).not.toHaveBeenCalled();
   });
 
