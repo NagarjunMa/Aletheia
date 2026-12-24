@@ -47,6 +47,8 @@ const every: Milestone[] = [
   { kind: "claims_none_found", ...project },
   { kind: "claims_failed", ...project, reason: "other" },
   bulk,
+  { kind: "understanding_ready", sources: 3 },
+  { kind: "understanding_failed", failed: 1, limitReached: false },
   { kind: "setup_step_done", stepTitle: "Add", completed: 1, total: 5 },
   { kind: "setup_complete" },
 ];
@@ -255,5 +257,33 @@ describe("setupMilestone", () => {
     expect(setupMilestone(["project"], guide("resume", "project"))).toEqual({
       kind: "setup_complete",
     });
+  });
+});
+
+describe("understanding notifications", () => {
+  it("confirms readiness with a count and closes by itself", () => {
+    const ready = notificationFor({ kind: "understanding_ready", sources: 1 });
+    expect(ready).toMatchObject({ surface: "toast", tone: "success" });
+    expect(ready.body).toContain("1 source was read");
+    expect(ready.autoDismissMs).not.toBeNull();
+    expect(
+      notificationFor({ kind: "understanding_ready", sources: 3 }).body,
+    ).toContain("3 sources were read");
+  });
+
+  it("offers a retry unless the daily limit was reached", () => {
+    const failed = (limitReached: boolean) =>
+      notificationFor({
+        kind: "understanding_failed",
+        failed: 2,
+        limitReached,
+      });
+    expect(failed(false).title).toBe("2 sources could not be read");
+    expect(failed(false).action?.target).toBe("understanding");
+    expect(failed(true).action).toBeUndefined();
+    expect(failed(true).body).toContain("tomorrow");
+    expect(failed(false).replaceKey).toBe(
+      notificationFor({ kind: "understanding_ready", sources: 1 }).replaceKey,
+    );
   });
 });

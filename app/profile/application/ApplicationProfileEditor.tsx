@@ -40,6 +40,12 @@ import {
 import ResumeFactReview from "./ResumeFactReview";
 import ClaimsPrompt, { AutoClaimsPrompt } from "./ClaimsPrompt";
 import { generateClaims } from "./claim-actions";
+import { buildUnderstanding } from "./understanding-actions";
+import {
+  understandingProgress,
+  type UnderstandingRow,
+  type UnderstandingSource,
+} from "@/lib/candidate-profile/understanding-status";
 import {
   claimsPill,
   shouldGenerateClaimsAfterSave,
@@ -83,6 +89,14 @@ type Props = {
   resumeAvailability?: ResumeAvailability;
   /** Server flag AUTO_CLAIMS_ENABLED; off keeps the manual claims flow. */
   autoClaimsEnabled?: boolean;
+  /**
+   * Server flag CAREER_UNDERSTANDING_ENABLED: the user's sources and which of
+   * them are stored and ready. Absent keeps the banner as it was.
+   */
+  understanding?: {
+    sources: UnderstandingSource[];
+    rows: Record<string, UnderstandingRow>;
+  };
 };
 
 type Notice = { type: "success" | "error"; message: string } | null;
@@ -123,6 +137,7 @@ export default function ApplicationProfileEditor({
   uploadedPrimaryResumeId,
   resumeAvailability,
   autoClaimsEnabled = false,
+  understanding,
 }: Props) {
   const router = useRouter();
   const autoClaims = claimsEnabled && autoClaimsEnabled;
@@ -158,6 +173,15 @@ export default function ApplicationProfileEditor({
     total: number;
   } | null>(null);
   const [claimsMessage, setClaimsMessage] = useState<string>();
+  /** Results of this page session, laid over what the server last reported. */
+  const [understandingRows, setUnderstandingRows] = useState<
+    Record<string, UnderstandingRow>
+  >({});
+  const [understandingRun, setUnderstandingRun] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
+  const [understandingMessage, setUnderstandingMessage] = useState<string>();
   const claimQueue = useRef<Promise<unknown>>(Promise.resolve());
   /** The newest claims run per project; an older one reports nothing. */
   const currentRuns = useRef(new Map<string, symbol>());
@@ -263,6 +287,8 @@ export default function ApplicationProfileEditor({
               },
             );
             setClaimRuns((current) => ({ ...current, [id]: status }));
+            // The read depends on the text, not on how the claims run ended.
+            if (!stopped) runUnderstanding([`evidence:${id}`]);
           }
         }
         if (bulk) setBulkClaimRun({ done: index + 1, total: records.length });
@@ -277,6 +303,86 @@ export default function ApplicationProfileEditor({
       ).forEach(notify);
     });
   }
+
+  /**
+   * Reads sources one at a time on the claims queue, so a claims run and a
+   * read never overlap. `userStarted` runs show progress and report a result;
+   * automatic ones after a save stay quiet.
+   */
+  function runUnderstanding(keys: string[], { userStarted = false } = {}) {
+    if (!understanding || !keys.length) return;
+    if (userStarted) {
+      setUnderstandingMessage(undefined);
+      setUnderstandingRun({ done: 0, total: keys.length });
+    }
+    void enqueueClaimTask(async () => {
+      let stopped: string | undefined;
+      let failed = 0;
+      for (const [index, key] of keys.entries()) {
+        const [sourceKind, sourceId] = key.split(":");
+        let row: UnderstandingRow | undefined;
+        if (stopped) failed += 1;
+        else {
+          try {
+            const result = await buildUnderstanding({ sourceKind, sourceId });
+            if (result.ok)
+              row = { status: "ready", sourceHash: result.sourceHash };
+            else {
+              failed += 1;
+              if (userStarted) setUnderstandingMessage(result.error);
+              // Later sources would fail the same way.
+              if (
+                result.code === "UNDERSTANDING_DAILY_LIMIT" ||
+                result.code === "UNDERSTANDING_DISABLED" ||
+                result.code === "AUTH_REQUIRED"
+              )
+                stopped = result.code;
+              else {
+                // Shown as failed only for the text the server last reported.
+                const hash = understanding.sources.find(
+                  (source) => source.key === key,
+                )?.hash;
+                if (hash) row = { status: "failed", sourceHash: hash };
+              }
+            }
+          } catch {
+            failed += 1;
+            if (userStarted)
+              setUnderstandingMessage(
+                "Could not read your information. Try again later.",
+              );
+          }
+        }
+        if (row) {
+          const stored = row;
+          setUnderstandingRows((current) => ({ ...current, [key]: stored }));
+        }
+        if (userStarted)
+          setUnderstandingRun({ done: index + 1, total: keys.length });
+      }
+      if (!userStarted) return;
+      setUnderstandingRun(null);
+      notify(
+        failed
+          ? {
+              kind: "understanding_failed",
+              failed,
+              limitReached: stopped === "UNDERSTANDING_DAILY_LIMIT",
+            }
+          : { kind: "understanding_ready", sources: keys.length },
+      );
+    });
+  }
+
+  const understandingState = understanding && {
+    progress: understandingProgress(understanding.sources, {
+      ...understanding.rows,
+      ...understandingRows,
+    }),
+    run: understandingRun,
+    ...(understandingMessage && { message: understandingMessage }),
+    onUpdate: (keys: string[]) => runUnderstanding(keys, { userStarted: true }),
+  };
 
   /** Drops a project's run when it is deleted or is a draft again. */
   function cancelClaims(id: string) {
@@ -301,6 +407,10 @@ export default function ApplicationProfileEditor({
 
   useNotificationAction((target) => {
     if (target === "projects") return showProjects();
+    if (target === "understanding")
+      return understandingState?.onUpdate(
+        understandingState.progress.pending.map(({ key }) => key),
+      );
     const [command, id] = target.split(":");
     const item = evidence.find((entry) => entry.id === id);
     if (!item) return;
@@ -469,6 +579,7 @@ export default function ApplicationProfileEditor({
             disabled={evidencePending}
             run={bulkClaimRun}
             {...(claimsMessage && { message: claimsMessage })}
+            {...(understandingState && { understanding: understandingState })}
             onCreateAll={(ids) =>
               createClaims(
                 evidence.filter(({ id }) => ids.includes(id)),
@@ -803,7 +914,12 @@ export default function ApplicationProfileEditor({
                   availability: resumeAvailability,
                 })}
                 autoClaims={autoClaims}
-                enqueueClaimTask={enqueueClaimTask}
+                enqueueClaimTask={(task) =>
+                  // The only task this review queues is a résumé claims run.
+                  enqueueClaimTask(task).finally(() =>
+                    runUnderstanding([`resume:${uploadedPrimaryResumeId}`]),
+                  )
+                }
               />
             )}
 

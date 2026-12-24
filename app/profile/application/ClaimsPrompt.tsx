@@ -8,44 +8,57 @@ import {
   claimsPromptState,
   type ClaimsRunStatus,
 } from "@/lib/candidate-profile/claims-prompt";
+import {
+  pendingSourceNames,
+  understandingBannerView,
+  type UnderstandingBannerView,
+  type UnderstandingProgress,
+} from "@/lib/candidate-profile/understanding-status";
 
-const STORAGE_KEY = "aletheia.claimsPrompt.dismissedCount";
-
-function readDismissedCount(): number {
-  try {
-    const value = Number(window.localStorage.getItem(STORAGE_KEY));
-    return Number.isInteger(value) && value > 0 ? value : 0;
-  } catch {
-    return 0;
-  }
-}
-
-// Storage can be blocked, so the in-memory value keeps the session consistent.
-let memoryCount: number | null = null;
-const listeners = new Set<() => void>();
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  window.addEventListener("storage", listener);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", listener);
+/**
+ * A dismissal count kept per browser. Storage can be blocked, so the in-memory
+ * value keeps the session consistent.
+ */
+function createCountStore(storageKey: string) {
+  let memoryCount: number | null = null;
+  const listeners = new Set<() => void>();
+  const read = () => {
+    try {
+      const value = Number(window.localStorage.getItem(storageKey));
+      return Number.isInteger(value) && value > 0 ? value : 0;
+    } catch {
+      return 0;
+    }
+  };
+  return {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      window.addEventListener("storage", listener);
+      return () => {
+        listeners.delete(listener);
+        window.removeEventListener("storage", listener);
+      };
+    },
+    getSnapshot: () => memoryCount ?? read(),
+    write(count: number) {
+      memoryCount = count;
+      try {
+        window.localStorage.setItem(storageKey, String(count));
+      } catch {
+        // The prompt then returns on the next visit.
+      }
+      listeners.forEach((listener) => listener());
+    },
   };
 }
 
-function getSnapshot(): number {
-  return memoryCount ?? readDismissedCount();
-}
-
-function writeDismissedCount(count: number) {
-  memoryCount = count;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, String(count));
-  } catch {
-    // The prompt then returns on the next visit.
-  }
-  listeners.forEach((listener) => listener());
-}
+const claimsDismissal = createCountStore(
+  "aletheia.claimsPrompt.dismissedCount",
+);
+const understandingDismissal = createCountStore(
+  "aletheia.understandingPrompt.dismissedCount",
+);
+const { subscribe, getSnapshot, write: writeDismissedCount } = claimsDismissal;
 
 /**
  * Per-browser prompt asking users to create approved claims. Dismissal is a
@@ -157,6 +170,7 @@ export function AutoClaimsPrompt({
   run,
   message,
   onCreateAll,
+  understanding,
 }: {
   evidence: CandidateEvidenceRecord[];
   /** Runs finished in this page session, by project id. */
@@ -166,6 +180,8 @@ export function AutoClaimsPrompt({
   run: { done: number; total: number } | null;
   message?: string;
   onCreateAll: (_evidenceIds: string[]) => void;
+  /** Present only when stored career understanding is enabled. */
+  understanding?: UnderstandingPromptProps;
 }) {
   const dismissedCount = useSyncExternalStore<number | null>(
     subscribe,
@@ -191,7 +207,48 @@ export function AutoClaimsPrompt({
     return () => window.clearTimeout(timer);
   }, [justCompleted]);
 
-  if (dismissedCount === null || progress.view === "hidden") return null;
+  const understandingDismissed = useSyncExternalStore<number | null>(
+    understandingDismissal.subscribe,
+    understandingDismissal.getSnapshot,
+    () => null,
+  );
+  // "Ready to use" appears only after watching the last source finish.
+  const pendingSources = understanding?.progress.pending.length ?? 0;
+  const [lastPending, setLastPending] = useState(pendingSources);
+  const [sourcesJustReady, setSourcesJustReady] = useState(false);
+  if (lastPending !== pendingSources) {
+    setLastPending(pendingSources);
+    setSourcesJustReady(lastPending > 0 && pendingSources === 0);
+  }
+  useEffect(() => {
+    if (!sourcesJustReady) return;
+    const timer = window.setTimeout(
+      () => setSourcesJustReady(false),
+      COMPLETE_NOTICE_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [sourcesJustReady]);
+
+  if (dismissedCount === null || understandingDismissed === null) return null;
+  const bannerView = understanding
+    ? understandingBannerView({
+        claimsView: progress.view,
+        progress: understanding.progress,
+        running: Boolean(understanding.run),
+        justCompleted: sourcesJustReady,
+        dismissedCount: understandingDismissed,
+      })
+    : "claims";
+  if (understanding && bannerView !== "claims")
+    return (
+      <UnderstandingPrompt
+        view={bannerView}
+        disabled={disabled}
+        onDismiss={() => understandingDismissal.write(pendingSources)}
+        {...understanding}
+      />
+    );
+  if (progress.view === "hidden") return null;
   if (progress.view === "complete")
     return justCompleted ? (
       <p
@@ -294,6 +351,136 @@ export function AutoClaimsPrompt({
           Not now
         </button>
         {status}
+      </div>
+    </section>
+  );
+}
+
+type UnderstandingPromptProps = {
+  progress: UnderstandingProgress;
+  /** Run in progress: sources finished so far out of the total. */
+  run: { done: number; total: number } | null;
+  message?: string;
+  onUpdate: (_keys: string[]) => void;
+};
+
+/**
+ * The same banner once claims are done: how much of the user's information is
+ * ready for application answers, and one button to read the rest.
+ */
+function UnderstandingPrompt({
+  view,
+  progress,
+  run,
+  message,
+  disabled,
+  onUpdate,
+  onDismiss,
+}: UnderstandingPromptProps & {
+  view: Exclude<UnderstandingBannerView, "claims">;
+  disabled: boolean;
+  onDismiss: () => void;
+}) {
+  if (view === "complete")
+    return (
+      <p
+        role="status"
+        className="flex items-center gap-2 rounded-lg border border-accent/25 bg-accent/10 px-4 py-2.5 text-sm font-medium text-foreground"
+      >
+        <CheckCircle2 className="h-4 w-4 text-accent" aria-hidden={true} />
+        All your information is ready to use
+      </p>
+    );
+
+  const bar = <ProgressBar percent={progress.percent} label={progress.label} />;
+  const failed = progress.pending.filter(({ state }) => state === "failed");
+  const update = (quiet: boolean) => (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => onUpdate(progress.pending.map(({ key }) => key))}
+      className={quiet ? quietButton : primaryButton}
+    >
+      {failed.length === progress.pending.length ? "Try again" : "Update"}
+    </button>
+  );
+  const note = message && (
+    <p role="status" className="text-sm text-muted-foreground">
+      {message}
+    </p>
+  );
+
+  if (view === "running")
+    return (
+      <section
+        data-tour="claims"
+        aria-label="Information progress"
+        className="rounded-lg border border-accent/20 bg-accent/7 px-4 py-2"
+      >
+        <p role="status" className="text-sm font-medium text-foreground">
+          Reading your information…{" "}
+          {run ? `${Math.min(run.done + 1, run.total)} of ${run.total}` : ""}
+        </p>
+        <div className="mt-2">{bar}</div>
+      </section>
+    );
+
+  if (view === "chip")
+    return (
+      <section
+        data-tour="claims"
+        aria-label="Information progress"
+        className="rounded-lg border border-accent/20 bg-accent/7 px-4 py-2"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <p className="text-sm font-medium text-foreground">
+            {progress.label}
+          </p>
+          {progress.pending.length > 0 && update(true)}
+        </div>
+        <div className="mt-2">{bar}</div>
+        {note && <div className="mt-2">{note}</div>}
+      </section>
+    );
+
+  const waiting = progress.pending.filter(({ state }) => state !== "failed");
+  return (
+    <section
+      data-tour="claims"
+      aria-labelledby="understanding-prompt-title"
+      className="rounded-lg border border-accent/25 bg-accent/10 p-4"
+    >
+      <h3
+        id="understanding-prompt-title"
+        className="text-base font-semibold text-foreground"
+      >
+        Prepare your information for answers
+      </h3>
+      <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+        Aletheia reads each confirmed project and your résumé once, so
+        application answers can draw on everything you have done. It keeps only
+        what your text says. This takes about 10 seconds for each one.
+      </p>
+      <p className="mt-3 text-sm font-medium text-foreground">
+        {progress.label}
+      </p>
+      <div className="mt-2 max-w-md">{bar}</div>
+      {waiting.length > 0 && (
+        <p className="mt-2 text-sm text-muted-foreground">
+          Needs updating: {pendingSourceNames(waiting)}
+        </p>
+      )}
+      {failed.length > 0 && (
+        <p className="mt-1 text-sm text-muted-foreground">
+          Could not be read: {pendingSourceNames(failed)}
+        </p>
+      )}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {update(false)}
+        <button type="button" onClick={onDismiss} className={quietButton}>
+          Not now
+        </button>
+        {note}
       </div>
     </section>
   );
