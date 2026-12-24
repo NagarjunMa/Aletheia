@@ -42,11 +42,13 @@ describe("application answer contract", () => {
       words: { minimum: 50, maximum: 150 },
       specificGaps: false,
       perQuestionCredits: false,
+      answerChecks: false,
     });
     expect(applicationAnswerContract("1.0.41")).toEqual({
       words: { minimum: 1, maximum: 200 },
       specificGaps: true,
       perQuestionCredits: false,
+      answerChecks: false,
     });
   });
 
@@ -54,6 +56,12 @@ describe("application answer contract", () => {
     expect(applicationAnswerContract("1.0.41").perQuestionCredits).toBe(false);
     expect(applicationAnswerContract("1.0.42").perQuestionCredits).toBe(true);
     expect(applicationAnswerContract("1.1.0").perQuestionCredits).toBe(true);
+  });
+
+  it("sends checks only to an extension that shows them", () => {
+    expect(applicationAnswerContract("1.0.42").answerChecks).toBe(false);
+    expect(applicationAnswerContract("1.0.43").answerChecks).toBe(true);
+    expect(applicationAnswerContract("1.1.0").answerChecks).toBe(true);
   });
 });
 

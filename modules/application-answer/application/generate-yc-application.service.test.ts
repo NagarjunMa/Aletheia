@@ -4815,3 +4815,322 @@ describe("cited application answers", () => {
     expect(body.evidenceGap.reason ?? body.code).not.toBe("missing_opinion");
   });
 });
+
+describe("understood application answers", () => {
+  // All data is invented. No test reaches a provider.
+  const job = "Northwind builds agents for finance teams. You will write SQL.";
+  const statement =
+    "I wrote SQL checks that compare nightly ledger loads with bank files.";
+  const questions = ["Describe a system you built.", "Why Northwind?"];
+  const E1 = "ae900000-1111-4111-8111-111111111111";
+  const projectText =
+    "Title: Ledger checks\nWhat I did: I wrote SQL checks that compare nightly ledger loads with bank files in a three-month pilot for 4 finance analysts. I built the alerting that told the analysts when a load failed.";
+  const resumeText =
+    "Platform Engineer at Contoso, 2021 to 2024. Built data checks for finance teams.";
+  const project = {
+    key: `evidence:${E1}`,
+    kind: "evidence" as const,
+    id: E1,
+    title: "Ledger checks",
+    hash: "hash-project",
+    text: projectText,
+  };
+  const resume = {
+    key: "resume:ae900000-4444-4444-8444-444444444444",
+    kind: "resume" as const,
+    id: "ae900000-4444-4444-8444-444444444444",
+    title: "Résumé",
+    hash: "hash-resume",
+    text: resumeText,
+  };
+  const candidate = (withClaims = true) => ({
+    identity: { fullName: "Dana Sample", linkedinUrl: "" },
+    resume: { source: "user_resumes" as const, text: resumeText },
+    profile: candidateProfileInputSchema.parse({
+      startupMotivation: "I want to work close to customers.",
+    }),
+    confirmedEvidence: withClaims
+      ? [
+          {
+            ...candidateEvidenceInputSchema.parse({
+              title: "Ledger checks",
+              kind: "technical_project",
+              actions: "I worked on ledger checks.",
+              confirmed: true,
+            }),
+            id: E1,
+            approvedClaims: [
+              {
+                id: "ae900000-2222-4222-8222-222222222222",
+                shortId: "ae900000-3333-4333-8333-333333333333",
+                kind: "action" as const,
+                statement,
+              },
+            ],
+          },
+        ]
+      : [],
+  });
+  const usage = { input_tokens: 10, output_tokens: 5 };
+  const GOOD1 =
+    "I wrote SQL checks that compare nightly ledger loads with bank files. This ran in a three-month pilot for 4 finance analysts. I also built the alerting that told the analysts when a load failed.";
+  const GOOD2 =
+    "I want to work close to customers, and Northwind builds agents for finance teams. My ledger checks were built for finance analysts I worked beside every day during the pilot.";
+  const INVENTED = "The pilot later became the company's main product.";
+  const written = (q1 = GOOD1, q2 = GOOD2, extra = "") => ({
+    stop_reason: "end_turn",
+    usage,
+    content: [
+      {
+        type: "text",
+        text: `<answer id="q1">${q1}</answer>\n<answer id="q2">${q2}</answer>${extra}`,
+      },
+    ],
+  });
+  const judged = (
+    items: Record<
+      string,
+      { answersQuestion?: boolean; unsupported?: unknown[] }
+    > = {},
+  ) => ({
+    stop_reason: "tool_use",
+    usage,
+    content: [
+      {
+        type: "tool_use",
+        name: "return_answer_review",
+        input: {
+          answers: ["q1", "q2"].map((id) => ({
+            id,
+            answersQuestion: items[id]?.answersQuestion ?? true,
+            unsupported: items[id]?.unsupported ?? [],
+          })),
+        },
+      },
+    ],
+  });
+
+  async function run(
+    replies: unknown[],
+    options: {
+      version?: string;
+      enabled?: boolean;
+      withClaims?: boolean;
+      sources?: unknown[];
+      laterSources?: unknown[];
+    } = {},
+  ) {
+    for (const flag of [
+      "REVIEWED_DRAFTS_ENABLED",
+      "REVIEWED_WRITER_VERIFIER_ENABLED",
+      "CITED_ANSWERS_ENABLED",
+    ])
+      vi.stubEnv(flag, "true");
+    vi.stubEnv(
+      "UNDERSTOOD_ANSWERS_ENABLED",
+      options.enabled === false ? "false" : "true",
+    );
+    const createUnderstoodMessage = vi.fn();
+    for (const reply of replies)
+      createUnderstoodMessage.mockResolvedValueOnce(reply);
+    const createCitedMessage = vi
+      .fn()
+      .mockRejectedValue(new Error("cited path"));
+    const sources = options.sources ?? [project, resume];
+    const loadUnderstoodSources = vi
+      .fn()
+      .mockResolvedValueOnce({ sources, sections: [] })
+      .mockResolvedValue({
+        sources: options.laterSources ?? sources,
+        sections: [],
+      });
+    const deps = dependencies({
+      prepareGrounding: (input) =>
+        prepareYcGroundingContext(input, {
+          loadCandidateData: async () =>
+            candidate(options.withClaims ?? true) as never,
+          loadUnderstoodSources: loadUnderstoodSources as never,
+          recordGrounding: () => {},
+        }),
+      continueAttempt: vi.fn().mockResolvedValue({ allowed: true }),
+      createUnderstoodMessage,
+      createCitedMessage,
+      now: vi.fn().mockReturnValue(Date.parse("2026-12-24T10:00:00Z")),
+    });
+    try {
+      const response = await generateYcApplication(
+        {
+          caller,
+          request: { category: "yc_application", questions, jd: job },
+          answerContract: applicationAnswerContract(
+            options.version ?? "1.0.43",
+          ),
+          corsHeaders: {},
+          applicationBaseUrl: "https://aletheia.live",
+        },
+        deps,
+      );
+      return {
+        response,
+        body: await response.json(),
+        deps,
+        createUnderstoodMessage,
+        createCitedMessage,
+      };
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+
+  it("writes from the user's whole career and returns what to check", async () => {
+    const { response, body, createUnderstoodMessage, createCitedMessage } =
+      await run([
+        written(
+          `${GOOD1} ${INVENTED}`,
+          GOOD2,
+          '<check id="q2">Confirm you can relocate.</check>',
+        ),
+        judged({
+          q1: {
+            unsupported: [
+              {
+                sentence: INVENTED,
+                kind: "invented",
+                reason: "No source says this.",
+              },
+            ],
+          },
+        }),
+      ]);
+    expect(response.status, JSON.stringify(body)).toBe(200);
+    expect(body.answers.map((answer: { body: string }) => answer.body)).toEqual(
+      [GOOD1, GOOD2],
+    );
+    expect(body.answers[0].checks[0]).toMatch(/^A sentence was removed/u);
+    expect(body.answers[1].checks).toEqual(["Confirm you can relocate."]);
+    expect(body.evalMetadata).toMatchObject({
+      promptVersion: "understood-answer-2",
+      model: "claude-sonnet-5-6",
+    });
+    expect(createUnderstoodMessage).toHaveBeenCalledTimes(2);
+    expect(createCitedMessage).not.toHaveBeenCalled();
+    const [writer] = createUnderstoodMessage.mock.calls[0]!;
+    expect(writer.content).toContain(projectText);
+    expect(writer.content).toContain(resumeText);
+    expect(writer.content).toContain(statement);
+    expect(writer.content).toContain("Today's date: 2026-12-24");
+    expect(JSON.stringify(body)).not.toMatch(/evidence:|resume:/u);
+  });
+
+  it.each([
+    ["the flag is off", { enabled: false }],
+    ["the extension cannot show checks", { version: "1.0.42" }],
+  ])("keeps the earlier path when %s", async (_name, options) => {
+    const { createUnderstoodMessage, createCitedMessage } = await run(
+      [written(), judged()],
+      options,
+    );
+    expect(createUnderstoodMessage).not.toHaveBeenCalled();
+    expect(createCitedMessage).toHaveBeenCalled();
+  });
+
+  it("answers a user who has a résumé and no approved claims", async () => {
+    const { response, body } = await run([written(), judged()], {
+      withClaims: false,
+      sources: [resume],
+    });
+    expect(response.status, JSON.stringify(body)).toBe(200);
+    expect(body.answers).toHaveLength(2);
+  });
+
+  it("returns the other answers when one is withheld", async () => {
+    const { response, body, deps } = await run([
+      written(),
+      judged({ q2: { answersQuestion: false } }),
+    ]);
+    expect(response.status, JSON.stringify(body)).toBe(200);
+    expect(body.answers[0].body).toBe(GOOD1);
+    expect(body.answers[1].body).toMatch(
+      /^\[We could not confirm this answer/u,
+    );
+    expect(body.answers[1]).not.toHaveProperty("checks");
+    expect(deps.refundCredits).not.toHaveBeenCalled();
+  });
+
+  it("accepts two withheld answers that carry the same notice", async () => {
+    const { response, body } = await run([
+      {
+        ...written(),
+        content: [
+          {
+            type: "text",
+            text: `<answer id="q1">${GOOD1}</answer><answer id="q2">${GOOD2}</answer>`,
+          },
+        ],
+      },
+      judged({ q2: { answersQuestion: false } }),
+    ]);
+    expect(response.status, JSON.stringify(body)).toBe(200);
+  });
+
+  it("refunds and explains when every answer is withheld", async () => {
+    const { response, body, deps } = await run([
+      written(),
+      judged({
+        q1: { answersQuestion: false },
+        q2: { answersQuestion: false },
+      }),
+    ]);
+    expect(response.status).toBe(422);
+    expect(body).toMatchObject({
+      code: "INSUFFICIENT_GROUNDING",
+      evidenceGap: { reason: "incomplete_answer", questionNumbers: [1, 2] },
+      billing: "refunded",
+    });
+    expect(body.message).toContain("write them yourself");
+    expect(deps.refundCredits).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(body)).not.toContain(GOOD1);
+  });
+
+  it.each([
+    [
+      "the judge gives no verdict",
+      [
+        written(),
+        {
+          stop_reason: "end_turn",
+          usage,
+          content: [{ type: "text", text: "Fine." }],
+        },
+      ],
+    ],
+    [
+      "the writer leaves out a question",
+      [
+        {
+          stop_reason: "end_turn",
+          usage,
+          content: [
+            { type: "text", text: `<answer id="q1">${GOOD1}</answer>` },
+          ],
+        },
+      ],
+    ],
+  ])("sends nothing and refunds when %s", async (_name, replies) => {
+    const { response, body, deps } = await run(replies);
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    expect(body.success).toBe(false);
+    expect(deps.refundCredits).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(body)).not.toContain(GOOD1);
+  });
+
+  it("sends nothing when a source changed during the request", async () => {
+    const { response, body, deps } = await run([written(), judged()], {
+      laterSources: [{ ...project, hash: "edited" }, resume],
+    });
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(body.success).toBe(false);
+    expect(deps.refundCredits).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(body)).not.toContain(GOOD1);
+  });
+});

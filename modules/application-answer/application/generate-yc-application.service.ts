@@ -4,6 +4,12 @@ import {
   citedAnswersApply,
   runCitedAnswers,
 } from "@/modules/grounding/application/cited-answer-workflow";
+import {
+  runUnderstoodAnswers,
+  understoodAnswersApply,
+} from "@/modules/grounding/application/understood-answer-workflow";
+import { UNDERSTOOD_ANSWER_VERSION } from "@/modules/grounding/application/understood-answer";
+import { inspectGroundedText } from "@/lib/ai/sanitizer";
 import { LEGACY_EXTENSION_VERSION } from "@/lib/extension-contract";
 import {
   REVIEWED_WORKFLOW_VERSION,
@@ -18,6 +24,7 @@ import {
   ReviewedContextTooLargeError,
   ReviewedDraftGap,
   REVIEWED_DRAFT_PROMPT_VERSION,
+  safeReviewedDraftInput,
   validateReviewedDraft,
 } from "@/modules/grounding/application/reviewed-draft";
 import {
@@ -82,8 +89,10 @@ import {
   type ApplicationAnswerContract,
 } from "@/modules/outreach/domain/generation-admission";
 import {
+  ANSWER_WRITER_MODEL,
   CLAUDE_MODEL,
   createCitedMessage,
+  createUnderstoodMessage,
   createReviewedWorkflowMessage,
   getAnthropicApiErrorStatus,
   isAnthropicTimeoutError,
@@ -161,6 +170,7 @@ export type GenerateYcApplicationDependencies = {
   continueAttempt?: typeof admitGenerationContinuation;
   createReviewedMessage?: typeof createReviewedWorkflowMessage;
   createCitedMessage?: typeof createCitedMessage;
+  createUnderstoodMessage?: typeof createUnderstoodMessage;
   finishAttempt: typeof finishGenerationAttempt;
   refundCredits: (
     _credit: { userId: string; reservationId: string; amount: number },
@@ -227,6 +237,25 @@ function citedAnswerGapGuidance(
       questionNumbers: gaps.map(({ questionNumber }) => questionNumber),
     },
   };
+}
+
+type CitedDraft = Awaited<ReturnType<typeof runCitedAnswers>>["drafts"][number];
+
+/** Every answer of an understood request was withheld, so nothing useful can be sent. */
+class UnderstoodAnswersWithheld extends Error {
+  readonly questionCount: number;
+  constructor(questionCount: number) {
+    super("UNDERSTOOD_ANSWERS_WITHHELD");
+    this.name = "UnderstoodAnswersWithheld";
+    this.questionCount = questionCount;
+  }
+}
+
+/** Release checks for an understood answer; a failure withholds that answer only. */
+function assertUnderstoodAnswerSafe(body: string) {
+  assertApplicationAnswerFraming(body);
+  inspectGroundedText(body, "general");
+  if (!safeReviewedDraftInput(body)) throw new Error("unsafe output");
 }
 
 const defaultDependencies: GenerateYcApplicationDependencies = {
@@ -452,7 +481,21 @@ export async function generateYcApplication(
     const observeCheck = reviewedEvidence ? timing?.reviewedCheck : undefined;
     const reviewedWorkflowRoute = reviewedWorkflowEnabled();
     const naturalReviewed = reviewedEvidence && reviewedWorkflowRoute;
+    // The user's whole confirmed career, judged by meaning. Needs an extension that shows checks.
+    const understood =
+      isBatch &&
+      reviewedEvidence &&
+      context.understood &&
+      understoodAnswersApply({
+        hasSources: context.understood.input.sources.length > 0,
+        answerChecks: answerContract.answerChecks,
+        questions,
+        words: answerContract.words,
+      })
+        ? context.understood
+        : undefined;
     const citedAnswers =
+      !understood &&
       isBatch &&
       reviewedEvidence &&
       citedAnswersApply(reviewedEvidence, {
@@ -461,11 +504,13 @@ export async function generateYcApplication(
       });
     if (reviewedEvidence)
       timing?.config({
-        claimSelection: citedAnswers
-          ? "cited_answer"
-          : naturalReviewed
-            ? "reviewed_workflow"
-            : "reviewed_draft",
+        claimSelection: understood
+          ? "understood_answer"
+          : citedAnswers
+            ? "cited_answer"
+            : naturalReviewed
+              ? "reviewed_workflow"
+              : "reviewed_draft",
       });
     timing?.metrics({
       sourceChars: context.sources.reduce(
@@ -475,7 +520,8 @@ export async function generateYcApplication(
       sourceCount: context.sources.length,
     });
 
-    if (isBatch) {
+    // An understood answer is written from confirmed text, so approved facts are not required.
+    if (isBatch && !understood) {
       missingReviewedQuestionNumbers =
         reviewedEvidence && !context.readiness.ready
           ? questions.map((_, index) => index + 1)
@@ -498,7 +544,7 @@ export async function generateYcApplication(
         : missingReviewedQuestionNumbers,
     };
 
-    if (!context.readiness.ready) {
+    if (!context.readiness.ready && !understood) {
       const response = ycApplicationReadinessFailureSchema.parse({
         success: false,
         error: "Candidate profile incomplete",
@@ -695,24 +741,31 @@ export async function generateYcApplication(
     const applicationConstraint = resolveOutputConstraint({
       category: "yc_application",
     });
-    const prompt = reviewedEvidence
-      ? {
-          ...reviewedDraftPrompt({
-            naturalWording: Boolean(naturalReviewed),
-            category: "yc_application",
-            jobDescription: input.request.jd,
-            questions: questions.map((question, index) => ({
-              id: `q${index + 1}`,
-              question,
-            })),
-            facts: reviewedEvidence.facts,
-            requiredRoots: reviewedEvidence.requiredRoots,
-            minimum: applicationConstraint.minimum,
-            maximum: applicationConstraint.maximum,
-          }),
+    const prompt = understood
+      ? // The understood workflow builds its own prompts from the confirmed sources.
+        {
+          systemPrompt: "",
+          userPrompt: "",
           injectionScan: { triggered: false },
         }
-      : buildYcApplicationPrompt(context, rhetoricalPlans, reviewedOptions);
+      : reviewedEvidence
+        ? {
+            ...reviewedDraftPrompt({
+              naturalWording: Boolean(naturalReviewed),
+              category: "yc_application",
+              jobDescription: input.request.jd,
+              questions: questions.map((question, index) => ({
+                id: `q${index + 1}`,
+                question,
+              })),
+              facts: reviewedEvidence.facts,
+              requiredRoots: reviewedEvidence.requiredRoots,
+              minimum: applicationConstraint.minimum,
+              maximum: applicationConstraint.maximum,
+            }),
+            injectionScan: { triggered: false },
+          }
+        : buildYcApplicationPrompt(context, rhetoricalPlans, reviewedOptions);
     timing?.metrics({
       inputChars: prompt.systemPrompt.length + prompt.userPrompt.length,
     });
@@ -784,48 +837,89 @@ export async function generateYcApplication(
         operationLog,
         signal,
       );
-    const workflow = citedAnswers
-      ? await runCitedAnswers({
+    const understoodResult = understood
+      ? await runUnderstoodAnswers({
           questions: questions.map((question, index) => ({
             id: `q${index + 1}`,
             question,
           })),
           jobDescription: input.request.jd,
-          evidence: reviewedEvidence,
+          understood: understood.input,
           words: answerContract.words,
           writerTokens: getApplicationOutputBudget(questions.length),
+          today: new Date(dependencies.now()).toISOString().slice(0, 10),
           deadline: workflowDeadline,
           ...(input.signal ? { requestSignal: input.signal } : {}),
           logger: operationLog,
           ...(observeCheck ? { observeCheck } : {}),
-          assertFraming: assertApplicationAnswerFraming,
+          assertFraming: assertUnderstoodAnswerSafe,
+          recheck: understood.recheck,
           admit: admitContinuation,
-          provider: dependencies.createCitedMessage ?? createCitedMessage,
+          provider:
+            dependencies.createUnderstoodMessage ?? createUnderstoodMessage,
         })
-      : naturalReviewed
-        ? await runReviewedGeneration({
-            category: "yc_application",
+      : undefined;
+    if (understoodResult?.drafts.every(({ withheld }) => withheld))
+      throw new UnderstoodAnswersWithheld(questions.length);
+    /** Checks and the withheld mark of each understood answer, by question id. */
+    const understoodDrafts = new Map(
+      understoodResult?.drafts.map((draft) => [draft.id, draft]),
+    );
+    const workflow = understoodResult
+      ? {
+          ...understoodResult,
+          // The same shape as the other workflows; these answers carry no claim ledger.
+          drafts: understoodResult.drafts.map(({ id, body }) => ({
+            id,
+            body,
+            subject: undefined,
+            usedSources: [] as CitedDraft["usedSources"],
+            fingerprintPatternCount: 0,
+            claims: [] as CitedDraft["claims"],
+          })),
+        }
+      : citedAnswers
+        ? await runCitedAnswers({
             questions: questions.map((question, index) => ({
               id: `q${index + 1}`,
               question,
             })),
-            opportunity: input.request.jd,
+            jobDescription: input.request.jd,
             evidence: reviewedEvidence,
-            userPrompt: prompt.userPrompt,
-            writerTokens: getApplicationOutputBudget(
-              isBatch ? questions.length : undefined,
-            ),
+            words: answerContract.words,
+            writerTokens: getApplicationOutputBudget(questions.length),
             deadline: workflowDeadline,
             ...(input.signal ? { requestSignal: input.signal } : {}),
             logger: operationLog,
             ...(observeCheck ? { observeCheck } : {}),
             assertFraming: assertApplicationAnswerFraming,
             admit: admitContinuation,
-            provider:
-              dependencies.createReviewedMessage ??
-              createReviewedWorkflowMessage,
+            provider: dependencies.createCitedMessage ?? createCitedMessage,
           })
-        : undefined;
+        : naturalReviewed
+          ? await runReviewedGeneration({
+              category: "yc_application",
+              questions: questions.map((question, index) => ({
+                id: `q${index + 1}`,
+                question,
+              })),
+              opportunity: input.request.jd,
+              evidence: reviewedEvidence,
+              userPrompt: prompt.userPrompt,
+              writerTokens: getApplicationOutputBudget(
+                isBatch ? questions.length : undefined,
+              ),
+              deadline: workflowDeadline,
+              ...(input.signal ? { requestSignal: input.signal } : {}),
+              logger: operationLog,
+              ...(observeCheck ? { observeCheck } : {}),
+              assertFraming: assertApplicationAnswerFraming,
+              admit: admitContinuation,
+              provider:
+                dependencies.createReviewedMessage ??
+                createReviewedWorkflowMessage,
+            })
+          : undefined;
     const message =
       workflow?.message ??
       (await dependencies.createMessage({
@@ -987,7 +1081,7 @@ export async function generateYcApplication(
         observeCheck?.("answer_distinctness");
         checkDistinct(
           // Two cited answers may share a source, such as the user's motivation.
-          citedAnswers
+          citedAnswers || understood
             ? undefined
             : workflow
               ? draft.usedSources.map(({ content }) => ({
@@ -996,9 +1090,14 @@ export async function generateYcApplication(
               : draft.claims,
           normalizedQuestions.indexOf(normalizedQuestions[index]!) + 1,
           // Two questions about one missing skill share the same honest sentence.
-          workflow && (!citedAnswers || draft.usedSources.length)
-            ? draft.body
-            : undefined,
+          // Two withheld answers carry the same notice.
+          understood
+            ? understoodDrafts.get(questionId)?.withheld
+              ? undefined
+              : draft.body
+            : workflow && (!citedAnswers || draft.usedSources.length)
+              ? draft.body
+              : undefined,
         );
         validatedAnswers.push({
           questionId,
@@ -1008,6 +1107,9 @@ export async function generateYcApplication(
           "statedGap" in draft &&
           typeof draft.statedGap === "string"
             ? { statedGap: draft.statedGap }
+            : {}),
+          ...(understoodDrafts.get(questionId)?.checks.length
+            ? { checks: understoodDrafts.get(questionId)!.checks }
             : {}),
           wordCount: countOutputUnits(draft.body, "words"),
           characterCount: draft.body.length,
@@ -1056,6 +1158,9 @@ export async function generateYcApplication(
       ...("statedGap" in answer && answer.statedGap
         ? { statedGap: answer.statedGap }
         : {}),
+      ...(understoodDrafts.get(answer.questionId)?.checks.length
+        ? { checks: understoodDrafts.get(answer.questionId)!.checks }
+        : {}),
     }));
     const body = formatApplicationAnswers(answers);
     const claims = validatedAnswers.flatMap((answer) => answer.claims);
@@ -1095,18 +1200,20 @@ export async function generateYcApplication(
         evalMetadata: {
           generationId,
           quality,
-          promptVersion: citedAnswers
-            ? CITED_ANSWER_VERSION
-            : workflow
-              ? REVIEWED_WORKFLOW_VERSION
-              : reviewedEvidence
-                ? REVIEWED_DRAFT_PROMPT_VERSION
-                : rhetoricalPlans
-                  ? RHETORICAL_YC_PROMPT_VERSION
-                  : reviewedOptions
-                    ? YC_REVIEWED_BATCH_PROMPT_VERSION
-                    : YC_APPLICATION_PROMPT_VERSION,
-          model: dependencies.model,
+          promptVersion: understood
+            ? UNDERSTOOD_ANSWER_VERSION
+            : citedAnswers
+              ? CITED_ANSWER_VERSION
+              : workflow
+                ? REVIEWED_WORKFLOW_VERSION
+                : reviewedEvidence
+                  ? REVIEWED_DRAFT_PROMPT_VERSION
+                  : rhetoricalPlans
+                    ? RHETORICAL_YC_PROMPT_VERSION
+                    : reviewedOptions
+                      ? YC_REVIEWED_BATCH_PROMPT_VERSION
+                      : YC_APPLICATION_PROMPT_VERSION,
+          model: understood ? ANSWER_WRITER_MODEL : dependencies.model,
           category: "yc_application",
           generationTimeMs: processingTime,
           inputTokens: message.usage.input_tokens,
@@ -1172,6 +1279,37 @@ export async function generateYcApplication(
             input.applicationBaseUrl,
             error.gaps.some(({ need }) => need !== "motivation"),
           ),
+          ...compensation,
+        },
+        { status: 422, headers: input.corsHeaders },
+      );
+    }
+    if (error instanceof UnderstoodAnswersWithheld) {
+      timing?.failure("INSUFFICIENT_GROUNDING");
+      timing?.enter("refund");
+      const compensation = await releaseReservations({
+        dependencies,
+        caller: input.caller,
+        reservedCredit,
+        rateReservationId,
+        reason: "reviewed_evidence_gap",
+        logger: operationLog,
+      });
+      return NextResponse.json(
+        {
+          success: false,
+          code: "INSUFFICIENT_GROUNDING",
+          error: "We could not write these answers",
+          message:
+            "We could not write these answers from your projects and résumé. Add more about the work these questions ask for, or write them yourself.",
+          evidenceGap: {
+            reason: "incomplete_answer",
+            questionNumbers: Array.from(
+              { length: error.questionCount },
+              (_, index) => index + 1,
+            ),
+          },
+          applicationProfileUrl: profileUrl(input.applicationBaseUrl, true),
           ...compensation,
         },
         { status: 422, headers: input.corsHeaders },

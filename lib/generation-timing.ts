@@ -46,6 +46,7 @@ const CONFIG_ENUMS = {
     "cited_note",
     "cited_answer",
     "cited_email",
+    "understood_answer",
   ],
   intent: ["networking", "referral", "mentorship", "job_inquiry"],
   mode: [

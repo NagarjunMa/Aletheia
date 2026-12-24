@@ -224,6 +224,8 @@ const applicationAnswerSchema = z
     character_count: z.number().int().nonnegative(),
     /** Experience the answer says the user lacks, so the extension can ask them to check. */
     statedGap: z.string().trim().min(1).max(120).optional(),
+    /** What the user should confirm or fill in before sending this answer. */
+    checks: z.array(z.string().trim().min(1).max(200)).min(1).max(4).optional(),
   })
   .strict()
   .superRefine((answer, context) => {

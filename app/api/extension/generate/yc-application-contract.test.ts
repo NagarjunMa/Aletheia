@@ -283,6 +283,20 @@ describe("ALE-37 ordered public answer collection", () => {
     expect(ycApplicationPublicSuccessSchema.parse(payload)).toEqual(payload);
   });
 
+  it("accepts up to four short checks on an answer", () => {
+    const entry = answer("q1", "Why this role?");
+    const withChecks = (checks: unknown) =>
+      ycApplicationPublicSuccessSchema.safeParse(
+        response([{ ...entry, checks }] as never, entry.body),
+      ).success;
+    expect(withChecks(["Please confirm: I led the migration."])).toBe(true);
+    expect(withChecks(["a", "b", "c", "d"])).toBe(true);
+    expect(withChecks(["a", "b", "c", "d", "e"])).toBe(false);
+    expect(withChecks([])).toBe(false);
+    expect(withChecks(["x".repeat(201)])).toBe(false);
+    expect(withChecks(["  "])).toBe(false);
+  });
+
   it("accepts two credits a question or the older flat four", () => {
     const answers = [
       answer("q1", "Why this role?"),

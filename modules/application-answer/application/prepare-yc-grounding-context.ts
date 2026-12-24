@@ -6,7 +6,13 @@ import {
   safeReviewedDraftInput,
 } from "@/modules/grounding/application/reviewed-draft";
 import { createLogger, startTimedStage, type SafeLogger } from "@/lib/logger";
-import { claimExclusionCheck } from "@/modules/grounding/application/validate-atomic-claims";
+import {
+  AtomicClaimValidationError,
+  claimExclusionCheck,
+} from "@/modules/grounding/application/validate-atomic-claims";
+import { isUnderstoodAnswersEnabled } from "@/lib/candidate-profile/understanding-flags";
+import { loadUnderstoodSources } from "../infrastructure/understood-context.repository";
+import { buildUnderstoodInput } from "./build-understood-input";
 import type { GenerationTiming } from "@/lib/generation-timing";
 import type { YcGroundingContext } from "../domain/yc-grounding.types";
 import {
@@ -33,6 +39,7 @@ type GroundingTelemetry = {
 
 type PrepareYcGroundingContextDependencies = {
   loadCandidateData?: typeof loadCandidateGroundingData;
+  loadUnderstoodSources?: typeof loadUnderstoodSources;
   recordGrounding?: (_telemetry: GroundingTelemetry) => void;
   logger?: SafeLogger;
 };
@@ -93,6 +100,42 @@ export async function prepareYcGroundingContext(
             },
           })
         : undefined;
+    // Only for a batch of questions that passed the injection scan above.
+    let understood: YcGroundingContext["understood"];
+    if (reviewedEvidence && input.questions && isUnderstoodAnswersEnabled()) {
+      const loadSources = () =>
+        (dependencies.loadUnderstoodSources ?? loadUnderstoodSources)(
+          input.caller,
+        );
+      const selection = input.selectedEvidenceIds
+        ? { selectedEvidenceIds: input.selectedEvidenceIds }
+        : {};
+      try {
+        const built = buildUnderstoodInput({
+          candidate,
+          ...(await loadSources()),
+          ...selection,
+        });
+        if (built.understood.sources.length)
+          understood = {
+            input: built.understood,
+            recheck: async () => {
+              const current = buildUnderstoodInput({
+                candidate,
+                ...(await loadSources()),
+                ...selection,
+              }).hashes;
+              // An edited, unconfirmed or deleted source no longer supports the answer.
+              for (const [key, hash] of built.hashes)
+                if (current.get(key) !== hash)
+                  throw new AtomicClaimValidationError("CLAIM_SUPPORT");
+            },
+          };
+      } catch {
+        // The answer then takes the path it took before this one existed.
+        understood = undefined;
+      }
+    }
     if (reviewedEvidence) {
       const { facts, requiredRoots, excludedClaims } = reviewedEvidence;
       const evidenceCount = new Set(facts.map(({ rootId }) => rootId)).size;
@@ -142,6 +185,7 @@ export async function prepareYcGroundingContext(
           ],
           recheck: recheckReviewedEvidence(load),
         },
+        ...(understood ? { understood } : {}),
         question: input.question,
         jobDescription: input.jobDescription,
         sources: reviewedEvidence.sources,
