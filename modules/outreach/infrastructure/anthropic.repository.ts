@@ -43,6 +43,14 @@ import {
 export const CLAUDE_MODEL = "claude-sonnet-4-6";
 /** Recipient context digest only (RECIPIENT_DIGEST_ENABLED). */
 export const DIGEST_MODEL = "claude-haiku-5-5";
+/**
+ * Career sections and understood application answers. All three were chosen by
+ * the measurement recorded in docs/operations/understood-answers.md. These models
+ * reject a forced tool choice and sampling parameters.
+ */
+export const UNDERSTANDING_MODEL = "claude-sonnet-5-6";
+export const ANSWER_WRITER_MODEL = "claude-sonnet-5-6";
+export const ANSWER_JUDGE_MODEL = "claude-sonnet-5-6";
 const DIGEST_MAX_TOKENS = 2_500;
 export const OUTREACH_GENERATION_SETTINGS = {
   temperature: 0.8,
