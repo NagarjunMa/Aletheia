@@ -3085,3 +3085,10 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 2026-12-20 — Development branch and database (in progress)
 - Feature branches now target `development`; `development` → `main` releases. CI runs on pull requests to both. Vercel previews are to use a separate development Supabase project; before this they used production.
 - scripts/copy-schema-to-dev.sh copies structure only from production into the development project. Not yet run: the development project does not exist. See docs/operations/development-environment.md.
+
+2026-12-24 — Understood application answers (feat/understood-answers, local, not pushed, flags off)
+- Cause: a production request for three answers took 52 seconds and returned nothing, because one answer failed a word-by-word claim check twice and the batch is all-or-nothing.
+- New path behind UNDERSTOOD_ANSWERS_ENABLED: one writer call from the user's confirmed projects and verified résumé in full, one judge call by meaning. An invented sentence is removed, an inference is listed under "Check before you submit", and an answer that cannot be trusted is withheld without stopping the others. Needs extension 1.0.43, which shows the checks.
+- Stored career sections behind CAREER_UNDERSTANDING_ENABLED: one verified section per confirmed project and résumé, with a readiness count and an Update button in the claims banner. New migration candidate_understanding, not applied anywhere.
+- Models: claude-sonnet-5-6 for sections, writing and judging, chosen by a live measurement (54 requests, $4.39): 18 of 18 answers, no invented sentence found by hand, about 22 seconds and $0.10 a request. Rules added after the hand check are not measured.
+- Not done: the migration has not run on a database and the banner has not been seen in a browser (the local database could not start, disk full); no live run through the route. See docs/operations/understood-answers.md.
