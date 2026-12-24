@@ -49,6 +49,8 @@ export function reviewedDraftBudgetMs(extensionVersion: string): number {
 const LONG_ANSWER_EXTENSION_VERSION = "1.0.41";
 /** The first extension whose button shows a price for each question. Older ones show 4 credits. */
 const PER_QUESTION_CREDITS_EXTENSION_VERSION = "1.0.42";
+/** The first extension that lists what to check under an answer. Older ones would hide it. */
+const ANSWER_CHECKS_EXTENSION_VERSION = "1.0.43";
 
 export type ApplicationAnswerContract = {
   words: { minimum: number; maximum: number };
@@ -56,6 +58,8 @@ export type ApplicationAnswerContract = {
   specificGaps: boolean;
   /** The extension shows the price as two credits for each question. */
   perQuestionCredits: boolean;
+  /** The extension shows an answer's "check before you submit" list. */
+  answerChecks: boolean;
 };
 
 /** Older extensions reject an answer outside 50 to 150 words and ignore unknown gap reasons. */
@@ -74,5 +78,6 @@ export function applicationAnswerContract(
         },
     specificGaps: longAnswers,
     perQuestionCredits: since(PER_QUESTION_CREDITS_EXTENSION_VERSION),
+    answerChecks: since(ANSWER_CHECKS_EXTENSION_VERSION),
   };
 }

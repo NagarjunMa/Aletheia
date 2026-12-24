@@ -5,6 +5,7 @@ import type {
   CandidateResumeSource,
 } from "@/modules/candidate-context/domain/candidate-context.types";
 import type { AtomicSource } from "@/modules/grounding/domain/atomic-claim";
+import type { UnderstoodInput } from "@/modules/grounding/application/understood-answer";
 
 export type {
   CandidateGroundingData,
@@ -22,6 +23,15 @@ export type YcGroundingReadiness = {
 
 export type YcGroundingContext = {
   reviewedEvidence?: ReviewedEvidence;
+  /**
+   * Present only when understood answers are enabled and the request is safe:
+   * the user's confirmed projects and verified résumé in full. `recheck` throws
+   * when any of them changed since they were read.
+   */
+  understood?: {
+    input: UnderstoodInput;
+    recheck: (_signal?: AbortSignal) => Promise<void>;
+  };
   /** Server-only roots that must be used in the result. */
   requiredEvidenceRoots?: readonly string[];
   /** Strongest reviewed fact IDs in the current answer scope. */
