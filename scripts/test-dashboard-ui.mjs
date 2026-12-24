@@ -100,9 +100,12 @@ createRoot(document.getElementById('root')).render(params.has('resume-manager')?
         api.onLoad(
           { filter: /^understanding-actions$/, namespace: "mock" },
           () => ({
-            contents: ["buildUnderstanding", "loadUnderstandingStatus"]
-              .map(mockAction)
-              .join(";"),
+            // The page asks for the status on every load. Without a mock the feature
+            // is off, as it is when CAREER_UNDERSTANDING_ENABLED is unset.
+            contents: [
+              mockAction("buildUnderstanding"),
+              "export async function loadUnderstandingStatus(){return window.mocks?.loadUnderstandingStatus?.()??{ok:false,code:'UNDERSTANDING_DISABLED',error:''}}",
+            ].join(";"),
           }),
         );
         api.onLoad({ filter: /^supabase$/, namespace: "mock" }, () => ({
