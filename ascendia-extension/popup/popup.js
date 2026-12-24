@@ -16,6 +16,7 @@ import {
   selectApplicationQuestions,
   skippableApplicationQuestions,
   statedGapNotice,
+  answerChecks,
   YC_APPLICATION_MAX_WORDS,
   projectApplicationSlots,
   buildApplicationAuthDraft,
@@ -1343,6 +1344,21 @@ function displayOutput(output, target = null, applicationSlots = null) {
         notice.className = "application-unanswered";
         notice.textContent = gapNotice;
         section.append(notice);
+      }
+      const checks = answerChecks(answer);
+      if (checks.length) {
+        const title = document.createElement("p");
+        title.className = "application-unanswered";
+        title.textContent = "Check before you submit:";
+        const list = document.createElement("ul");
+        list.className = "application-checks";
+        for (const check of checks) {
+          const item = document.createElement("li");
+          // Server text is shown as text, never as markup.
+          item.textContent = check;
+          list.append(item);
+        }
+        section.append(title, list);
       }
       const copy = document.createElement("button");
       copy.className = "copy-btn";
