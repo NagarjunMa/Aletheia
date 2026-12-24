@@ -1,7 +1,8 @@
 # Understood application answers
 
 Risk: Critical — changes the prompts and the release decision for answers sent under the user's name.
-Two server flags, both default off. Not enabled anywhere yet. The migration is not applied.
+Two server flags, both default off. Not enabled anywhere yet. The migration is applied to the
+development database only.
 
 | Flag                           | Default | Needs                                                                 |
 | ------------------------------ | ------- | --------------------------------------------------------------------- |
@@ -129,8 +130,9 @@ written for the test. Approved claims were not among the measured sources.
 ## Known gaps
 
 - Prompt version `understood-answer-2` and the judge rules added after the hand check are not measured.
-- The migration has not been applied to any database, and the banner has not been seen in a browser:
-  the local database could not start (the disk was full) when this was built.
+- The migration is applied to the development database only (2026-12-24, version `20261223120000`):
+  two tables with row level security, five policies, and the build-limit function, which `anon`
+  cannot run. The banner has not been seen in a browser.
 - The route has not been run against a live model. The measurement used the script, not the route.
 - A withheld answer inside a released request is still charged; only an all-withheld request is refunded.
 - An independent review found three major defects, all fixed with tests: a bracketed answer could be
