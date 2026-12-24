@@ -91,7 +91,7 @@
     "eslint": "^9.39.4",
     "eslint-config-next": "16.4.6",
     "husky": "^9.1.7",
-    "jsdom": "^25.0.1",
+    "jsdom": "^31.3.0",
     "jszip": "^3.10.1",
     "lint-staged": "^16.4.0",
     "postcss": "^8.5.28",
@@ -115,7 +115,10 @@
     "readdirp": {
       "picomatch": "2.3.2"
     },
-    "picomatch@^4": "npm:@ryotsu/picomatch@4.0.7-a"
+    "picomatch@^4": "npm:@ryotsu/picomatch@4.0.7-a",
+    "htmlparser2": {
+      "domutils": "^4.1.2"
+    }
   },
   "lint-staged": {
     "*.{js,jsx,ts,tsx}": [
