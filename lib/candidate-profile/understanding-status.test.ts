@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  pendingSourceNames,
+  understandingBannerView,
   understandingProgress,
   understandingState,
 } from "./understanding-status";
@@ -74,5 +76,78 @@ describe("understandingProgress", () => {
       percent: 0,
       pending: [],
     });
+  });
+});
+
+describe("understandingBannerView", () => {
+  const progress = (ready: number, total: number) =>
+    understandingProgress(
+      sources.slice(0, total),
+      Object.fromEntries(
+        sources
+          .slice(0, ready)
+          .map(({ key, hash }) => [key, { status: "ready", sourceHash: hash }]),
+      ),
+    );
+  const view = (
+    overrides: Partial<Parameters<typeof understandingBannerView>[0]> = {},
+  ) =>
+    understandingBannerView({
+      claimsView: "complete",
+      progress: progress(1, 3),
+      running: false,
+      justCompleted: false,
+      dismissedCount: 0,
+      ...overrides,
+    });
+
+  it.each(["banner", "chip", "review"] as const)(
+    "leaves the banner to claims while claims are %s",
+    (claimsView) => {
+      expect(view({ claimsView })).toBe("claims");
+      expect(view({ claimsView, running: true })).toBe("claims");
+    },
+  );
+
+  it("leaves the banner to claims when there is nothing to prepare", () => {
+    expect(view({ progress: progress(0, 0) })).toBe("claims");
+    expect(view({ claimsView: "hidden", progress: progress(0, 0) })).toBe(
+      "claims",
+    );
+  });
+
+  it("asks the user to prepare pending sources", () => {
+    expect(view()).toBe("prepare");
+    expect(view({ claimsView: "hidden" })).toBe("prepare");
+  });
+
+  it("shows the run while it is working", () => {
+    expect(view({ running: true })).toBe("running");
+    expect(view({ running: true, dismissedCount: 5 })).toBe("running");
+  });
+
+  it("collapses after Not now until more sources need updating", () => {
+    expect(view({ dismissedCount: 2 })).toBe("chip");
+    expect(view({ dismissedCount: 1 })).toBe("prepare");
+  });
+
+  it("confirms completion once, then keeps one line", () => {
+    expect(view({ progress: progress(3, 3), justCompleted: true })).toBe(
+      "complete",
+    );
+    expect(view({ progress: progress(3, 3) })).toBe("chip");
+  });
+});
+
+describe("pendingSourceNames", () => {
+  it("names at most three sources and counts the rest", () => {
+    const pending = ["A", "B", "C", "D", "E"].map((title) => ({
+      key: title,
+      title,
+      state: "needs_update" as const,
+    }));
+    expect(pendingSourceNames(pending.slice(0, 2))).toBe("A, B");
+    expect(pendingSourceNames(pending)).toBe("A, B, C and 2 more");
+    expect(pendingSourceNames([])).toBe("");
   });
 });

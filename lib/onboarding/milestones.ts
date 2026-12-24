@@ -61,6 +61,8 @@ export type Milestone =
       failed: number;
       limitReached: boolean;
     }
+  | { kind: "understanding_ready"; sources: number }
+  | { kind: "understanding_failed"; failed: number; limitReached: boolean }
   | {
       kind: "setup_step_done";
       stepTitle: string;
@@ -91,6 +93,7 @@ const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const verb = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 const claimsKey = (evidenceId: string) => `claims:${evidenceId}`;
+const UNDERSTANDING_KEY = "understanding";
 const creatingClaims = (title: string) =>
   `Creating claims for “${title}”. This takes about 20 seconds.`;
 
@@ -239,6 +242,29 @@ export function notificationFor(m: Milestone): Notification {
             : { body: "Reload the page, then check the project’s claims." }),
         autoDismissMs: null,
         replaceKey: claimsKey(m.evidenceId),
+      };
+    case "understanding_ready":
+      return {
+        surface: "toast",
+        tone: "success",
+        title: "Your information is ready to use",
+        body: `${count(m.sources, "source")} ${verb(m.sources, "was", "were")} read. Application answers can now draw on ${verb(m.sources, "it", "them")}.`,
+        autoDismissMs: 6000,
+        replaceKey: UNDERSTANDING_KEY,
+      };
+    case "understanding_failed":
+      return {
+        surface: "toast",
+        tone: "error",
+        title: `${count(m.failed, "source")} could not be read`,
+        ...(m.limitReached
+          ? { body: "You’ve reached today’s limit. Try again tomorrow." }
+          : {
+              body: "Nothing was lost. Try again from the dashboard.",
+              action: { label: "Try again", target: "understanding" },
+            }),
+        autoDismissMs: null,
+        replaceKey: UNDERSTANDING_KEY,
       };
     case "claims_bulk_done": {
       const notes = [
