@@ -11,6 +11,7 @@ import {
   UNDERSTOOD_JUDGE_SYSTEM,
   UNDERSTOOD_WRITER_SYSTEM,
   WITHHELD_ANSWER,
+  WITHHELD_CHECK,
   answerWords,
   applyReview,
   parseAnswerReview,
@@ -182,6 +183,7 @@ export async function runUnderstoodAnswers(
     const applied = applyReview(answer, review, {
       allowedNumberText: `${sourceNumbers}\n${questionOf.get(answer.id)!.question}`,
       excludedClaims: input.understood.excludedClaims,
+      today: input.today,
     });
     if (applied.withheld) return applied;
     try {
@@ -190,7 +192,7 @@ export async function runUnderstoodAnswers(
     } catch {
       return {
         body: WITHHELD_ANSWER,
-        checks: [],
+        checks: [WITHHELD_CHECK],
         removed: 0,
         withheld: true,
         reasons: [...applied.reasons, "framing"],
@@ -199,7 +201,7 @@ export async function runUnderstoodAnswers(
   };
   const withhold = (applied: AppliedReview, reason: string): AppliedReview => ({
     body: WITHHELD_ANSWER,
-    checks: [],
+    checks: [WITHHELD_CHECK],
     removed: 0,
     withheld: true,
     reasons: [...applied.reasons, reason],

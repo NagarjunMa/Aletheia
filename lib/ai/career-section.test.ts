@@ -150,6 +150,28 @@ describe("buildCareerSection", () => {
     ).not.toContain("5,000");
   });
 
+  it("keeps a section within the size the database accepts", async () => {
+    const letters = "abcdefghijklmnopqrstuvwxyz";
+    const word = (n: number) =>
+      letters[n % 26]! + letters[Math.floor(n / 26) % 26]!;
+    const entries = Array.from({ length: 60 }, (_, e) => ({
+      heading: `Role ${word(e)}`,
+      lines: Array.from(
+        { length: 14 },
+        (_, l) =>
+          `I built the ${word(e)} ${word(l)} service and kept the ledger checks, alerts and reports for the finance team working well.`,
+      ),
+    }));
+    const c = client(section(entries), verdict([]));
+    const result = await run(c);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(JSON.stringify(result.entries).length).toBeLessThanOrEqual(24_000);
+      expect(result.entries.length).toBeGreaterThan(0);
+      expect(result.dropped).toBeGreaterThan(0);
+    }
+  });
+
   it("drops unsafe lines and trims and de-duplicates the rest", async () => {
     const c = client(
       section(

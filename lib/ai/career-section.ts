@@ -104,6 +104,8 @@ const MAX_ENTRIES = 60;
 const MAX_LINES = 80;
 const MAX_LINE_LENGTH = 600;
 const MAX_HEADING_LENGTH = 300;
+/** candidate_understanding.content is limited to this many characters. */
+const MAX_SECTION_CHARS = 24_000;
 
 /** Some replies carry an array as JSON text; accept that form only. */
 const jsonArray = (value: unknown): unknown => {
@@ -269,6 +271,13 @@ export async function buildCareerSection(
       });
       return lines.length ? [{ heading: entry.heading, lines }] : [];
     });
+    // The stored column holds at most this much; the last lines go first.
+    while (kept.length && JSON.stringify(kept).length > MAX_SECTION_CHARS) {
+      const last = kept[kept.length - 1]!;
+      last.lines.pop();
+      dropped += 1;
+      if (!last.lines.length) kept.pop();
+    }
     if (!kept.length) return { ok: false, code: "UNDERSTANDING_EMPTY" };
     return { ok: true, entries: kept, dropped };
   } catch {
