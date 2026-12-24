@@ -10,6 +10,12 @@ Automatic claims (`AUTO_CLAIMS_ENABLED`, default off) judge extracted claims and
 approve only faithful ones after a confirmed save; its statement-length
 migration is not applied. See the "Automatic claims" section of the same document.
 
+Understood application answers (`UNDERSTOOD_ANSWERS_ENABLED` and `CAREER_UNDERSTANDING_ENABLED`,
+both default off) write answers from the user's confirmed projects and résumé in full, judge them by
+meaning, and return what to check instead of refusing the batch. The migration is not applied and it
+has not run against a live route. See the
+[contract, known gaps and enablement checklist](../operations/understood-answers.md).
+
 Cited first emails and InMail (`CITED_EMAILS_ENABLED`, default off) write the reason, requirement
 pointers and closing from approved claims. See the
 [contract, outcomes and rollback](../operations/cited-emails.md).
