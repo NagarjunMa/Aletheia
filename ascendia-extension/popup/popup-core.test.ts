@@ -19,6 +19,7 @@ import {
   validateGenerationInput,
   projectStoredApplication,
   statedGapNotice,
+  answerChecks,
 } from "./popup-core.js";
 
 describe("application skip mappings", () => {
@@ -1161,6 +1162,72 @@ it("keeps a stated gap when an application answer is stored and reopened", () =>
   });
   expect(stored.answers[0].statedGap).toBe("Snowflake");
   expect(statedGapNotice(stored.answers[0])).toContain("Snowflake");
+});
+
+describe("answerChecks", () => {
+  it("lists what to check under an answer", () => {
+    expect(
+      answerChecks({
+        checks: [
+          "Please confirm: I led the migration.",
+          "  ",
+          7,
+          "x".repeat(201),
+          "  Fill in or remove the text in square brackets. ",
+        ],
+      }),
+    ).toEqual([
+      "Please confirm: I led the migration.",
+      "Fill in or remove the text in square brackets.",
+    ]);
+  });
+
+  it("shows at most four and ignores anything that is not a list", () => {
+    expect(answerChecks({ checks: ["a", "b", "c", "d", "e"] })).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+    ]);
+    for (const answer of [{}, null, { checks: "a" }, { checks: {} }])
+      expect(answerChecks(answer)).toEqual([]);
+  });
+
+  it("keeps the checks when an application answer is stored and reopened", () => {
+    const body = "I built the checks. [add the result]";
+    const stored = projectStoredApplication({
+      category: "yc_application",
+      body,
+      answers: [
+        {
+          questionId: "q1",
+          question: "What did you build?",
+          body,
+          word_count: 7,
+          character_count: body.length,
+          checks: ["Fill in or remove the text in square brackets.", 5],
+        },
+      ],
+    });
+    expect(stored.answers[0].checks).toEqual([
+      "Fill in or remove the text in square brackets.",
+    ]);
+    expect(
+      projectStoredApplication({
+        category: "yc_application",
+        body,
+        answers: [
+          {
+            questionId: "q1",
+            question: "What did you build?",
+            body,
+            word_count: 7,
+            character_count: body.length,
+          },
+        ],
+      }).answers[0],
+    ).not.toHaveProperty("checks");
+  });
 });
 
 describe("statedGapNotice", () => {
