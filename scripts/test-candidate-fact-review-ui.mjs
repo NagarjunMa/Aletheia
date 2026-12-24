@@ -78,6 +78,18 @@ const output = await build({
           contents:
             "export async function suggestClaims(){throw new Error('Action outside test scope')};export async function generateClaims(){throw new Error('Action outside test scope')};export async function loadClaims(){throw new Error('Action outside test scope')};export async function saveClaimReview(){throw new Error('Action outside test scope')}",
         }));
+        // The editor imports these server actions; this test never calls them.
+        api.onResolve({ filter: /^\.\/understanding-actions$/ }, () => ({
+          path: "understanding-actions",
+          namespace: "mock",
+        }));
+        api.onLoad(
+          { filter: /^understanding-actions$/, namespace: "mock" },
+          () => ({
+            contents:
+              "export async function buildUnderstanding(){throw new Error('Action outside test scope')};export async function loadUnderstandingStatus(){throw new Error('Action outside test scope')}",
+          }),
+        );
         api.onResolve({ filter: /^next\/link$/ }, () => ({
           path: "link",
           namespace: "mock",
