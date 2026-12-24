@@ -1,4 +1,5 @@
 import type { CitedAnswerCall } from "@/modules/grounding/application/cited-answer-workflow";
+import type { UnderstoodCall } from "@/modules/grounding/application/understood-answer-workflow";
 import type { CitedNoteCall } from "@/modules/grounding/application/cited-note-workflow";
 import type { ReviewedProviderCall } from "@/modules/grounding/application/reviewed-generation-workflow";
 import { reviewedDraftTool } from "@/modules/grounding/application/reviewed-draft";
@@ -304,6 +305,26 @@ export async function createCitedMessage(
           },
         }
       : {}),
+  } as unknown as Anthropic.Messages.MessageCreateParamsNonStreaming;
+  return getAnthropic(input.logger).messages.create(params, {
+    timeout: input.timeout,
+    signal: input.signal,
+  });
+}
+
+/**
+ * One writer or judge request for understood answers. These models reject a
+ * forced tool choice and sampling parameters, so the tool is only offered and
+ * no temperature is sent; the caller treats a reply without the tool call as a failure.
+ */
+export async function createUnderstoodMessage(input: UnderstoodCall) {
+  // The installed SDK types predate these models' request shape.
+  const params = {
+    model: input.model,
+    max_tokens: input.maxTokens,
+    system: input.system,
+    messages: [{ role: "user" as const, content: input.content }],
+    ...(input.tool ? { tools: [input.tool] } : {}),
   } as unknown as Anthropic.Messages.MessageCreateParamsNonStreaming;
   return getAnthropic(input.logger).messages.create(params, {
     timeout: input.timeout,
