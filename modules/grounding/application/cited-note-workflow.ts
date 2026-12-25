@@ -8,6 +8,7 @@ import {
   checkNote,
   decideNote,
   dropExtraClaims,
+  dropUncited,
   judgePrompt,
   noteDocuments,
   noteJudgeTool,
@@ -163,12 +164,15 @@ export async function runCitedNote(
     );
     const parsed = parseCitedSentences(reply);
     if (!parsed) throw malformed();
-    const sentences = removeFraming(parsed);
+    const framed = removeFraming(parsed);
+    // Only the rewrite loses a sentence with no source; a first draft gets the rewrite instead.
+    const sentences = revision ? dropUncited(framed, documents) : framed;
     // The greeting stays through the first length check; only a rewrite may lose it.
     const kept = dropExtraClaims(sentences, documents, note, Boolean(revision));
     return {
       sentences: kept,
       checked: checkNote(kept, documents, note, Boolean(revision)),
+      uncitedDropped: sentences.length < framed.length,
     };
   }
 
@@ -306,10 +310,10 @@ export async function runCitedNote(
       ]);
       throw rejection(decision);
     }
-    return await release(
-      { ...second.checked, sentences: second.sentences },
-      decision.advisories,
-    );
+    return await release({ ...second.checked, sentences: second.sentences }, [
+      ...decision.advisories,
+      ...(second.uncitedDropped ? ["uncited_dropped"] : []),
+    ]);
   } catch (error) {
     // The rewrite was optional, so any failure in it falls back to the faithful first draft.
     // release() still enforces cancellation, the deadline and current approvals.
