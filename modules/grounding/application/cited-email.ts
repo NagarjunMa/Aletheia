@@ -271,11 +271,15 @@ export function checkEmail(
   draft: EmailDraft,
   documents: readonly AnswerDocument[],
   input: EmailInput,
+  /** The rewrite: a pointer whose only fault is its label keeps its claim as a plain bullet. */
+  lastAttempt = false,
 ):
   | {
       body: string;
       patternCount: number;
       judged: CitedSentence[];
+      /** A pointer was sent without the label the writer gave it. */
+      unlabelled: boolean;
     }
   | { failure: EmailFailure; fixes: AnswerFix[] } {
   const all = [
@@ -301,6 +305,7 @@ export function checkEmail(
   const labels = new Set<string>();
   const fixes: AnswerFix[] = [];
   const pointers: { line: string; judged: CitedSentence }[] = [];
+  let unlabelled = false;
   // A bad pointer is dropped, not the whole message; the others stand on their own.
   for (const { requirement, sentences } of draft.pointers) {
     const first = sentences[0]!.index;
@@ -308,33 +313,40 @@ export function checkEmail(
     const claims = sentences.flatMap(({ citations }) =>
       citations.map(({ document }) => document),
     );
-    const problem =
-      target &&
-      (!requirement ||
-        at < 0 ||
-        countOutputUnits(requirement, "words") > MAX_REQUIREMENT_WORDS)
+    const labelProblem = !target
+      ? undefined
+      : !requirement ||
+          at < 0 ||
+          countOutputUnits(requirement, "words") > MAX_REQUIREMENT_WORDS
         ? `pointer_requirement: copy a short requirement, at most ${MAX_REQUIREMENT_WORDS} words, word for word from the job description.`
-        : target && labels.has(plain(requirement))
+        : labels.has(plain(requirement))
           ? "repeated_requirement: name each requirement once."
-          : !claims.length ||
-              !claims.every((document) => isClaim(documents[document]))
-            ? "pointer_claim: a pointer contains only the approved claim that shows the requirement, never the candidate's own words."
-            : claims.some((document) => used.has(document))
-              ? "repeated_claim: each pointer uses a different approved claim."
-              : rewordedClaims(sentences, documents).length
-                ? `claim_reworded: copy the claim exactly as written: ${[
-                    ...new Set(claims),
-                  ]
-                    .map((document) => `"${documents[document]!.text}"`)
-                    .join(" and ")}.`
-                : undefined;
+          : undefined;
+    const claimProblem =
+      !claims.length ||
+      !claims.every((document) => isClaim(documents[document]))
+        ? "pointer_claim: a pointer contains only the approved claim that shows the requirement, never the candidate's own words."
+        : claims.some((document) => used.has(document))
+          ? "repeated_claim: each pointer uses a different approved claim."
+          : rewordedClaims(sentences, documents).length
+            ? `claim_reworded: copy the claim exactly as written: ${[
+                ...new Set(claims),
+              ]
+                .map((document) => `"${documents[document]!.text}"`)
+                .join(" and ")}.`
+            : undefined;
+    // The label only names a requirement; the claim is what the candidate states, and it is whole.
+    const plainBullet =
+      !target || (lastAttempt && Boolean(labelProblem) && !claimProblem);
+    const problem = plainBullet ? claimProblem : (labelProblem ?? claimProblem);
     if (problem) {
       fixes.push({ sentence: first, reason: problem });
       continue;
     }
     claims.forEach((document) => used.add(document));
     const claimText = textOf(sentences);
-    if (!target) {
+    if (plainBullet || !target) {
+      unlabelled ||= Boolean(target);
       pointers.push({
         line: `- ${claimText}`,
         judged: {
@@ -415,6 +427,7 @@ export function checkEmail(
   return {
     body,
     patternCount,
+    unlabelled,
     judged: [
       ...draft.opening,
       ...pointers.map(({ judged }) => judged),
