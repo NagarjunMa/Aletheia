@@ -1288,6 +1288,7 @@ async function handlePost(
       citedNoteApplies({
         category,
         post: jdForPrompt,
+        ...(recipientDigestUsed ? { recipientDigest: recipientContext } : {}),
         evidence: naturalReviewed,
       })
         ? naturalReviewed
