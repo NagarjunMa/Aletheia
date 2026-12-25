@@ -272,6 +272,26 @@ export function removeFraming(
     .map((sentence, index) => ({ ...sentence, index }));
 }
 
+/**
+ * A rewrite is the last attempt, so a sentence that cites nothing is removed whole instead of
+ * refusing the note. Nothing is removed when no approved claim would be left to send; that note
+ * keeps its refusal.
+ */
+export function dropUncited(
+  sentences: readonly CitedSentence[],
+  documents: readonly NoteDocument[],
+): CitedSentence[] {
+  const cited = sentences.filter(({ citations }) => citations.length);
+  if (
+    cited.length === sentences.length ||
+    !cited.some(({ citations }) =>
+      citations.some(({ document }) => documents[document]?.fact),
+    )
+  )
+    return [...sentences];
+  return cited.map((sentence, index) => ({ ...sentence, index }));
+}
+
 // --- Server checks ---------------------------------------------------------
 
 export type NoteFailure =

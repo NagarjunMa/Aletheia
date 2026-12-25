@@ -3,7 +3,7 @@ import {
   candidateEvidenceInputSchema,
   candidateProfileInputSchema,
 } from "@/lib/candidate-profile/schema";
-import { noteDocuments } from "./cited-note";
+import { dropUncited, noteDocuments } from "./cited-note";
 import {
   CitedNoteUnsupportedError,
   citedNoteApplies,
@@ -275,6 +275,55 @@ describe("cited LinkedIn note", () => {
     });
     await expect(result).rejects.toBeInstanceOf(CitedNoteUnsupportedError);
     expect(calls.every(({ tool }) => !tool)).toBe(true);
+  });
+
+  it("removes a sentence with no source from the rewrite and sends the rest", async () => {
+    const invented = "I also ran the payments team.";
+    const { result, calls, info } = run([
+      draft(
+        reference,
+        claimLine("I built a Kafka ticket-scan pipeline.", KAFKA_SHORT),
+      ),
+      verdict({
+        sentences: {
+          1: { verdict: "unsupported", missingQualifier: "three-month pilot" },
+        },
+      }),
+      draft(reference, { text: invented }, claimLine(KAFKA_SHORT)),
+      verdict(),
+    ]);
+    const body = (await result).drafts[0]!.body;
+    expect(body).toBe(
+      `Hi Cal, ${REFERENCE} ${KAFKA_SHORT} Would love to connect.`,
+    );
+    // The judge reads the note that is sent, without the removed sentence.
+    expect(calls).toHaveLength(4);
+    expect(String(calls[3]!.content)).not.toContain(invented);
+    expect(String(calls[3]!.content).match(/<sentence index="\d+">/gu)).toEqual(
+      ['<sentence index="0">', '<sentence index="1">'],
+    );
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        result: "release",
+        reasonCodes: ["uncited_dropped"],
+      }),
+    );
+  });
+
+  it("still asks for a rewrite when the first draft has a sentence with no source", async () => {
+    const invented = "I also ran the payments team.";
+    const { result, calls } = run([
+      draft(reference, { text: invented }, claimLine(KAFKA_SHORT)),
+      faithful,
+      verdict(),
+    ]);
+    expect((await result).drafts[0]!.body).not.toContain(invented);
+    // The first draft is never judged or sent with a sentence removed.
+    expect(calls.map(({ tool }) => Boolean(tool))).toEqual([
+      false,
+      false,
+      true,
+    ]);
   });
 
   it("never releases an excluded claim", async () => {
@@ -562,6 +611,48 @@ describe("independent review regressions", () => {
     const reply = draft(reference, line as Line, claimLine(KAFKA_SHORT));
     const { result } = run([reply, reply]);
     await expect(result).rejects.toBeInstanceOf(AtomicClaimValidationError);
+  });
+});
+
+describe("dropUncited", () => {
+  const documents = noteDocuments({
+    claims: evidenceOf([{ statement: KAFKA, short: KAFKA_SHORT }]).claims ?? [],
+    post: POST,
+    limit: 300,
+    intent: "networking",
+    excludedClaims: [],
+  });
+  const claim = documents.findIndex(({ fact }) => fact);
+  const post = documents.findIndex(({ fact }) => !fact);
+  const sentence = (index: number, text: string, document?: number) => ({
+    index,
+    text,
+    citations:
+      document === undefined ? [] : [{ document, citedText: "quoted" }],
+  });
+
+  it("removes only sentences with no source and renumbers the rest", () => {
+    expect(
+      dropUncited(
+        [
+          sentence(0, "About the post.", post),
+          sentence(1, "No source."),
+          sentence(2, "A claim.", claim),
+        ],
+        documents,
+      ).map(({ index, text }) => [index, text]),
+    ).toEqual([
+      [0, "About the post."],
+      [1, "A claim."],
+    ]);
+  });
+
+  it("removes nothing when no approved claim would be left", () => {
+    const sentences = [
+      sentence(0, "About the post.", post),
+      sentence(1, "No source."),
+    ];
+    expect(dropUncited(sentences, documents)).toEqual(sentences);
   });
 });
 

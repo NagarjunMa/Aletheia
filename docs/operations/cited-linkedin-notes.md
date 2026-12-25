@@ -30,15 +30,16 @@ selected stories, no post, email, InMail and application answers.
 
 ## What stops a note, and what does not
 
-| Finding                                           | Result                                                |
-| ------------------------------------------------- | ----------------------------------------------------- |
-| Unfaithful, uncited or excluded after the rewrite | 422, "said more than your approved claims support"    |
-| Too long after the rewrite                        | 422 note-limit guidance                               |
-| Unrelated (relevance 1), or no claim stated       | 422, matching evidence needed                         |
-| Weak match (relevance 2)                          | One rewrite that names better claims, then it is sent |
-| Partial match (3), unclear style, better claims   | Sent; recorded as a code in `cited.note.decision`     |
-| The optional rewrite fails or runs out of time    | The faithful first draft is sent                      |
-| Malformed reply, false quote or unsafe text       | 502, as today                                         |
+| Finding                                            | Result                                                |
+| -------------------------------------------------- | ----------------------------------------------------- |
+| Unfaithful, uncited or excluded after the rewrite  | 422, "said more than your approved claims support"    |
+| A rewrite sentence with no source, a claim remains | That sentence is removed; the rest is judged and sent |
+| Too long after the rewrite                         | 422 note-limit guidance                               |
+| Unrelated (relevance 1), or no claim stated        | 422, matching evidence needed                         |
+| Weak match (relevance 2)                           | One rewrite that names better claims, then it is sent |
+| Partial match (3), unclear style, better claims    | Sent; recorded as a code in `cited.note.decision`     |
+| The optional rewrite fails or runs out of time     | The faithful first draft is sent                      |
+| Malformed reply, false quote or unsafe text        | 502, as today                                         |
 
 Relevance and style are the judge's opinion, so they do not refuse a faithful note. In the spike, two
 fully supported notes were refused as "unclear", and a note the user had rated relevant scored 2.
