@@ -1,3 +1,4 @@
+import { ALLOWED_API_HOSTS, DEFAULT_API_URL } from "../lib/api-origin.js";
 import {
   MESSAGE_FOCUS_MAX_LENGTH,
   normalizeMessageFocus,
@@ -52,7 +53,6 @@ let popupAuthenticated = false;
 let feedbackOutput = null;
 let feedbackInFlight = false;
 const BACKGROUND_UNAVAILABLE_CODE = "BACKGROUND_UNAVAILABLE";
-const DEFAULT_API_URL = "https://www.aletheia.live";
 const PROFILE_EXTRACTION_CONSENT_KEY = "profileExtractionConsent";
 let profileMonitoringStarted = false;
 const log = createExtensionLogger("popup");
@@ -2200,8 +2200,7 @@ function isTrustedAletheiaUrl(value) {
     return (
       url.protocol === "https:" &&
       [
-        "aletheia.live",
-        "www.aletheia.live",
+        ...ALLOWED_API_HOSTS,
         "chrome.google.com",
         "chromewebstore.google.com",
       ].includes(url.hostname)

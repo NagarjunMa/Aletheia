@@ -66,6 +66,29 @@ Apply every new migration to the development project first, test it there, and
 apply it to production only as part of the release. Record both in the pull
 request.
 
+## Testing the extension against a preview
+
+The store build of the extension talks only to `aletheia.live`. To test a
+preview before a release, make a development build that adds exactly one more
+address:
+
+```sh
+cd ascendia-extension
+node build.mjs --dev-api-origin=https://aletheia-git-development-<team>.vercel.app
+```
+
+- It is written to `ascendia-extension/dist-dev/` (git-ignored), named
+  "… (Development)", and defaults to the address given. Production stays allowed.
+- Load it in Chrome: `chrome://extensions` → Developer mode → **Load unpacked** →
+  `ascendia-extension/dist-dev`. Copy the ID Chrome shows for it.
+- In Vercel, set the **Preview** value of `CHROME_EXTENSION_IDS` to that ID and
+  redeploy the preview. The ID stays the same while the folder path does.
+- The address must be a plain `https` origin and cannot be production. The
+  option cannot be combined with the store packaging (`--artifact-dir`), and a
+  test fails if a preview address appears in the store build.
+
+Never upload `dist-dev/` to the Chrome Web Store.
+
 ### What is not copied
 
 - User rows, résumé files and auth users. Create test accounts in development.
