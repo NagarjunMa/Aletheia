@@ -3092,3 +3092,8 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 - Stored career sections behind CAREER_UNDERSTANDING_ENABLED: one verified section per confirmed project and résumé, with a readiness count and an Update button in the claims banner. New migration candidate_understanding, not applied anywhere.
 - Models: claude-sonnet-5-6 for sections, writing and judging, chosen by a live measurement (54 requests, $4.39): 18 of 18 answers, no invented sentence found by hand, about 22 seconds and $0.10 a request. Rules added after the hand check are not measured.
 - Not done: the migration has not run on a database and the banner has not been seen in a browser (the local database could not start, disk full); no live run through the route. See docs/operations/understood-answers.md.
+
+2026-12-25 — Cited notes: a rewrite sentence with no source no longer refuses the note (fix/note-drop-uncited-sentence)
+- Cause, from preview logs: two notes were refused (422) because the rewrite held one sentence with no citation; the server refused the whole note before the judge read it.
+- The rewrite now loses that sentence whole and the rest is judged as usual, recorded as `uncited_dropped`. Nothing is removed when no approved claim would remain, and a first draft still gets the rewrite. Not run live.
+- Found the same day, not changed: the 24-hour work budget (default 60) counts each cited step at its maximum output, so a note with a rewrite uses 6 units and a cold email 12. Preview is set to 300; production keeps 60.
