@@ -1,6 +1,6 @@
 # Chrome Web Store submission checklist
 
-Use this checklist for the next 1.0.43 submission. The source version includes the bounded extension-auth recovery release; do not upload a ZIP until it is built from a clean commit.
+Use this checklist for the next 1.0.44 submission. The source version includes the bounded extension-auth recovery release; do not upload a ZIP until it is built from a clean commit.
 
 ## Store listing
 
@@ -18,9 +18,9 @@ Use this checklist for the next 1.0.43 submission. The source version includes t
 ## Release verification
 
 - Upload `ascendia-extension/dist/aletheia-extension.zip` and retain its adjacent `.version.json` checksum record.
-- Confirm the artifact reports version `1.0.43` and a Git source without the `-dirty` suffix.
+- Confirm the artifact reports version `1.0.44` and a Git source without the `-dirty` suffix.
 - Configure `NEXT_PUBLIC_CHROME_WEB_STORE_URL` in production to `https://chromewebstore.google.com/detail/pneenlhefkghefjpaafgllkjkpfjnkgg` and redeploy before publication. The application now also uses that URL as its safe fallback.
-- Update `CHROME_WEB_STORE_PUBLISHED_VERSION` only after Chrome approves and publishes 1.0.43.
+- Update `CHROME_WEB_STORE_PUBLISHED_VERSION` only after Chrome approves and publishes 1.0.44.
 
 ## Authentication recovery verification
 
