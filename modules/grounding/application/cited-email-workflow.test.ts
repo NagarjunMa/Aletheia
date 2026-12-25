@@ -402,6 +402,60 @@ describe("cited first emails", () => {
     },
   );
 
+  it("keeps a rewrite pointer as a plain bullet when its label is not in the job", async () => {
+    const unlabelled = write(
+      { opening: [say(OPENING)] },
+      { pointer: "Ten years of Rust", lines: [say(SQL)] },
+      { pointer: "Experience with LLMs", lines: [say(AGENT)] },
+      { closing: [say(CLOSING, OPENING)] },
+    );
+    const first = write(
+      { opening: [say(OPENING)] },
+      { pointer: "Ten years of Rust", lines: [say(SQL)] },
+      { closing: [say(CLOSING, OPENING)] },
+    );
+    const { result, calls, info } = run([first, unlabelled, judge()]);
+    const { body } = (await result).drafts[0]!;
+    // The claim is sent whole; only the label the job never states is left out.
+    expect(body).toContain(`- ${SQL}\n- Experience with LLMs: ${AGENT}`);
+    expect(body).not.toContain("Ten years of Rust");
+    expect(calls).toHaveLength(3);
+    expect(String(calls[2]!.content)).not.toContain("Ten years of Rust");
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        result: "release",
+        reasonCodes: ["pointer_unlabelled"],
+      }),
+    );
+  });
+
+  it("sends a rewrite whose every label is missing from a short job description", async () => {
+    const reply = write(
+      { opening: [say(OPENING)] },
+      { pointer: "Ten years of Rust", lines: [say(SQL)] },
+      { pointer: "Strong Python", lines: [say(AGENT)] },
+      { closing: [say(CLOSING, OPENING)] },
+    );
+    const { result } = run([reply, reply, judge()]);
+    expect((await result).drafts[0]!.body).toContain(`- ${SQL}\n- ${AGENT}`);
+  });
+
+  it("still drops a rewrite pointer whose claim is not an approved claim", async () => {
+    const reply = write(
+      { opening: [say(OPENING)] },
+      { pointer: "Ten years of Rust", lines: [say(SQL)] },
+      {
+        pointer: "Strong Python",
+        lines: [say("Proficient in SQL is my strength.", "Proficient in SQL.")],
+      },
+      { closing: [say(CLOSING, OPENING)] },
+    );
+    const { result } = run([reply, reply, judge()]);
+    const { body } = (await result).drafts[0]!;
+    expect(body.match(/^- /gmu)).toHaveLength(1);
+    expect(body).not.toContain("is my strength");
+  });
+
   it("never sends a message that stays untrue after its rewrite", async () => {
     const untrue = judge({ 1: { verdict: "unsupported" } });
     const { result, evidence } = run([good, untrue, good, untrue]);

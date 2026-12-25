@@ -109,7 +109,7 @@ export async function runCitedEmail(
     const draft = parseEmail(reply);
     if (!draft) throw new AtomicClaimValidationError("CLAIM_SCHEMA");
     if ("missing" in draft) return { missing: true as const };
-    const checked = checkEmail(draft, documents, email);
+    const checked = checkEmail(draft, documents, email, Boolean(revision));
     const previous = [
       ...draft.opening,
       ...draft.pointers.flatMap(({ sentences }) => sentences),
@@ -232,7 +232,10 @@ export async function runCitedEmail(
       record("refuse", decision.codes);
       throw new CitedNoteUnsupportedError();
     }
-    return await release(second.checked, decision.codes);
+    return await release(second.checked, [
+      ...decision.codes,
+      ...(second.checked.unlabelled ? ["pointer_unlabelled"] : []),
+    ]);
   } catch (error) {
     // The rewrite was optional; the first draft is true and already judged.
     if (!fallback) throw error;

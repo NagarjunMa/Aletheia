@@ -35,6 +35,11 @@ The server drops a sentence that cites nothing, drops a pointer whose label is n
 does not use one approved claim word for word, and drops the last pointer while the message is too long.
 A rewrite lists every problem at once.
 
+In the rewrite, a pointer whose only fault is its label (not in the job description, over 12 words or
+repeated) is kept as a plain bullet with its claim whole, recorded as `pointer_unlabelled`. A short job
+description gives the writer little to copy a label from; before this, every pointer was dropped and the
+request ended in a 502.
+
 ## Outcomes
 
 | Finding                              | Result                                    |
