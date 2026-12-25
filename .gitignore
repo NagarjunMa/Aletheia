@@ -94,3 +94,6 @@ graphify-out/
 
 # ALE-85 live replay output (raw model text)
 .replay/
+
+# Development build of the extension; never committed or packaged.
+ascendia-extension/dist-dev/

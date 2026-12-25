@@ -1,3 +1,4 @@
+import { DEFAULT_API_URL, isAllowedApiUrl } from "../lib/api-origin.js";
 import {
   buildApplicationAuthDraft,
   readApplicationAuthDraft,
@@ -141,7 +142,7 @@ chrome.alarms.get("aletheia-token-refresh", (alarm) => {
 
 // Extension configuration
 const CONFIG = {
-  DEFAULT_API_URL: "https://www.aletheia.live", // Production default
+  DEFAULT_API_URL, // Production, or a development build's one extra address
   API_ENDPOINTS: {
     generate: "/api/extension/generate",
     health: "/api/extension/generate",
@@ -609,22 +610,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // stale storage values (e.g. localhost from dev installs, *.vercel.app
 // from earlier prod fallback) from routing requests to disallowed
 // origins after manifest narrowing.
-const ALLOWED_API_HOSTS = ["aletheia.live", "www.aletheia.live"];
 function normalizeApiUrl(value) {
   let normalized = String(value || "").trim();
   while (normalized.endsWith("/") && !normalized.endsWith("://")) {
     normalized = normalized.slice(0, -1);
   }
   return normalized;
-}
-function isAllowedApiUrl(value) {
-  const normalized = normalizeApiUrl(value);
-  if (!normalized) return false;
-  try {
-    return ALLOWED_API_HOSTS.includes(new URL(normalized).hostname);
-  } catch {
-    return false;
-  }
 }
 async function getEffectiveApiUrl() {
   const { apiBaseUrl } = await chrome.storage.sync.get("apiBaseUrl");

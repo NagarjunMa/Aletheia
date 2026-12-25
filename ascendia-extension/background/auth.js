@@ -1,6 +1,7 @@
 // Aletheia Extension Auth Module
 // Manages Supabase session sharing between web app and extension
 
+import { DEFAULT_API_URL } from "../lib/api-origin.js";
 import {
   createExtensionLogger,
   startExtensionTimedStage,
@@ -489,9 +490,7 @@ async function requestTokenRefresh(auth, operationId) {
       try {
         const { apiBaseUrl } = await chrome.storage.sync.get("apiBaseUrl");
         const { apiUrl } = await chrome.storage.local.get("apiUrl");
-        const url = normalizeApiUrl(
-          apiBaseUrl || apiUrl || "https://www.aletheia.live",
-        );
+        const url = normalizeApiUrl(apiBaseUrl || apiUrl || DEFAULT_API_URL);
         const configResp = await fetch(`${url}/api/extension/config`, {
           headers: getAletheiaRequestHeaders(),
         });
@@ -883,9 +882,7 @@ export function handleAuthBridgeSession(sessionData, operationId, tabId) {
         isTokenValid(expected.auth)
       )
         return;
-      const url = normalizeApiUrl(
-        apiBaseUrl || apiUrl || "https://www.aletheia.live",
-      );
+      const url = normalizeApiUrl(apiBaseUrl || apiUrl || DEFAULT_API_URL);
       let supabaseUrl, supabaseAnonKey;
       try {
         const configResp = await fetch(`${url}/api/extension/config`, {

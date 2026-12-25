@@ -1,3 +1,5 @@
+import { DEFAULT_API_URL } from "../lib/api-origin.js";
+
 // Aletheia Extension Settings JavaScript
 // Manages extension configuration, account connection, and preferences
 
@@ -12,7 +14,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 });
 
 // Production default - used when no custom URL has been saved
-const DEFAULT_API_URL = "https://www.aletheia.live";
 const BACKGROUND_UNAVAILABLE_CODE = "BACKGROUND_UNAVAILABLE";
 const PROFILE_EXTRACTION_CONSENT_KEY = "profileExtractionConsent";
 
@@ -171,6 +172,14 @@ async function loadUserSettings() {
   const apiSelect = document.getElementById("apiUrlSelect");
   const apiCustomInput = document.getElementById("apiUrlCustom");
   const currentUrl = currentSettings.apiUrl || DEFAULT_API_URL;
+
+  // A development build offers its own address as a preset.
+  if (!Array.from(apiSelect.options).some((o) => o.value === DEFAULT_API_URL)) {
+    const option = document.createElement("option");
+    option.value = DEFAULT_API_URL;
+    option.textContent = `${DEFAULT_API_URL} (Development)`;
+    apiSelect.prepend(option);
+  }
 
   // Check if the current URL matches one of the preset options
   const presetValues = Array.from(apiSelect.options).map((o) => o.value);

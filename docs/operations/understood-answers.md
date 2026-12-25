@@ -149,10 +149,10 @@ written for the test. Approved claims were not among the measured sources.
 ## Enablement checklist (production; each step needs the owner's go-ahead)
 
 1. Merge to `development`, apply the migration to the development database, set both flags on the
-   Preview scope, load extension 1.0.43 unpacked and run real questions through the route.
+   Preview scope, load a development build of the extension (see development-environment.md) and run real questions through the route.
 2. Release to `main` with both flags off.
 3. Apply the migration to production and record the version here.
-4. Publish extension 1.0.43 and wait for store approval.
+4. Publish extension 1.0.44 and wait for store approval.
 5. Set `CAREER_UNDERSTANDING_ENABLED=true`, redeploy, press Update on one account and read the stored rows.
 6. Set `UNDERSTOOD_ANSWERS_ENABLED=true`, redeploy, run one request and read `understood.answer.decision`.
 7. Watch for a week: withheld rate, 502 rate, median duration, cost per request.
