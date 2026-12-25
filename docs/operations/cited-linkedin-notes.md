@@ -6,10 +6,20 @@ Server flag `CITED_NOTES_ENABLED`, default off. It also needs `REVIEWED_DRAFTS_E
 
 ## When it runs
 
-Only for a LinkedIn connection note with a real post, when every usable fact is an approved claim
-(see [evidence claim ingestion](evidence-claim-ingestion.md)). Every other case keeps the existing
-writer and verifier workflow: a user with whole-field facts on any usable project, two explicitly
-selected stories, no post, email, InMail and application answers.
+Only for a LinkedIn connection note, when every usable fact is an approved claim (see
+[evidence claim ingestion](evidence-claim-ingestion.md)) and there is something to cite about the
+other side: a real post, or with no post the recipient digest when it says something about the
+recipient's work. Every other case keeps the existing writer and verifier workflow: a user with
+whole-field facts on any usable project, two explicitly selected stories, no post and no usable
+digest, email, InMail and application answers.
+
+### With no job description
+
+The note is one sentence about what the recipient builds or works on, cited from the digest of their
+own words, then one approved claim. The claims are ranked against the digest and the judge scores how
+closely they relate to that work. There is no stated need, so an unrelated claim earns one rewrite and
+the faithful note is then sent; it is never refused as unrelated. Faithfulness rules are unchanged. The
+writer is told never to say the recipient is hiring and never to state the candidate's plans.
 
 ## How it works
 
@@ -72,5 +82,6 @@ claims from the production extractor and claim judge and production-length ids:
 - A condition saved as its own claim is not repeated when a note uses a different claim.
 - A user must have claims on every usable project before this path applies.
 - Judge verdicts vary between runs.
+- The no-post note has not been run against a live model.
 
 Rollback: set `CITED_NOTES_ENABLED` to false and redeploy.

@@ -3,7 +3,6 @@ import { recordMeasurement } from "@/lib/provider-attempt-timing";
 import type { LinkedinConnectionNoteLimit } from "@/lib/ai/output-constraints";
 import type { SafeLogger } from "@/lib/logger";
 import {
-  NOTE_JUDGE_SYSTEM,
   NOTE_JUDGE_TOOL_NAME,
   checkNote,
   decideNote,
@@ -11,7 +10,10 @@ import {
   dropUncited,
   judgePrompt,
   noteDocuments,
+  noteHasPost,
+  noteJudgeSystem,
   noteJudgeTool,
+  recipientDigestHasWork,
   parseCitedSentences,
   parseJudgement,
   removeFraming,
@@ -24,7 +26,6 @@ import {
 } from "./cited-note";
 import {
   ReviewedDraftGap,
-  reviewedLinkedinOpportunity,
   type ReviewedEvidence,
   type ReviewedFact,
 } from "./reviewed-draft";
@@ -52,12 +53,15 @@ export class CitedNoteUnsupportedError extends Error {
 
 /**
  * Server flag (default off) on top of the reviewed LinkedIn workflow. Runs only when every
- * usable fact is an approved claim and there is a real post to cite; anything else, including
+ * usable fact is an approved claim and there is a real post, or the recipient's verified own
+ * words, to cite; anything else, including
  * two explicitly selected stories, keeps the existing workflow.
  */
 export function citedNoteApplies(input: {
   category: string;
   post: string;
+  /** The verified digest of the recipient's own words, cited in place of a post. */
+  recipientDigest?: string;
   evidence: Pick<ReviewedEvidence, "claims" | "requiredRoots">;
 }) {
   return (
@@ -66,7 +70,7 @@ export function citedNoteApplies(input: {
     reviewedWorkflowEnabled("linkedin_connection") &&
     Boolean(input.evidence.claims?.length) &&
     input.evidence.requiredRoots.length < 2 &&
-    reviewedLinkedinOpportunity(input.post).length > 0
+    (noteHasPost(input.post) || recipientDigestHasWork(input.recipientDigest))
   );
 }
 
@@ -187,7 +191,7 @@ export async function runCitedNote(
       (options) =>
         input.provider({
           ...options,
-          system: NOTE_JUDGE_SYSTEM,
+          system: noteJudgeSystem(note.post),
           content: judgePrompt(sentences, documents, note.post),
           tool: noteJudgeTool,
           maxTokens: JUDGE_MAX_TOKENS,
