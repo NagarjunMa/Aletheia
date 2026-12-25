@@ -656,6 +656,79 @@ describe("dropUncited", () => {
   });
 });
 
+describe("a note with no job description", () => {
+  const DIGEST = [
+    "# Cal Carlisle",
+    "Founder at Northwind",
+    "We build Kafka streaming pipelines for ticket scans.",
+  ].join("\n");
+  const ABOUT = "Your Kafka streaming pipelines caught my eye.";
+  const WORK = "We build Kafka streaming pipelines for ticket scans.";
+  const about: Line = { text: ABOUT, cite: WORK };
+  const noPost = { post: "", recipientDigest: DIGEST };
+
+  it("writes from the recipient's own words and an approved claim", async () => {
+    const { result, calls } = run(
+      [draft(about, claimLine(KAFKA_SHORT)), verdict()],
+      noPost,
+    );
+    const { drafts } = await result;
+    expect(drafts[0]!.body).toBe(
+      `Hi Cal, ${ABOUT} ${KAFKA_SHORT} Would love to connect.`,
+    );
+    const content = calls[0]!.content as {
+      type: string;
+      title?: string;
+      text?: string;
+    }[];
+    // An empty post is never sent as a document.
+    expect(content.map(({ title }) => title)).not.toContain("target:post");
+    expect(content.map(({ title }) => title)).toContain("target:recipient");
+    const instructions = content.find(({ type }) => type === "text")!.text!;
+    expect(instructions).toContain("There is no job post");
+    expect(instructions).not.toContain("requirement lines");
+    expect(calls[1]!.system).toContain("what the recipient says");
+    expect(String(calls[1]!.content)).toContain(
+      `<requirement>${WORK}</requirement>`,
+    );
+  });
+
+  it("ranks claims by the recipient's work when there is no post", () => {
+    const { claims } = evidenceOf([{ statement: DOCS }, { statement: KAFKA }]);
+    const titles = noteDocuments({
+      claims: claims ?? [],
+      post: "",
+      recipientDigest: DIGEST,
+      limit: 300,
+      intent: "networking",
+      excludedClaims: [],
+    }).map(({ text }) => text);
+    expect(titles.indexOf(KAFKA)).toBeLessThan(titles.indexOf(DOCS));
+  });
+
+  it("sends a faithful note even when the claim is unrelated to the recipient's work", async () => {
+    const unrelated = verdict({ relevance: 1 });
+    const { result, calls } = run(
+      [
+        draft(about, claimLine(DOCS)),
+        unrelated,
+        draft(about, claimLine(DOCS)),
+        unrelated,
+      ],
+      noPost,
+    );
+    expect((await result).drafts[0]!.body).toContain(DOCS);
+    expect(calls).toHaveLength(4);
+  });
+
+  it("still refuses an unfaithful note", async () => {
+    const bad = verdict({ sentences: { 1: { verdict: "contradicted" } } });
+    const reply = draft(about, claimLine(KAFKA_SHORT));
+    const { result } = run([reply, bad, reply, bad], noPost);
+    await expect(result).rejects.toBeInstanceOf(CitedNoteUnsupportedError);
+  });
+});
+
 describe("a short judge answer", () => {
   it("gives the judge short claim numbers instead of long ids, and maps them back", async () => {
     const { result, calls } = run([
@@ -738,6 +811,22 @@ describe("citedNoteApplies", () => {
     expect(citedNoteApplies(base())).toBe(true);
     expect(citedNoteApplies({ ...base(), category: "cold_email" })).toBe(false);
     expect(citedNoteApplies({ ...base(), post: "" })).toBe(false);
+    // Without a post, the recipient's verified own words are the thing to cite.
+    expect(
+      citedNoteApplies({
+        ...base(),
+        post: "",
+        recipientDigest: "# Cal Carlisle\nWe build Kafka pipelines.",
+      }),
+    ).toBe(true);
+    // A name alone says nothing about the recipient's work.
+    expect(
+      citedNoteApplies({
+        ...base(),
+        post: "",
+        recipientDigest: "# Cal Carlisle",
+      }),
+    ).toBe(false);
     const { claims: _claims, ...noClaims } = base().evidence;
     expect(citedNoteApplies({ ...base(), evidence: noClaims })).toBe(false);
     expect(

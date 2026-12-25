@@ -3102,3 +3102,8 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 - Cause, from preview logs: a cold email with a 75-character job description returned 502. Each pointer label must be copied word for word from the job text; both attempts failed that, every pointer was dropped and the message was refused.
 - In the rewrite, such a pointer is now a plain bullet with the claim whole, recorded as `pointer_unlabelled`. Claim checks are unchanged and a first draft still gets the rewrite. Not run live.
 - Found the same day, not changed: a LinkedIn note with no job description does not use the cited path at all; it falls back to the older writer and verifier workflow, which returned a 422 and a 502.
+
+2026-12-25 — Cited notes without a job description (feat/note-without-job-text)
+- Cause, from preview logs: a note with an empty job description did not use the cited path. It fell back to the older writer and verifier workflow, which returned a 422 (rewrite 316 characters over a 300 limit) and a 502 (addressee check).
+- The cited path now also runs with no post when the recipient digest says something about the recipient's work: one sentence about that work cited from the digest, then one approved claim. An unrelated claim earns one rewrite and is then sent; unfaithful notes are still refused.
+- Not run live, and the route choice has no service-level test. Company website reading (the user's idea for companies that are not posting jobs) is not built; it would add a third source beside the post and the digest.
