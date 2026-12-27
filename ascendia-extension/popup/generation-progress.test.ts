@@ -1,35 +1,135 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  formatGenerationElapsed,
+  createProgressTrace,
   getGenerationProgress,
+  linkedHost,
+  progressStepLabel,
 } from "./generation-progress.js";
 
 describe("generation progress copy", () => {
-  it.each([
-    [0, "0:00"],
-    [9_999, "0:09"],
-    [61_000, "1:01"],
-    [120_000, "2:00"],
-    [-1_000, "0:00"],
-  ])("formats %i elapsed milliseconds as %s", (elapsedMs, expected) => {
-    expect(formatGenerationElapsed(elapsedMs)).toBe(expected);
-  });
-
   it("describes only locally observable preparation and generation phases", () => {
     expect(getGenerationProgress("preparing", 0)).toMatchObject({
       label: "Preparing your selected context",
       orbState: "weaving",
     });
     expect(getGenerationProgress("generating", 15_000)).toMatchObject({
-      label: "Generating your draft",
+      label: "Working on your draft",
       orbState: "composing",
     });
   });
 
-  it("avoids a false completion estimate when a request runs long", () => {
+  it("shows no time estimate, and says so only when a request runs long", () => {
+    expect(getGenerationProgress("generating", 15_000).hint).toBe("");
     const longWait = getGenerationProgress("generating", 121_000);
     expect(longWait.hint).toContain("Taking longer than expected");
-    expect(longWait.hint).not.toMatch(/\d+%/u);
+    expect(longWait.hint).not.toMatch(/\d/u);
+  });
+});
+
+describe("linkedHost", () => {
+  it("names the site in the job description box", () => {
+    expect(linkedHost("https://www.northwind.io/product?x=1")).toBe(
+      "northwind.io",
+    );
+    expect(linkedHost("Northwind builds scanners. http://northwind.io.")).toBe(
+      "northwind.io",
+    );
+    expect(linkedHost("Notes\nnorthwind.io/about")).toBe("northwind.io");
+    expect(linkedHost("We need a platform engineer.")).toBe("");
+    expect(linkedHost(undefined)).toBe("");
+  });
+});
+
+describe("progressStepLabel", () => {
+  it("has a plain line for every server step", () => {
+    for (const step of [
+      "recipient",
+      "company",
+      "write",
+      "check",
+      "rewrite",
+      "recheck",
+      "confirm",
+    ])
+      expect(progressStepLabel({ step }), step).not.toBe("");
+    expect(progressStepLabel({ step: "unknown" })).toBe("");
+  });
+
+  it("names the linked site and what came of reading it", () => {
+    const context = { host: "northwind.io" };
+    expect(progressStepLabel({ step: "company" }, context)).toBe(
+      "Reading northwind.io",
+    );
+    expect(
+      progressStepLabel({ step: "company", outcome: "used" }, context),
+    ).toBe("Read northwind.io: found what they build");
+    expect(
+      progressStepLabel({ step: "company", outcome: "unavailable" }, context),
+    ).toBe("Could not use northwind.io; continuing without it");
+    expect(progressStepLabel({ step: "company" })).toBe(
+      "Reading the linked page",
+    );
+  });
+
+  it("says why a draft is written again", () => {
+    expect(
+      progressStepLabel({ step: "rewrite", reason: "too_long" }),
+    ).toContain("too long");
+    expect(
+      progressStepLabel({ step: "rewrite", reason: "unsupported" }),
+    ).toContain("more than your claims support");
+    expect(progressStepLabel({ step: "rewrite" })).toContain("Rewriting once");
+  });
+});
+
+describe("createProgressTrace", () => {
+  it("keeps the newest step active and the earlier ones done", () => {
+    const trace = createProgressTrace();
+    trace.add({ step: "write" });
+    trace.add({ step: "check" });
+    expect(trace.steps().map(({ step, status }) => [step, status])).toEqual([
+      ["write", "done"],
+      ["check", "active"],
+    ]);
+  });
+
+  it("updates a step in place when its outcome arrives", () => {
+    const trace = createProgressTrace({ host: "northwind.io" });
+    trace.add({ step: "company" });
+    trace.add({ step: "company", outcome: "used" });
+    expect(trace.steps()).toEqual([
+      {
+        step: "company",
+        label: "Read northwind.io: found what they build",
+        status: "done",
+      },
+    ]);
+  });
+
+  it("ignores an unknown step", () => {
+    const trace = createProgressTrace();
+    expect(trace.add({ step: "mystery" })).toBe(false);
+    expect(trace.add({})).toBe(false);
+    expect(trace.steps()).toEqual([]);
+  });
+
+  it("summarises a finished request, including its rewrite", () => {
+    const trace = createProgressTrace();
+    for (const step of ["write", "check", "rewrite", "recheck", "confirm"])
+      trace.add({ step });
+    trace.settle(true);
+    expect(trace.steps().every(({ status }) => status === "done")).toBe(true);
+    expect(trace.summary()).toBe("Finished in 5 steps, with one rewrite");
+    // A late event cannot reopen a finished trace.
+    expect(trace.add({ step: "write" })).toBe(false);
+  });
+
+  it("marks where a failed request stopped", () => {
+    const trace = createProgressTrace();
+    trace.add({ step: "write" });
+    trace.settle(false);
+    expect(trace.steps()[0]!.status).toBe("stopped");
+    expect(trace.summary()).toBe("Stopped after 1 step");
   });
 });

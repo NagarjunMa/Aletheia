@@ -138,7 +138,8 @@ export async function runCitedNote(
     throw new ReviewedNoteLimitError(note.limit);
 
   /** Content-free: codes and the position of the call only. */
-  const record = (result: string, reasonCodes: readonly string[]) =>
+  const record = (result: string, reasonCodes: readonly string[]) => {
+    if (result === "rewrite") input.observeRewrite?.(reasonCodes);
     recordMeasurement(input.logger, {
       event: "cited.note.decision",
       decisionVersion: 1,
@@ -146,6 +147,7 @@ export async function runCitedNote(
       result,
       reasonCodes: [...new Set(reasonCodes)],
     });
+  };
   const malformed = () => new AtomicClaimValidationError("CLAIM_SCHEMA");
   const rejection = (failure: NoteFailure | NoteDecision) => {
     if (failure === "over_limit") return new ReviewedNoteLimitError(note.limit);

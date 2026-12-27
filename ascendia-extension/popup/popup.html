@@ -315,18 +315,18 @@ Why are you a strong candidate for this role?</textarea>
             aria-hidden="true"
           ></canvas>
           <div class="generation-progress-copy">
-            <div class="generation-progress-heading">
-              <strong
-                id="generationProgressLabel"
-                role="status"
-                aria-live="polite"
-                >Preparing your selected context</strong
-              >
-              <span id="generationElapsed" aria-live="off">0:00 elapsed</span>
-            </div>
-            <p id="generationProgressHint">
-              This can take around two minutes; actual time varies.
-            </p>
+            <details id="generationTrace" class="generation-trace" open>
+              <summary>
+                <strong
+                  id="generationProgressLabel"
+                  role="status"
+                  aria-live="polite"
+                  >Preparing your selected context</strong
+                >
+              </summary>
+              <ol id="generationTraceSteps" aria-label="Steps so far"></ol>
+            </details>
+            <p id="generationProgressHint" class="hidden"></p>
           </div>
         </div>
 

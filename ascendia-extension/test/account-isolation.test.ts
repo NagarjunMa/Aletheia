@@ -1,3 +1,4 @@
+import { PROGRESS_ACCEPT } from "../lib/generation-stream.js";
 import { sanitizeOutreachGrounding } from "../lib/outreach-grounding.js";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -383,6 +384,7 @@ describe("extension account isolation", () => {
       buildGenerationRequestData,
       EVIDENCE_ENDPOINT,
       generationEndpoint,
+      PROGRESS_ACCEPT,
       sanitizeOutreachGrounding,
       makeAPIRequest,
       logUsage: vi.fn(),
@@ -461,6 +463,7 @@ describe("extension account isolation", () => {
             isMatchingAccountToken,
             buildGenerationRequestData,
             generationEndpoint,
+            PROGRESS_ACCEPT,
             EVIDENCE_ENDPOINT,
             makeAPIRequest: async (
               _endpoint: string,

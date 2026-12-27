@@ -1,3 +1,4 @@
+import type { ProgressEvent } from "@/lib/generation-progress";
 import { z } from "zod";
 import {
   CLAIM_KINDS,
@@ -73,4 +74,6 @@ export type GenerationQualityHooks = {
     _grounding?: FinalOutreachGroundingMetadata,
   ) => void;
   onRejected?: () => void;
+  /** Reports a real step to the client as it starts. Content-free. */
+  onProgress?: (_event: ProgressEvent) => void;
 };

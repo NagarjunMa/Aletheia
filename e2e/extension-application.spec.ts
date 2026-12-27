@@ -942,7 +942,7 @@ test("sends no empty subset and discards a diagnostic for edited questions @smok
   await expect(page.locator("#errorMessage")).toBeHidden();
 });
 
-test("ZIP-source popup paints the orb, reports elapsed time, and stops after success @smoke", async ({
+test("ZIP-source popup paints the orb, shows no timer, and stops after success @smoke", async ({
   page,
 }) => {
   await openPopup(page);
@@ -955,7 +955,7 @@ test("ZIP-source popup paints the orb, reports elapsed time, and stops after suc
   await page.click("#generateBtn");
   await expect(page.locator("#generationProgress")).toBeVisible();
   await expect(page.locator("#generationProgressLabel")).toHaveText(
-    "Generating your draft",
+    "Working on your draft",
   );
   await expect(page.locator("#generateBtn")).toHaveAttribute(
     "aria-busy",
@@ -983,10 +983,9 @@ test("ZIP-source popup paints the orb, reports elapsed time, and stops after suc
       }),
     )
     .toBe(true);
-  await expect(page.locator("#generationElapsed")).not.toHaveText(
-    "0:00 elapsed",
-    { timeout: 3_000 },
-  );
+  // No timer and no estimate: the wait is explained by the steps the server reports.
+  await expect(page.locator("#generationElapsed")).toHaveCount(0);
+  await expect(page.locator("#generationProgressHint")).toBeHidden();
   await page.screenshot({ path: "/tmp/aletheia-extension-orb.png" });
   await page.evaluate(() => {
     window.aleTest.generationCallback?.(window.aleTest.generationResponse);
