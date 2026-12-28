@@ -20,6 +20,10 @@ Cited first emails and InMail (`CITED_EMAILS_ENABLED`, default off) write the re
 pointers and closing from approved claims. See the
 [contract, outcomes and rollback](../operations/cited-emails.md).
 
+Company context (`COMPANY_CONTEXT_ENABLED`, default off) reads the page a user links in the job
+description box and lets the cited note and first email cite what the company builds. See the
+[contract, safety bounds and known limits](../operations/company-context.md).
+
 Cited application answers (`CITED_ANSWERS_ENABLED`, default off) answer up to five
 questions from approved claims and saved motivation. See the
 [contract, outcomes and rollback](../operations/cited-application-answers.md).

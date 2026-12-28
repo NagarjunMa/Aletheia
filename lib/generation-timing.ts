@@ -59,6 +59,7 @@ const CONFIG_ENUMS = {
   ],
   recipientCorroboration: ["ok", "no_hint", "hint_invalid", "heading_mismatch"],
   recipientDigest: ["used"],
+  companyContext: ["used"],
   billingMode: ["disabled", "unlimited", "metered"],
   stopReason: [
     "end_turn",

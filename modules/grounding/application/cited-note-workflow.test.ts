@@ -3,7 +3,7 @@ import {
   candidateEvidenceInputSchema,
   candidateProfileInputSchema,
 } from "@/lib/candidate-profile/schema";
-import { dropUncited, noteDocuments } from "./cited-note";
+import { NOTE_PLACEHOLDER, dropUncited, noteDocuments } from "./cited-note";
 import {
   CitedNoteUnsupportedError,
   citedNoteApplies,
@@ -149,6 +149,7 @@ function run(
     post?: string;
     admit?: () => Promise<{ allowed: boolean }>;
     recipientDigest?: string;
+    companyContext?: string;
     budgetMs?: number;
   } = {},
 ) {
@@ -162,6 +163,9 @@ function run(
     post: options.post ?? POST,
     ...(options.recipientDigest
       ? { recipientDigest: options.recipientDigest }
+      : {}),
+    ...(options.companyContext
+      ? { companyContext: options.companyContext }
       : {}),
     recipientFirstName: "Cal",
     recipientContext: "Cal Carlisle\nData lead",
@@ -653,6 +657,105 @@ describe("dropUncited", () => {
       sentence(1, "No source."),
     ];
     expect(dropUncited(sentences, documents)).toEqual(sentences);
+  });
+});
+
+describe("a note from the company's own website text", () => {
+  const COMPANY =
+    "Northwind\nNorthwind streams ticket scans to venues in real time.";
+  const BUILDS = "Northwind streams ticket scans to venues in real time.";
+  const ABOUT = "Your real-time ticket scan streaming caught my eye.";
+  const about: Line = { text: ABOUT, cite: BUILDS };
+  const withCompany = { post: "", companyContext: COMPANY };
+
+  it("cites what the company builds and leaves a line for the sender's own idea", async () => {
+    const { result, calls, info } = run(
+      [draft(about, claimLine(KAFKA_SHORT)), verdict()],
+      withCompany,
+    );
+    const { drafts } = await result;
+    expect(drafts[0]!.body).toBe(
+      `Hi Cal, ${ABOUT} ${KAFKA_SHORT} ${NOTE_PLACEHOLDER} Would love to connect.`,
+    );
+    // The placeholder is the server's, so no claim or source stands behind it.
+    expect(drafts[0]!.claims.map(({ text }) => text)).toEqual([
+      ABOUT,
+      KAFKA_SHORT,
+    ]);
+    const content = calls[0]!.content as {
+      type: string;
+      title?: string;
+      text?: string;
+    }[];
+    expect(content.map(({ title }) => title)).toContain("target:company");
+    expect(content.map(({ title }) => title)).not.toContain("target:post");
+    const instructions = content.find(({ type }) => type === "text")!.text!;
+    expect(instructions).toContain("what the recipient's company builds");
+    expect(instructions).toContain("never say the company is hiring");
+    expect(calls[1]!.system).toContain("what the recipient's company builds");
+    expect(String(calls[1]!.content)).toContain(
+      `<requirement>${BUILDS}</requirement>`,
+    );
+    // The judge rates the writer's sentences only.
+    expect(String(calls[1]!.content)).not.toContain(NOTE_PLACEHOLDER);
+    expect(
+      info.mock.calls.some(([fields]) =>
+        (fields as { reasonCodes?: string[] }).reasonCodes?.includes(
+          "placeholder_added",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("drops the placeholder, never a claim, when the note has no room for it", async () => {
+    const long =
+      "Your real-time streaming of ticket scans to venues across many cities and many events really caught my eye earlier this week.";
+    const { result } = run(
+      [
+        draft({ text: long, cite: BUILDS }, claimLine(KAFKA), claimLine(DOCS)),
+        verdict(),
+      ],
+      withCompany,
+    );
+    const { body } = (await result).drafts[0]!;
+    expect(body).not.toContain("[");
+    expect(body).toContain(KAFKA);
+    expect(body.length).toBeLessThanOrEqual(300);
+  });
+
+  it("ranks claims by what the company builds", () => {
+    const { claims } = evidenceOf([{ statement: DOCS }, { statement: KAFKA }]);
+    const texts = noteDocuments({
+      claims: claims ?? [],
+      post: "",
+      companyContext: "Northwind builds a Kafka pipeline for ticket scans.",
+      limit: 300,
+      intent: "networking",
+      excludedClaims: [],
+    }).map(({ text }) => text);
+    expect(texts.indexOf(KAFKA)).toBeLessThan(texts.indexOf(DOCS));
+  });
+
+  it("ignores company text when there is a real post", async () => {
+    const { result, calls } = run([faithful, verdict()], {
+      companyContext: COMPANY,
+    });
+    expect((await result).drafts[0]!.body).not.toContain(NOTE_PLACEHOLDER);
+    const titles = (calls[0]!.content as { title?: string }[]).map(
+      ({ title }) => title,
+    );
+    expect(titles).not.toContain("target:company");
+  });
+
+  it("applies with company text alone", () => {
+    vi.stubEnv("CITED_NOTES_ENABLED", "true");
+    vi.stubEnv("REVIEWED_DRAFTS_ENABLED", "true");
+    vi.stubEnv("REVIEWED_WRITER_VERIFIER_ENABLED", "true");
+    const evidence = evidenceOf([{ statement: KAFKA }]);
+    const input = { category: "linkedin_connection", post: "", evidence };
+    expect(citedNoteApplies(input)).toBe(false);
+    expect(citedNoteApplies({ ...input, companyContext: COMPANY })).toBe(true);
+    vi.unstubAllEnvs();
   });
 });
 

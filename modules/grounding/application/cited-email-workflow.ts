@@ -10,6 +10,7 @@ import {
 } from "./cited-answer";
 import type { CitedAnswerCall } from "./cited-answer-workflow";
 import {
+  EMAIL_PLACEHOLDER,
   EMAIL_PURPOSE,
   EMAIL_SUBJECT,
   checkEmail,
@@ -82,6 +83,7 @@ export async function runCitedEmail(
     excludedClaims: input.evidence.excludedClaims,
     words: input.words,
     signature: input.signature,
+    ...(input.company ? { company: input.company } : {}),
   };
   const documents = emailDocuments(email);
   const record = (result: string, reasonCodes: readonly string[]) =>
@@ -167,7 +169,12 @@ export async function runCitedEmail(
       input.evidence.recheck(used, [ready.body], caller.signal),
     );
     caller.remaining();
-    record("release", reasonCodes);
+    record("release", [
+      ...reasonCodes,
+      ...(ready.body.includes(EMAIL_PLACEHOLDER)
+        ? ["company_context", "placeholder_added"]
+        : []),
+    ]);
     return {
       drafts: [
         {
