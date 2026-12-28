@@ -14,6 +14,7 @@ const STEPS = new Set([
   "write",
   "check",
   "rewrite",
+  "shorten",
   "recheck",
   "confirm",
 ]);

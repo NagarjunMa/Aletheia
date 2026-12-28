@@ -67,9 +67,20 @@ export function isProgressMessage(message, sender, { runtimeId, operationId }) {
   );
 }
 
+/** Application answers are written from the user's projects and résumé, not from claims. */
+const APPLICATION_LABELS = {
+  write: "Writing from your confirmed projects and résumé",
+  check: "Checking every sentence against your information",
+  shorten: "Shortening an answer that ran over its word limit",
+  recheck: "Checking the changed answer",
+  confirm: "Confirming your information has not changed",
+};
+
 /** The line for one real server step. Only fixed text and the site the user typed. */
 export function progressStepLabel(event, context = {}) {
   const site = context.host || "the linked page";
+  if (context.application && APPLICATION_LABELS[event.step])
+    return APPLICATION_LABELS[event.step];
   switch (event.step) {
     case "recipient":
       return "Reading the recipient's profile";
@@ -85,6 +96,8 @@ export function progressStepLabel(event, context = {}) {
       return "Checking every sentence against your claims";
     case "rewrite":
       return REWRITE_LABELS[event.reason] ?? REWRITE_LABELS.format;
+    case "shorten":
+      return "Shortening the draft to fit its limit";
     case "recheck":
       return "Checking the rewrite";
     case "confirm":

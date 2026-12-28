@@ -9,6 +9,12 @@ import {
   understoodAnswersApply,
 } from "@/modules/grounding/application/understood-answer-workflow";
 import { UNDERSTOOD_ANSWER_VERSION } from "@/modules/grounding/application/understood-answer";
+import {
+  rewriteReason,
+  workflowPhaseStep,
+  type RewriteReason,
+} from "@/lib/generation-progress";
+import type { ObserveReviewedCheck } from "@/lib/generation-timing";
 import { inspectGroundedText } from "@/lib/ai/sanitizer";
 import { LEGACY_EXTENSION_VERSION } from "@/lib/extension-contract";
 import {
@@ -251,11 +257,23 @@ class UnderstoodAnswersWithheld extends Error {
   }
 }
 
-/** Release checks for an understood answer; a failure withholds that answer only. */
+/** Safety checks for an understood answer; a failure withholds that answer only. */
 function assertUnderstoodAnswerSafe(body: string) {
-  assertApplicationAnswerFraming(body);
   inspectGroundedText(body, "general");
   if (!safeReviewedDraftInput(body)) throw new Error("unsafe output");
+}
+
+/**
+ * A greeting, sign-off or invitation to talk. Some questions ask for exactly that ("Start a
+ * conversation with the team"), so an understood answer is kept and flagged, never withheld.
+ */
+function readsAsMessage(body: string) {
+  try {
+    assertApplicationAnswerFraming(body);
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 const defaultDependencies: GenerateYcApplicationDependencies = {
@@ -478,7 +496,26 @@ export async function generateYcApplication(
     }
     completeGrounding("success", { ready: context.readiness.ready });
     const reviewedEvidence = context.reviewedEvidence;
-    const observeCheck = reviewedEvidence ? timing?.reviewedCheck : undefined;
+    const report = input.qualityHooks?.onProgress;
+    const observeCheck: ObserveReviewedCheck | undefined =
+      reviewedEvidence && timing
+        ? (check, detail) => {
+            if (check === "approval_refresh") report?.({ step: "confirm" });
+            timing.reviewedCheck(check, detail);
+          }
+        : undefined;
+    /** Live progress: each model call of an answer workflow, reported as it starts. */
+    let rewriteCause: RewriteReason = "format";
+    const workflowProgress = {
+      observeStep: (phase: string) => {
+        const step = workflowPhaseStep(phase);
+        if (step === "rewrite") report?.({ step, reason: rewriteCause });
+        else if (step) report?.({ step });
+      },
+      observeRewrite: (codes: readonly string[]) => {
+        rewriteCause = rewriteReason(codes);
+      },
+    };
     const reviewedWorkflowRoute = reviewedWorkflowEnabled();
     const naturalReviewed = reviewedEvidence && reviewedWorkflowRoute;
     // The user's whole confirmed career, judged by meaning. Needs an extension that shows checks.
@@ -852,7 +889,9 @@ export async function generateYcApplication(
           ...(input.signal ? { requestSignal: input.signal } : {}),
           logger: operationLog,
           ...(observeCheck ? { observeCheck } : {}),
+          ...workflowProgress,
           assertFraming: assertUnderstoodAnswerSafe,
+          readsAsMessage,
           recheck: understood.recheck,
           admit: admitContinuation,
           provider:
@@ -892,6 +931,7 @@ export async function generateYcApplication(
             ...(input.signal ? { requestSignal: input.signal } : {}),
             logger: operationLog,
             ...(observeCheck ? { observeCheck } : {}),
+            ...workflowProgress,
             assertFraming: assertApplicationAnswerFraming,
             admit: admitContinuation,
             provider: dependencies.createCitedMessage ?? createCitedMessage,
@@ -913,6 +953,7 @@ export async function generateYcApplication(
               ...(input.signal ? { requestSignal: input.signal } : {}),
               logger: operationLog,
               ...(observeCheck ? { observeCheck } : {}),
+              ...workflowProgress,
               assertFraming: assertApplicationAnswerFraming,
               admit: admitContinuation,
               provider:
@@ -920,6 +961,7 @@ export async function generateYcApplication(
                 createReviewedWorkflowMessage,
             })
           : undefined;
+    if (!workflow) report?.({ step: "write" });
     const message =
       workflow?.message ??
       (await dependencies.createMessage({

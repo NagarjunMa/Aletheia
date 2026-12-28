@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  MESSAGE_FORM_CHECK,
   WITHHELD_ANSWER,
   WITHHELD_CHECK,
   type UnderstoodInput,
@@ -78,6 +79,8 @@ function run(
     admit?: () => Promise<unknown>;
     maximum?: number;
     assertFraming?: (_body: string) => void;
+    readsAsMessage?: (_body: string) => boolean;
+    observeStep?: (_phase: string) => void;
     recheck?: () => Promise<void>;
   } = {},
 ) {
@@ -102,6 +105,10 @@ function run(
     today: "2026-12-24",
     provider,
     ...(options.assertFraming ? { assertFraming: options.assertFraming } : {}),
+    ...(options.readsAsMessage
+      ? { readsAsMessage: options.readsAsMessage }
+      : {}),
+    ...(options.observeStep ? { observeStep: options.observeStep } : {}),
     ...(options.recheck ? { recheck: options.recheck } : {}),
   });
   return { result, calls, info };
@@ -355,6 +362,44 @@ describe("runUnderstoodAnswers", () => {
     });
     const { drafts } = await result;
     expect(drafts.map(({ withheld }) => withheld)).toEqual([false, true]);
+  });
+
+  it("keeps an answer that reads like a message and tells the user to check it", async () => {
+    const { result, info } = run([answers({ q1: GOOD1, q2: GOOD2 }), passAll], {
+      readsAsMessage: (body) => body === GOOD2,
+    });
+    const { drafts } = await result;
+    expect(drafts.map(({ withheld }) => withheld)).toEqual([false, false]);
+    expect(drafts[1]!.body).toBe(GOOD2);
+    expect(drafts[1]!.checks[0]).toBe(MESSAGE_FORM_CHECK);
+    expect(drafts[0]!.checks).not.toContain(MESSAGE_FORM_CHECK);
+    expect(
+      info.mock.calls.some(([fields]) =>
+        (fields as { reasonCodes?: string[] }).reasonCodes?.includes(
+          "message_form",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("still withholds an answer that fails a safety check, message or not", async () => {
+    const { result } = run([answers({ q1: GOOD1, q2: GOOD2 }), passAll], {
+      assertFraming: (body) => {
+        if (body === GOOD2) throw new Error("unsafe");
+      },
+      readsAsMessage: () => true,
+    });
+    const { drafts } = await result;
+    expect(drafts.map(({ withheld }) => withheld)).toEqual([false, true]);
+  });
+
+  it("reports each model call as it starts", async () => {
+    const steps: string[] = [];
+    const { result } = run([answers({ q1: GOOD1, q2: GOOD2 }), passAll], {
+      observeStep: (phase) => steps.push(phase),
+    });
+    await result;
+    expect(steps).toEqual(["writer", "judge"]);
   });
 
   it("releases nothing when the user's information changed during the request", async () => {

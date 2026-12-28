@@ -172,6 +172,10 @@ describe("step and reason codes", () => {
     expect(workflowPhaseStep("verifier")).toBe("check");
     expect(workflowPhaseStep("repair")).toBe("rewrite");
     expect(workflowPhaseStep("reverify")).toBe("recheck");
+    // Application answers use their own phase names.
+    expect(workflowPhaseStep("judge")).toBe("check");
+    expect(workflowPhaseStep("shorten")).toBe("shorten");
+    expect(workflowPhaseStep("rejudge")).toBe("recheck");
     expect(workflowPhaseStep("something_else")).toBeUndefined();
   });
 

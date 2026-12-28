@@ -5,7 +5,7 @@ import { containsExcludedClaim } from "@/modules/grounding/domain/excluded-claim
 import { escapeAttribute, escapeData, numbersIn } from "./cited-text";
 import { safeReviewedDraftInput } from "./reviewed-draft";
 
-export const UNDERSTOOD_ANSWER_VERSION = "understood-answer-2";
+export const UNDERSTOOD_ANSWER_VERSION = "understood-answer-3";
 
 /** The only bracketed whole answer the writer may send; anything else is withheld. */
 export const NO_SOURCE_ANSWER =
@@ -23,7 +23,8 @@ Rules:
 7. Use the past tense for any role whose end date is before today's date.
 8. Answer what is asked, for this job. You may link the candidate's work to what the job asks for; that link is your reasoning, not a new fact.
 9. Plain paragraphs, no lists, no headings, no bold. Specific, no filler.
-10. Stay within the word limit given for each question.`;
+10. Stay within the word limit given for each question.
+11. Write an answer, not a letter: no greeting, no sign-off and no invitation to talk. The one exception is a question that itself asks for a message to someone, such as "Start a conversation with the team"; then write that message.`;
 
 export type UnderstoodQuestion = {
   id: string;
@@ -209,7 +210,7 @@ export function understoodSourceBlock(input: UnderstoodInput): {
 }
 
 const MAX_WRITER_CHECKS = 3;
-const MAX_CHECKS = 4;
+export const MAX_CHECKS = 4;
 const MAX_CHECK_LENGTH = 200;
 const MAX_CONFIRM_LENGTH = 120;
 const MIN_ANSWER_WORDS = 25;
@@ -316,6 +317,9 @@ export function parseAnswerReview(
 
 export const WITHHELD_CHECK =
   "This answer was not written. Write it yourself before you submit.";
+/** Shown with an answer that reads like a letter. It is a matter of form, so the answer is kept. */
+export const MESSAGE_FORM_CHECK =
+  "This reads like a message: it has a greeting, a sign-off or an invitation to talk. Edit it if the form expects a plain answer.";
 export const WITHHELD_ANSWER =
   "[We could not confirm this answer against your information. Please write this one yourself.]";
 

@@ -1478,6 +1478,8 @@ function setGeneratingState(isGenerating) {
     generationProgressPhase = "preparing";
     generationTrace = createProgressTrace({
       host: linkedHost(document.getElementById("jdInput")?.value),
+      application:
+        document.getElementById("category")?.value === YC_APPLICATION_CATEGORY,
     });
     generationTraceOperationId = null;
     generationSucceeded = false;

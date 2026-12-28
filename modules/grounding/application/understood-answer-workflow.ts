@@ -10,6 +10,8 @@ import { reviewedDraftsEnabled } from "./reviewed-draft";
 import {
   UNDERSTOOD_JUDGE_SYSTEM,
   UNDERSTOOD_WRITER_SYSTEM,
+  MAX_CHECKS,
+  MESSAGE_FORM_CHECK,
   WITHHELD_ANSWER,
   WITHHELD_CHECK,
   answerWords,
@@ -108,7 +110,13 @@ export async function runUnderstoodAnswers(
     writerTokens: number;
     /** ISO date, so an ended role is written in the past tense. */
     today: string;
+    /** Safety checks on the final text. A failure withholds that answer. */
     assertFraming?: (_body: string) => void;
+    /**
+     * True when the answer reads like a letter (a greeting, a sign-off, an invitation to talk).
+     * That is form, not truth: the answer is kept and the user is told to check it.
+     */
+    readsAsMessage?: (_body: string) => boolean;
     /** Throws when the user's information changed during the request. */
     recheck?: (_signal: AbortSignal) => Promise<void>;
     provider: (_call: UnderstoodCall) => Promise<Anthropic.Messages.Message>;
@@ -188,7 +196,16 @@ export async function runUnderstoodAnswers(
     if (applied.withheld) return applied;
     try {
       input.assertFraming?.(applied.body);
-      return applied;
+      if (!input.readsAsMessage?.(applied.body)) return applied;
+      return {
+        ...applied,
+        // First, so it is never the check that falls off the end of the list.
+        checks: [
+          MESSAGE_FORM_CHECK,
+          ...applied.checks.filter((check) => check !== MESSAGE_FORM_CHECK),
+        ].slice(0, MAX_CHECKS),
+        reasons: [...applied.reasons, "message_form"],
+      };
     } catch {
       return {
         body: WITHHELD_ANSWER,

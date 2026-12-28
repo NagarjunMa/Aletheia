@@ -3122,3 +3122,9 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 - Events are codes only. Route tests cover a released note, a refused note with its rewrite reason, the flag off and an early 401.
 - Not done: no run against a live deployment (buffering on Vercel unverified); the popup was checked as a rendered image, not in a loaded extension. See docs/operations/generation-progress.md.
 - After a review of the branch: the step list is cleared with its draft, the page step runs alongside the profile step, the popup's check on who may report a step is a tested function, and a browser test delivers steps to the real popup.
+
+2026-12-28 — Application answers: a greeting no longer discards the answer; steps are reported (fix/answer-message-framing, extension 1.0.46)
+- Cause, from preview logs: one application question ("Start a conversation with the team at ...") returned 422 "More reviewed evidence needed". The answer was written and judged (one invented sentence removed), then a wording rule for greetings, sign-offs and invitations to talk withheld it. With one question, every answer was withheld, so the request failed and blamed the user's evidence.
+- That rule is about form, not truth. An understood answer that reads like a letter is now kept, with a check asking the user to edit it if the form expects a plain answer. Safety checks still withhold. The writer is told to write a letter only when the question asks for one (prompt version understood-answer-3).
+- Application answers now report their real steps to the extension; the popup words them for projects and résumé instead of claims.
+- Not done: no live model run of the new writer rule. The answer text is never logged, so which wording tripped the rule is inferred from the code path and the reason codes, not read.
