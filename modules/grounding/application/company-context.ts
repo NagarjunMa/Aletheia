@@ -2,8 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { isIP } from "node:net";
 import { z } from "zod";
 import type { SafeLogger } from "@/lib/logger";
-import { escapeForXmlTag } from "@/lib/ai/prompts/linkedin-connection";
 import { scanForInjection } from "@/lib/ai/prompts/injection-heuristic";
+import { escapeDataTags, strictToolSchema } from "./recipient-digest";
 import { locateExcerpt } from "./verify-reviewed-paraphrase";
 
 /**
@@ -34,7 +34,7 @@ export function companyContextApplies(category: string) {
 
 const words = (value: string) => value.split(/\s+/u).filter(Boolean).length;
 const LINK = /https?:\/\/[^\s<>"'`)\]]+/giu;
-/** A line that is nothing but a site address, such as "acme.com" or "www.acme.io/product". */
+/** A site address with no scheme, such as "acme.com" or "www.acme.io/product". */
 const BARE_ADDRESS =
   /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/\S*)?$/iu;
 const INTERNAL_HOST =
@@ -74,6 +74,7 @@ export function companyLink(
   jobText: string,
 ): { url: URL; brief: string } | undefined {
   const found: string[] = [];
+  const whole = jobText.trim();
   const brief = jobText
     .replace(LINK, (link) => {
       found.push(link.replace(/[.,;:!?]+$/u, ""));
@@ -82,7 +83,13 @@ export function companyLink(
     .split(/\r?\n/u)
     .map((line) => line.trim())
     .filter((line) => {
-      if (!BARE_ADDRESS.test(line)) return Boolean(line);
+      // Without a scheme, a line such as "ASP.NET" in a stack list also looks like an address.
+      // It is one only when it is all the box holds, or starts with "www.".
+      if (
+        !BARE_ADDRESS.test(line) ||
+        !(line === whole || /^www\./iu.test(line))
+      )
+        return Boolean(line);
       found.push(`https://${line}`);
       return false;
     })
@@ -227,19 +234,6 @@ const companyContextSchema = z.strictObject({
   statements: z.array(z.string().max(600)).max(20),
 });
 
-function strictToolSchema(schema: z.ZodType) {
-  const result = z.toJSONSchema(schema, {
-    target: "draft-7",
-    override: ({ jsonSchema }) => {
-      // Strict tool schemas check shape only; the server enforces the bounds.
-      delete jsonSchema.maxLength;
-      delete jsonSchema.maxItems;
-    },
-  });
-  delete result.$schema;
-  return result;
-}
-
 export const companyContextTool = {
   name: COMPANY_CONTEXT_TOOL_NAME,
   strict: true,
@@ -257,14 +251,6 @@ const SYSTEM_PROMPT = [
   "Never include funding, investors, valuation, hiring or job openings, press, awards, customer quotes, pricing, slogans that name no product, navigation, cookie notices or legal text.",
   "Return an empty list when the page does not say what the company builds.",
 ].join("\n");
-
-/** Escape role markers and the page tag. */
-function escapeData(value: string) {
-  return escapeForXmlTag(value).replace(
-    /<\s*(\/?)\s*page\s*>/giu,
-    "&lt;$1page&gt;",
-  );
-}
 
 /** Keep only passages found word for word on one line of the page. Pure and deterministic. */
 export function verifyCompanyStatements(
@@ -358,7 +344,7 @@ export async function buildCompanyContext(input: {
       aborted,
       input.call({
         system: SYSTEM_PROMPT,
-        userPrompt: `<page>\n${escapeData(text)}\n</page>`,
+        userPrompt: `<page>\n${escapeDataTags(text, "page")}\n</page>`,
         tool: companyContextTool,
         signal,
         timeout: Math.max(1, Math.floor(started + timeout - performance.now())),

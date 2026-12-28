@@ -2852,6 +2852,111 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
           expect(mockAnthropicCreate).toHaveBeenCalledTimes(2);
         });
 
+        describe("with a company link in the job description box", () => {
+          const built = `Northwind is ${quote}`;
+          const companyReply = async () => ({
+            stop_reason: "tool_use",
+            usage,
+            content: [
+              {
+                type: "tool_use",
+                name: "return_company_context",
+                input: { statements: [built] },
+              },
+            ],
+          });
+          const sendLink = (jd: string, category = "linkedin_connection") =>
+            POST(
+              makeRequest({
+                method: "POST",
+                headers: { authorization: "Bearer test" },
+                body: {
+                  category,
+                  intent: "networking",
+                  recipientFirstName: "Cal",
+                  profileMarkdown: "Cal Carlisle\n\n" + sparseProfile,
+                  jd,
+                  connectionNoteLimit: 300,
+                },
+              }),
+            );
+          beforeEach(() => {
+            vi.stubEnv("COMPANY_CONTEXT_ENABLED", "true");
+            mockFetchCompanyPage
+              .mockReset()
+              .mockResolvedValue(`<html><body><h1>${built}</h1></body></html>`);
+          });
+
+          it("reads the page and gives the writer what the company builds to cite", async () => {
+            await useRealPreparation([], [claimed()]);
+            mockAnthropicCreate
+              .mockReset()
+              .mockImplementationOnce(companyReply)
+              .mockImplementationOnce(async (call) => {
+                const documents = call.messages[0].content.filter(
+                  (block: { type: string }) => block.type === "document",
+                );
+                expect(
+                  documents.map((block: { title: string }) => block.title),
+                ).toEqual([
+                  expect.stringMatching(/^candidate:/u),
+                  "target:company",
+                ]);
+                expect(documents[1].source.data).toBe(built);
+                return writer();
+              })
+              .mockImplementationOnce(judge("supported"));
+            const response = await sendLink("https://northwind.example.com");
+            expect(response.status).toBe(200);
+            const result = await response.json();
+            expect(result.body).toContain(`${opening} ${statement}`);
+            expect(result.body).toContain("[Add how you would improve it.]");
+            expect(String(mockFetchCompanyPage.mock.calls[0]![0])).toBe(
+              "https://northwind.example.com/",
+            );
+            expect(mockAnthropicCreate).toHaveBeenCalledTimes(3);
+          });
+
+          it("does not read the page when the flag is off or the box holds a real job description", async () => {
+            vi.stubEnv("COMPANY_CONTEXT_ENABLED", "false");
+            await useRealPreparation([], [claimed()]);
+            mockAnthropicCreate.mockReset().mockImplementation(writer);
+            await sendLink("https://northwind.example.com");
+            vi.stubEnv("COMPANY_CONTEXT_ENABLED", "true");
+            await useRealPreparation([], [claimed()]);
+            mockAnthropicCreate
+              .mockReset()
+              .mockImplementationOnce(writer)
+              .mockImplementationOnce(judge("supported"));
+            const response = await send();
+            expect(response.status).toBe(200);
+            expect(mockFetchCompanyPage).not.toHaveBeenCalled();
+          });
+
+          it("does not read the page when no cited path would use it", async () => {
+            vi.stubEnv("CITED_NOTES_ENABLED", "false");
+            await useRealPreparation([], [claimed()]);
+            mockAnthropicCreate.mockReset().mockImplementation(writer);
+            await sendLink("https://northwind.example.com");
+            expect(mockFetchCompanyPage).not.toHaveBeenCalled();
+          });
+
+          it("carries on without the page when it cannot be read", async () => {
+            mockFetchCompanyPage.mockResolvedValue(undefined);
+            await useRealPreparation([], [claimed()]);
+            mockAnthropicCreate.mockReset().mockImplementation(writer);
+            const response = await sendLink("https://northwind.example.com");
+            expect(mockFetchCompanyPage).toHaveBeenCalledTimes(1);
+            // No model call was spent on a page that gave nothing.
+            expect(
+              mockAnthropicCreate.mock.calls.some(([call]) =>
+                JSON.stringify(call).includes("return_company_context"),
+              ),
+            ).toBe(false);
+            expect(response.status).not.toBe(500);
+          });
+        });
+
         it("returns a clear 422, not a 502, when the rewrite is still unsupported", async () => {
           await useRealPreparation([], [claimed()]);
           mockAnthropicCreate
@@ -6013,6 +6118,10 @@ const mockFrom = vi.hoisted(() =>
   })),
 );
 const mockAnthropicCreate = vi.hoisted(() => vi.fn());
+const mockFetchCompanyPage = vi.hoisted(() => vi.fn());
+vi.mock("@/modules/outreach/infrastructure/company-page.repository", () => ({
+  fetchCompanyPage: mockFetchCompanyPage,
+}));
 const mockSanitizeForLinkedIn = vi.hoisted(() => vi.fn());
 const mockGenerateYcApplication = vi.hoisted(() => vi.fn());
 const mockPrepareOutreachGroundingContext = vi.hoisted(() => vi.fn());

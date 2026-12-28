@@ -9,10 +9,13 @@ cited LinkedIn note (`CITED_NOTES_ENABLED`) or the cited first email and InMail
 For a person at a company that has posted no job. The user puts the company's link in the job
 description box, alone or beside a short brief. The server reads that page when all of these hold:
 
-- the box holds a link (`https://…`, `http://…`, or a line that is only an address such as
-  `acme.com`), and fewer than 25 other words. A real job description with links in it is used as
-  written and nothing is read;
-- the user has approved claims and no message focus;
+- the box holds a link (`https://…` or `http://…`) and fewer than 25 other words. An address with
+  no scheme counts only when it is all the box holds (`acme.com`) or starts with `www.`, so a line
+  such as `ASP.NET` in a stack list is never read as a site. A real job description with links in it
+  is used as written and nothing is read;
+- the cited note or the cited first email would run for this request (their flags, an email mode
+  they cover, fewer than two selected stories, no message focus), so a page is never read for a
+  request that cannot cite it;
 - the address is a public https page: no IP address, port, sign-in details or internal host name.
 
 Only the first link is read, and only that one page.
@@ -42,7 +45,8 @@ Only the first link is read, and only that one page.
    `[Add one line: how you would improve what they have built.]` before the closing question, counted
    in the word limit. The line is the server's text: it is not judged and has no source.
 
-The page read and the model call share 8 seconds. On any failure (page unreachable, not a text page,
+The page read and the model call share 8 seconds and run alongside the recipient digest, not after
+it. On any failure (page unreachable, not a text page,
 nothing usable, provider error, timeout) the request continues exactly as it would without the flag.
 
 ## Records
@@ -54,7 +58,7 @@ The address, the page and the passages are never logged.
 
 ## Known limits
 
-- Not run against a live model or through the route; the route wiring has no service-level test.
+- Not run against a live model. Route tests cover the wiring with the page read and the model stubbed.
 - A site that draws its text with JavaScript gives only its title and meta description.
 - One page only. A link to a job posting is read the same way; it is not treated as a job description.
 - The extra model call is admitted with the request, as the recipient digest is, and is not charged

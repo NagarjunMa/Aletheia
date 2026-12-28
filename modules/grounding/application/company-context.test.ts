@@ -79,6 +79,12 @@ describe("companyLink", () => {
     expect(companyLink(job)).toBeUndefined();
     expect(companyLink("Northwind builds ticket scanners.")).toBeUndefined();
     expect(companyLink("We use Node.js and Next.js daily")).toBeUndefined();
+    // A stack list: a line that looks like an address is not the company's site.
+    expect(companyLink("Python\nASP.NET\nSQL")).toBeUndefined();
+    expect(companyLink("Our stack\nsocket.io")).toBeUndefined();
+    expect(companyLink("Northwind\nwww.northwind.io")?.url.href).toBe(
+      "https://www.northwind.io/",
+    );
     expect(companyLink("")).toBeUndefined();
   });
 

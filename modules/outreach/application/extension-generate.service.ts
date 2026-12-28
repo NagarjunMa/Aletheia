@@ -1155,9 +1155,50 @@ async function handlePost(
     let postPhrases: readonly string[] | undefined;
     let recipientDigestUsed = false;
     let admitted: Awaited<ReturnType<typeof admitAttempt>> | undefined;
+    // Company context (flag): the job description box holds a link and little else. The page is
+    // read only when a cited note or cited email would cite it.
+    const companyCited =
+      (naturalReviewed &&
+        citedNoteApplies({
+          category,
+          post: "",
+          // Asks only whether the cited note runs when company text is all there is to cite.
+          companyContext: "-",
+          evidence: naturalReviewed,
+        })) ||
+      (!messageFocus &&
+        reviewedEvidence &&
+        citedEmailApplies({
+          category,
+          mode: emailMode,
+          evidence: reviewedEvidence,
+        }));
+    const companyPage =
+      companyCited && companyContextApplies(category)
+        ? companyLink(jdForPrompt)
+        : undefined;
+    let companyRead: Promise<string | undefined> | undefined;
+    /** Starts the page read once, after admission, so it runs alongside the recipient digest. */
+    const readCompanyPage = () => {
+      if (!companyRead && companyPage) {
+        companyRead = buildCompanyContext({
+          url: companyPage.url,
+          fetchPage: fetchCompanyPage,
+          call: (contextRequest) =>
+            createRecipientDigestMessage({ ...contextRequest, logger: log }),
+          logger: log,
+          deadline: workflowDeadline,
+          signal: request.signal,
+        });
+        // A client abort is rethrown where the result is awaited; never left unhandled.
+        companyRead.catch(() => {});
+      }
+      return companyRead;
+    };
     if (naturalReviewed && recipientDigestApplies(category)) {
       admitted = await admitAttempt();
       if ("response" in admitted) return admitted.response;
+      void readCompanyPage();
       const digest = await buildRecipientDigest({
         profile: cleanMarkdown,
         post: jdForPrompt,
@@ -1200,28 +1241,13 @@ async function handlePost(
       }
     }
 
-    // Company context (flag): the job description box holds a link and little else, so the
-    // page is read once and the cited note or email cites what the company says it builds.
-    // Any failure leaves the request exactly as it was.
+    // Company context: the page was read alongside the digest; any failure leaves the request
+    // exactly as it was.
     let companyContext: string | undefined;
-    const companyPage =
-      !messageFocus &&
-      reviewedEvidence?.claims?.length &&
-      companyContextApplies(category)
-        ? companyLink(jdForPrompt)
-        : undefined;
     if (companyPage) {
       admitted ??= await admitAttempt();
       if ("response" in admitted) return admitted.response;
-      const passages = await buildCompanyContext({
-        url: companyPage.url,
-        fetchPage: fetchCompanyPage,
-        call: (contextRequest) =>
-          createRecipientDigestMessage({ ...contextRequest, logger: log }),
-        logger: log,
-        deadline: workflowDeadline,
-        signal: request.signal,
-      });
+      const passages = await readCompanyPage();
       if (passages) {
         companyContext = [companyPage.brief, passages]
           .filter(Boolean)
