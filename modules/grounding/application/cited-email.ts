@@ -13,6 +13,7 @@ import { escapeData, readCitedText, type CitedSentence } from "./cited-text";
 import { withoutFiller } from "./cited-answer";
 import {
   linkedinGreeting,
+  draftSafetyRule,
   safeReviewedDraftInput,
   type ReviewedFact,
 } from "./reviewed-draft";
@@ -301,8 +302,15 @@ export function checkEmail(
       judged: CitedSentence[];
       /** A pointer was sent without the label the writer gave it. */
       unlabelled: boolean;
+      /** The rule behind each pointer left out of a message that was still sent. */
+      droppedPointers: string[];
     }
-  | { failure: EmailFailure; fixes: AnswerFix[] } {
+  | {
+      failure: EmailFailure;
+      /** The fixed name of the rule that fired, for the decision record only. */
+      detail?: string | undefined;
+      fixes: AnswerFix[];
+    } {
   const all = [
     ...draft.opening,
     ...draft.pointers.flatMap(({ sentences }) => sentences),
@@ -327,6 +335,7 @@ export function checkEmail(
   const fixes: AnswerFix[] = [];
   const pointers: { line: string; judged: CitedSentence }[] = [];
   let unlabelled = false;
+  const droppedPointers: string[] = [];
   // A bad pointer is dropped, not the whole message; the others stand on their own.
   for (const { requirement, sentences } of draft.pointers) {
     const first = sentences[0]!.index;
@@ -362,6 +371,8 @@ export function checkEmail(
     const problem = plainBullet ? claimProblem : (labelProblem ?? claimProblem);
     if (problem) {
       fixes.push({ sentence: first, reason: problem });
+      // The rule that dropped this pointer, by the fixed code its reason starts with.
+      droppedPointers.push(problem.slice(0, problem.indexOf(":")));
       continue;
     }
     claims.forEach((document) => used.add(document));
@@ -437,10 +448,16 @@ export function checkEmail(
     patternCount = inspectGroundedText(body, "general").fingerprintPatterns
       .length;
   } catch {
-    return whole("unsafe_output", "write plain, factual prose.");
+    return {
+      ...whole("unsafe_output", "write plain, factual prose."),
+      detail: draftSafetyRule(body),
+    };
   }
   if (!safeReviewedDraftInput(body))
-    return whole("unsafe_output", "write plain, factual prose.");
+    return {
+      ...whole("unsafe_output", "write plain, factual prose."),
+      detail: draftSafetyRule(body),
+    };
   if (claimExclusionCheck(input.excludedClaims)(body))
     return whole(
       "excluded_claim",
@@ -450,6 +467,7 @@ export function checkEmail(
     body,
     patternCount,
     unlabelled,
+    droppedPointers,
     judged: [
       ...draft.opening,
       ...pointers.map(({ judged }) => judged),

@@ -2076,6 +2076,12 @@ async function handlePost(
         ...(error instanceof LinkedinGroundingUnavailableError
           ? { reasonCodes: error.reasonCodes }
           : {}),
+        // Which validation rejected the draft: a fixed code, never draft text.
+        ...(error instanceof AtomicClaimValidationError
+          ? { validationCode: error.code }
+          : error instanceof GroundedTextSanitizationError
+            ? { validationCode: `sanitizer:${error.rule}` }
+            : {}),
       },
       "Extension generation error",
     );

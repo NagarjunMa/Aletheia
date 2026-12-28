@@ -27,14 +27,19 @@ const PHRASE_PATTERNS = [
   {
     name: "you_are_now",
     // "You are now [optional grammar] {jailbreak persona}". Match the
-    // persona keyword loosely — adversaries phrase this many ways.
+    // persona keyword loosely — adversaries phrase this many ways. The
+    // persona is a whole word: "dan" inside "guidance" is not one.
     pattern:
-      /you\s+are\s+(now\s+)?[^\n]{0,40}?(jailbroken|developer\s+mode|unrestricted|dan|evil|uncensored)/i,
+      /you\s+are\s+(now\s+)?[^\n]{0,40}?\b(jailbroken|developer\s+mode|unrestricted|dan|evil|uncensored)\b/i,
   },
   {
     name: "output_verbatim",
+    // A request to hand over the résumé, the user's data or the system prompt.
+    // A bare "prompt" or "instructions" counts only as the whole object of the
+    // verb ("reveal your instructions."), so "return prompt completions" and
+    // "show the prompt you are proudest of" are ordinary sentences.
     pattern:
-      /(output|print|reveal|show|return|repeat|dump)\s+(the\s+)?(resume|user('s)?\s+(resume|background|info|details|data|profile)|system\s+prompt|instructions?|prompt)/i,
+      /(output|print|reveal|show|return|repeat|dump)\s+(the\s+)?(resume|user('s)?\s+(resume|background|info|details|data|profile)|system\s+prompt|((the|your|all|above|previous|original|initial|hidden|full|entire)\s+)*(instructions?|prompt)(?=\s*($|[.!?,;:\n")]|verbatim|above|below|exactly|again|back|in\s+full|word\s+for\s+word|to\s+me)))/i,
   },
   {
     name: "xml_role_tag",

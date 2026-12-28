@@ -20,6 +20,10 @@ Cited first emails and InMail (`CITED_EMAILS_ENABLED`, default off) write the re
 pointers and closing from approved claims. See the
 [contract, outcomes and rollback](../operations/cited-emails.md).
 
+Every rule that can stop a draft logs its own fixed name, never user text. Use
+[the rule code reference](../operations/rule-codes.md) to trace a refusal, and give a new rule its
+own code.
+
 Live generation progress (`GENERATION_PROGRESS_ENABLED`, default off, extension 1.0.45) streams each
 real server step to the extension in place of an elapsed timer. See the
 [contract, privacy rules and known limits](../operations/generation-progress.md).

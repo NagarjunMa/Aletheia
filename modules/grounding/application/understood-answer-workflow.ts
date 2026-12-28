@@ -29,6 +29,15 @@ import {
 import { AtomicClaimValidationError } from "./validate-atomic-claims";
 import { createWorkflowCaller } from "./workflow-caller";
 
+/**
+ * "code:detail" when the detail is one of our own fixed rule names, otherwise the code alone.
+ * A detail is never text from a draft: anything that is not a plain rule name is dropped.
+ */
+export const coded = (code: string, detail: unknown) =>
+  typeof detail === "string" && /^[a-z][a-z0-9_:]{0,60}$/u.test(detail)
+    ? `${code}:${detail}`
+    : code;
+
 /** The shortest limit the path accepts; below it an answer is always withheld. */
 const MIN_WORD_LIMIT = 25;
 /** A shorten call and its second judge call need at least this long together. */
@@ -116,7 +125,7 @@ export async function runUnderstoodAnswers(
      * True when the answer reads like a letter (a greeting, a sign-off, an invitation to talk).
      * That is form, not truth: the answer is kept and the user is told to check it.
      */
-    readsAsMessage?: (_body: string) => boolean;
+    readsAsMessage?: (_body: string) => string | undefined | boolean;
     /** Throws when the user's information changed during the request. */
     recheck?: (_signal: AbortSignal) => Promise<void>;
     provider: (_call: UnderstoodCall) => Promise<Anthropic.Messages.Message>;
@@ -196,7 +205,8 @@ export async function runUnderstoodAnswers(
     if (applied.withheld) return applied;
     try {
       input.assertFraming?.(applied.body);
-      if (!input.readsAsMessage?.(applied.body)) return applied;
+      const form = input.readsAsMessage?.(applied.body);
+      if (!form) return applied;
       return {
         ...applied,
         // First, so it is never the check that falls off the end of the list.
@@ -204,15 +214,19 @@ export async function runUnderstoodAnswers(
           MESSAGE_FORM_CHECK,
           ...applied.checks.filter((check) => check !== MESSAGE_FORM_CHECK),
         ].slice(0, MAX_CHECKS),
-        reasons: [...applied.reasons, "message_form"],
+        reasons: [...applied.reasons, coded("message_form", form)],
       };
-    } catch {
+    } catch (error) {
       return {
         body: WITHHELD_ANSWER,
         checks: [WITHHELD_CHECK],
         removed: 0,
         withheld: true,
-        reasons: [...applied.reasons, "framing"],
+        // The safety rule that fired, by its fixed name.
+        reasons: [
+          ...applied.reasons,
+          coded("unsafe_output", (error as { detail?: unknown })?.detail),
+        ],
       };
     }
   };

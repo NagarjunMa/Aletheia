@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { AtomicClaimValidationError } from "@/modules/grounding/application/validate-atomic-claims";
 import type { YcGroundingContext } from "../domain/yc-grounding.types";
-import { validateYcApplicationOutput } from "./validate-yc-application-output";
+import {
+  applicationFramingKind,
+  assertApplicationAnswerFraming,
+  validateYcApplicationOutput,
+} from "./validate-yc-application-output";
 
 const evidenceId = "evidence:11111111-1111-4111-8111-111111111111";
 
@@ -187,6 +191,23 @@ describe("validateYcApplicationOutput", () => {
       ).toThrow(/excluded claim/iu);
     },
   );
+
+  it.each([
+    ["Hi Alex, I built the checks.", "greeting_start"],
+    ["I built the checks.\nBest,\nDana", "sign_off"],
+    ["I would love to schedule a call.", "invitation_to_talk"],
+    ["I am the perfect candidate for this role.", "candidate_superlative"],
+    ["I built the checks in SQL.", undefined],
+  ])("names the letter-form pattern in: %s", (body, kind) => {
+    expect(applicationFramingKind(body)).toBe(kind);
+    let detail: string | undefined;
+    try {
+      assertApplicationAnswerFraming(body);
+    } catch (error) {
+      detail = (error as { detail?: string }).detail;
+    }
+    expect(detail).toBe(kind);
+  });
 
   it.each([
     "Hi Alex,",

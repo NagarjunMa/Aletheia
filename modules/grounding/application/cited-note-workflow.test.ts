@@ -660,6 +660,46 @@ describe("dropUncited", () => {
   });
 });
 
+describe("decision records name the rule that fired", () => {
+  const codesOf = (info: ReturnType<typeof vi.fn>) =>
+    info.mock.calls.flatMap(
+      ([fields]) => (fields as { reasonCodes?: string[] }).reasonCodes ?? [],
+    );
+
+  it("names the safety rule behind an unsafe note, never its text", async () => {
+    const rude = draft(
+      {
+        text: "Your damn good Kafka pipelines caught my eye.",
+        cite: REQUIREMENT,
+      },
+      claimLine(KAFKA_SHORT),
+    );
+    const { result, info } = run([rude, rude]);
+    await expect(result).rejects.toBeInstanceOf(AtomicClaimValidationError);
+    expect(codesOf(info)).toContain("unsafe_output:sanitizer:profanity");
+    expect(JSON.stringify(info.mock.calls)).not.toContain("damn");
+  });
+
+  it("records that the server removed a sentence it read as a commitment", async () => {
+    const { result, info } = run([
+      draft(reference, claimLine(KAFKA_SHORT), {
+        text: "I will send my portfolio tomorrow.",
+        cite: REQUIREMENT,
+      }),
+      verdict(),
+    ]);
+    const { body } = (await result).drafts[0]!;
+    expect(body).not.toContain("portfolio");
+    expect(codesOf(info)).toContain("framing_stripped");
+  });
+
+  it("does not add the code when nothing was removed", async () => {
+    const { result, info } = run([faithful, verdict()]);
+    await result;
+    expect(codesOf(info)).not.toContain("framing_stripped");
+  });
+});
+
 describe("a note from the company's own website text", () => {
   const COMPANY =
     "Northwind\nNorthwind streams ticket scans to venues in real time.";

@@ -35,6 +35,7 @@ import {
   reviewedWorkflowEnabled,
 } from "./reviewed-generation-workflow";
 import { AtomicClaimValidationError } from "./validate-atomic-claims";
+import { coded } from "./understood-answer-workflow";
 import { createWorkflowCaller } from "./workflow-caller";
 
 export const CITED_NOTE_VERSION = "cited-note-2";
@@ -186,6 +187,10 @@ export async function runCitedNote(
       sentences: kept,
       checked: checkNote(kept, documents, note, Boolean(revision)),
       uncitedDropped: sentences.length < framed.length,
+      // The server removed or cut a sentence that read like a greeting, closing or commitment.
+      framingStripped:
+        framed.length < parsed.length ||
+        framed.some(({ text }, index) => text !== parsed[index]?.text),
     };
   }
 
@@ -281,7 +286,10 @@ export async function runCitedNote(
   let faithful: Draft | undefined;
   const first = await write();
   if ("failure" in first.checked) {
-    record("rewrite", [first.checked.failure]);
+    record("rewrite", [
+      coded(first.checked.failure, first.checked.detail),
+      ...(first.framingStripped ? ["framing_stripped"] : []),
+    ]);
     revision = {
       previous: first.sentences.map(({ text }) => text),
       fixes: first.checked.fixes,
@@ -290,7 +298,10 @@ export async function runCitedNote(
     const draft: Draft = { ...first.checked, sentences: first.sentences };
     const decision = await judge(first.sentences, false);
     if (decision.outcome === "release") {
-      return release(draft, decision.advisories);
+      return release(draft, [
+        ...decision.advisories,
+        ...(first.framingStripped ? ["framing_stripped"] : []),
+      ]);
     }
     if (decision.outcome === "improve") faithful = draft;
     record("rewrite", [
@@ -315,7 +326,10 @@ export async function runCitedNote(
   try {
     const second = await write(revision, until);
     if ("failure" in second.checked) {
-      record("reject", [second.checked.failure]);
+      record("reject", [
+        coded(second.checked.failure, second.checked.detail),
+        ...(second.framingStripped ? ["framing_stripped"] : []),
+      ]);
       throw rejection(second.checked.failure);
     }
     // A rewrite is always judged: the first verdict says nothing about new wording.
@@ -330,6 +344,7 @@ export async function runCitedNote(
     return await release({ ...second.checked, sentences: second.sentences }, [
       ...decision.advisories,
       ...(second.uncitedDropped ? ["uncited_dropped"] : []),
+      ...(second.framingStripped ? ["framing_stripped"] : []),
     ]);
   } catch (error) {
     // The rewrite was optional, so any failure in it falls back to the faithful first draft.

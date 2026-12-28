@@ -15,7 +15,6 @@ import {
   type RewriteReason,
 } from "@/lib/generation-progress";
 import type { ObserveReviewedCheck } from "@/lib/generation-timing";
-import { inspectGroundedText } from "@/lib/ai/sanitizer";
 import { LEGACY_EXTENSION_VERSION } from "@/lib/extension-contract";
 import {
   REVIEWED_WORKFLOW_VERSION,
@@ -30,7 +29,7 @@ import {
   ReviewedContextTooLargeError,
   ReviewedDraftGap,
   REVIEWED_DRAFT_PROMPT_VERSION,
-  safeReviewedDraftInput,
+  draftSafetyRule,
   validateReviewedDraft,
 } from "@/modules/grounding/application/reviewed-draft";
 import {
@@ -134,6 +133,7 @@ import {
   YcApplicationOutputSanitizationError,
 } from "./sanitize-yc-application-output";
 import {
+  applicationFramingKind,
   assertApplicationAnswerFraming,
   validateYcApplicationOutput,
   YcApplicationOutputValidationError,
@@ -257,24 +257,21 @@ class UnderstoodAnswersWithheld extends Error {
   }
 }
 
-/** Safety checks for an understood answer; a failure withholds that answer only. */
+/**
+ * Safety checks for an understood answer; a failure withholds that answer only. The error
+ * carries the fixed name of the rule that fired.
+ */
 function assertUnderstoodAnswerSafe(body: string) {
-  inspectGroundedText(body, "general");
-  if (!safeReviewedDraftInput(body)) throw new Error("unsafe output");
+  const rule = draftSafetyRule(body);
+  if (rule) throw Object.assign(new Error("unsafe output"), { detail: rule });
 }
 
 /**
- * A greeting, sign-off or invitation to talk. Some questions ask for exactly that ("Start a
- * conversation with the team"), so an understood answer is kept and flagged, never withheld.
+ * The kind of letter form in an answer (a greeting, a sign-off, an invitation to talk), or
+ * undefined. Some questions ask for exactly that ("Start a conversation with the team"), so an
+ * understood answer is kept and flagged, never withheld.
  */
-function readsAsMessage(body: string) {
-  try {
-    assertApplicationAnswerFraming(body);
-    return false;
-  } catch {
-    return true;
-  }
-}
+const readsAsMessage = applicationFramingKind;
 
 const defaultDependencies: GenerateYcApplicationDependencies = {
   prepareGrounding: prepareYcGroundingContext,
@@ -1452,6 +1449,13 @@ export async function generateYcApplication(
           event: "yc.output_validation.failed",
           validationStage,
           validationCode,
+          // Which pattern or safety rule fired: a fixed name, never answer text.
+          ...(error instanceof YcApplicationOutputValidationError &&
+          error.detail
+            ? { validationDetail: error.detail }
+            : error instanceof GroundedTextSanitizationError
+              ? { validationDetail: `sanitizer:${error.rule}` }
+              : {}),
           ...(validationItem === undefined
             ? {}
             : { itemIndex: validationItem }),

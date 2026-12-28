@@ -6,6 +6,7 @@ import {
   type UnderstoodInput,
 } from "./understood-answer";
 import {
+  coded,
   runUnderstoodAnswers,
   understoodAnswersApply,
   type UnderstoodCall,
@@ -79,7 +80,7 @@ function run(
     admit?: () => Promise<unknown>;
     maximum?: number;
     assertFraming?: (_body: string) => void;
-    readsAsMessage?: (_body: string) => boolean;
+    readsAsMessage?: (_body: string) => string | undefined | boolean;
     observeStep?: (_phase: string) => void;
     recheck?: () => Promise<void>;
   } = {},
@@ -380,6 +381,44 @@ describe("runUnderstoodAnswers", () => {
         ),
       ),
     ).toBe(true);
+  });
+
+  it("records which letter-form pattern and which safety rule fired, by name", async () => {
+    const formed = run([answers({ q1: GOOD1, q2: GOOD2 }), passAll], {
+      readsAsMessage: (body) => (body === GOOD2 ? "greeting_start" : undefined),
+    });
+    await formed.result;
+    expect(
+      decisions(formed.info).flatMap(({ reasonCodes }) => reasonCodes),
+    ).toContain("message_form:greeting_start");
+
+    const unsafe = run([answers({ q1: GOOD1, q2: GOOD2 }), passAll], {
+      assertFraming: (body) => {
+        if (body === GOOD2)
+          throw Object.assign(new Error("unsafe"), {
+            detail: "sanitizer:profanity",
+          });
+      },
+    });
+    await unsafe.result;
+    const codes = decisions(unsafe.info).flatMap(
+      ({ reasonCodes }) => reasonCodes,
+    );
+    expect(codes).toContain("unsafe_output:sanitizer:profanity");
+    // The old shared code no longer hides a safety rejection behind "framing".
+    expect(codes).not.toContain("framing");
+  });
+
+  it("never lets draft text into a reason code", () => {
+    expect(coded("unsafe_output", "sanitizer:profanity")).toBe(
+      "unsafe_output:sanitizer:profanity",
+    );
+    expect(coded("unsafe_output", "I led the Atlas migration.")).toBe(
+      "unsafe_output",
+    );
+    expect(coded("unsafe_output", "Has Capitals")).toBe("unsafe_output");
+    expect(coded("unsafe_output", undefined)).toBe("unsafe_output");
+    expect(coded("unsafe_output", { text: "x" })).toBe("unsafe_output");
   });
 
   it("still withholds an answer that fails a safety check, message or not", async () => {

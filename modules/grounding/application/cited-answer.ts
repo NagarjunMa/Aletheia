@@ -15,7 +15,11 @@ import {
   sharedCategory,
   skillsIn,
 } from "../domain/skill-categories";
-import { safeReviewedDraftInput, type ReviewedFact } from "./reviewed-draft";
+import {
+  draftSafetyRule,
+  safeReviewedDraftInput,
+  type ReviewedFact,
+} from "./reviewed-draft";
 import { claimExclusionCheck } from "./validate-atomic-claims";
 
 /**
@@ -692,7 +696,7 @@ export function checkAnswer(
       opening?: string;
       statedGap?: string;
     }
-  | { failure: AnswerFailure; fixes: AnswerFix[] } {
+  | { failure: AnswerFailure; detail?: string; fixes: AnswerFix[] } {
   const question =
     input.questions.find((candidate) => candidate.id === id)?.question ?? "";
   // The job may name the missing skill only when the question asks about its stack.
@@ -724,8 +728,10 @@ export function checkAnswer(
         reason: `claim_reworded: state the claim exactly as written, joined only by and, also, then or so: ${claims.map((claim) => `"${claim}"`).join(" and ")}.`,
       })),
     };
-  const whole = (failure: AnswerFailure, reason: string) => ({
+  /** `detail` is the fixed name of the rule that fired, for the decision record only. */
+  const whole = (failure: AnswerFailure, reason: string, detail?: string) => ({
     failure,
+    ...(detail ? { detail } : {}),
     fixes: [{ reason: `${failure}: ${reason}` }],
   });
   if (gap && !opening)
@@ -779,10 +785,11 @@ export function checkAnswer(
     );
   try {
     assertFraming?.(body);
-  } catch {
+  } catch (error) {
     return whole(
       "framing",
       "remove the greeting, sign-off or outreach phrase. Return only the answer.",
+      (error as { detail?: string })?.detail,
     );
   }
   let patternCount: number;
@@ -790,10 +797,18 @@ export function checkAnswer(
     patternCount = inspectGroundedText(body, "general").fingerprintPatterns
       .length;
   } catch {
-    return whole("unsafe_output", "write plain, factual prose.");
+    return whole(
+      "unsafe_output",
+      "write plain, factual prose.",
+      draftSafetyRule(body),
+    );
   }
   if (!safeReviewedDraftInput(body))
-    return whole("unsafe_output", "write plain, factual prose.");
+    return whole(
+      "unsafe_output",
+      "write plain, factual prose.",
+      draftSafetyRule(body),
+    );
   if (claimExclusionCheck(input.excludedClaims)(body))
     return whole(
       "excluded_claim",

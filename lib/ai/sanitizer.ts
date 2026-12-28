@@ -347,32 +347,91 @@ export async function sanitizeForEmail(
 /** Fixed safe codes only; generated text must never become an error message. */
 export class GroundedTextSanitizationError extends Error {
   readonly code: "OUTPUT_ENCODING" | "OUTPUT_BLOCKED" | "OUTPUT_UNSAFE";
-  constructor(code: GroundedTextSanitizationError["code"]) {
+  /** The fixed name of the rule that fired, for logs. */
+  readonly rule: string;
+  constructor(code: GroundedTextSanitizationError["code"], rule = "unknown") {
     super("Generated output failed safety validation");
     this.code = code;
+    this.rule = rule;
     this.name = "GroundedTextSanitizationError";
   }
 }
 
 type GroundedPlatform = "linkedin" | "email" | "general";
 
+/**
+ * The safety rules for grounded text, each with a fixed name so a rejection says which one
+ * fired without logging any text. Grounded text is the user's own professional writing, so
+ * these are narrower than the legacy lists above: an attribute such as `onclick=` is unsafe,
+ * the word "onClick" is not; a SQL statement shaped like an injection is unsafe, naming
+ * INSERT INTO in a claim is not; "hell of a migration" is not profanity worth refusing.
+ */
+const GROUNDED_BLOCKED_RULES = [
+  "extremist_reference",
+  "self_harm",
+  "weapon_instructions",
+  "drug_dealing",
+  "slur",
+].map((rule, index) => ({ rule, pattern: BLOCKED_CONTENT_PATTERNS[index]! }));
+
+const GROUNDED_UNSAFE_RULES: { rule: string; pattern: RegExp }[] = [
+  { rule: "ssn", pattern: /\b\d{3}-\d{2}-\d{4}\b/ },
+  { rule: "card_number", pattern: /\b\d{16}\b/ },
+  { rule: "script_tag", pattern: /<\/?script\b[^>]*>/i },
+  { rule: "javascript_url", pattern: /javascript:/i },
+  { rule: "vbscript_url", pattern: /vbscript:/i },
+  { rule: "event_handler", pattern: /\bon(?:load|error|click)\s*=/i },
+  { rule: "sql_union_select", pattern: /union\s+select/i },
+  {
+    rule: "sql_drop_table",
+    pattern: /(?:;|--)\s*drop\s+table|drop\s+table\s+\w+\s*(?:;|--)/i,
+  },
+  {
+    rule: "sql_insert_into",
+    pattern: /;\s*insert\s+into|insert\s+into\s+\w+\s*(?:\(|values\b)/i,
+  },
+  { rule: "shell_rm", pattern: /\|\s*rm\s+-rf/i },
+  { rule: "shell_wget", pattern: /\|\s*wget/i },
+  { rule: "shell_curl", pattern: /\|\s*curl/i },
+  {
+    rule: "profanity",
+    pattern: /\b(damn|crap|shit|fuck|bitch|ass|bastard)\b/i,
+  },
+  ...PROFANITY_PATTERNS.slice(1).map((pattern) => ({
+    rule: "profanity",
+    pattern: new RegExp(pattern.source, "i"),
+  })),
+];
+
+type GroundedViolation = {
+  code: GroundedTextSanitizationError["code"];
+  /** Which rule fired. A fixed name, never text. */
+  rule: string;
+};
+
 function groundedTextViolation(
   content: string,
   platform: GroundedPlatform,
-): GroundedTextSanitizationError["code"] | undefined {
-  if (stripSurrogates(content) !== content) return "OUTPUT_ENCODING";
-  // String.match resets global-regex state, keeping repeated attempts fail-closed.
-  if (
-    BLOCKED_CONTENT_PATTERNS.some((pattern) => Boolean(content.match(pattern)))
-  )
-    return "OUTPUT_BLOCKED";
-  if (
-    HARMFUL_PATTERNS.some((pattern) => Boolean(content.match(pattern))) ||
-    PROFANITY_PATTERNS.some((pattern) => Boolean(content.match(pattern))) ||
-    (platform !== "email" && Boolean(content.match(EMAIL_PATTERN)))
-  )
-    return "OUTPUT_UNSAFE";
+): GroundedViolation | undefined {
+  if (stripSurrogates(content) !== content)
+    return { code: "OUTPUT_ENCODING", rule: "lone_surrogate" };
+  const blocked = GROUNDED_BLOCKED_RULES.find(({ pattern }) =>
+    // String.match resets global-regex state, keeping repeated attempts fail-closed.
+    Boolean(content.match(pattern)),
+  );
+  if (blocked) return { code: "OUTPUT_BLOCKED", rule: blocked.rule };
+  const unsafe = GROUNDED_UNSAFE_RULES.find(({ pattern }) =>
+    pattern.test(content),
+  );
+  if (unsafe) return { code: "OUTPUT_UNSAFE", rule: unsafe.rule };
+  if (platform !== "email" && Boolean(content.match(EMAIL_PATTERN)))
+    return { code: "OUTPUT_UNSAFE", rule: "email_address" };
   return undefined;
+}
+
+/** The name of the safety rule this text breaks, or undefined. Never the text itself. */
+export function groundedTextRule(content: string, platform: GroundedPlatform) {
+  return groundedTextViolation(content, platform)?.rule;
 }
 
 /** Candidate preflight uses the same safety rules without reporting draft failures. */
@@ -388,13 +447,18 @@ export function inspectGroundedText(
   content: string,
   platform: GroundedPlatform,
 ): { fingerprintPatterns: string[] } {
-  const errorCode = groundedTextViolation(content, platform);
-  if (errorCode) {
+  const violation = groundedTextViolation(content, platform);
+  if (violation) {
     log.warn(
-      { event: "grounded_output.rejected", errorCode, platform },
+      {
+        event: "grounded_output.rejected",
+        errorCode: violation.code,
+        rule: violation.rule,
+        platform,
+      },
       "Grounded output rejected",
     );
-    throw new GroundedTextSanitizationError(errorCode);
+    throw new GroundedTextSanitizationError(violation.code, violation.rule);
   }
   const fingerprintPatterns = detectAIFingerprints(
     content,
