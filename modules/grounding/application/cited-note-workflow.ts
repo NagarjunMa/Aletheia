@@ -13,6 +13,7 @@ import {
   noteHasPost,
   noteJudgeSystem,
   noteJudgeTool,
+  NOTE_PLACEHOLDER,
   recipientDigestHasWork,
   parseCitedSentences,
   parseJudgement,
@@ -62,6 +63,8 @@ export function citedNoteApplies(input: {
   post: string;
   /** The verified digest of the recipient's own words, cited in place of a post. */
   recipientDigest?: string;
+  /** What the recipient's company builds, read from the page the user linked. */
+  companyContext?: string;
   evidence: Pick<ReviewedEvidence, "claims" | "requiredRoots">;
 }) {
   return (
@@ -70,7 +73,9 @@ export function citedNoteApplies(input: {
     reviewedWorkflowEnabled("linkedin_connection") &&
     Boolean(input.evidence.claims?.length) &&
     input.evidence.requiredRoots.length < 2 &&
-    (noteHasPost(input.post) || recipientDigestHasWork(input.recipientDigest))
+    (noteHasPost(input.post) ||
+      recipientDigestHasWork(input.recipientDigest) ||
+      Boolean(input.companyContext?.trim()))
   );
 }
 
@@ -99,6 +104,7 @@ export async function runCitedNote(
     recipientDigest?: string;
     recipientFirstName?: string;
     recipientContext?: string;
+    companyContext?: string;
     connectionNoteLimit: LinkedinConnectionNoteLimit;
     intent: string;
     evidence: ReviewedEvidence;
@@ -121,6 +127,7 @@ export async function runCitedNote(
     ...(input.recipientContext
       ? { recipientContext: input.recipientContext }
       : {}),
+    ...(input.companyContext ? { companyContext: input.companyContext } : {}),
     limit: input.connectionNoteLimit,
     intent: input.intent,
     excludedClaims: input.evidence.excludedClaims,
@@ -191,7 +198,7 @@ export async function runCitedNote(
       (options) =>
         input.provider({
           ...options,
-          system: noteJudgeSystem(note.post),
+          system: noteJudgeSystem(note.post, note.companyContext),
           content: judgePrompt(sentences, documents, note.post),
           tool: noteJudgeTool,
           maxTokens: JUDGE_MAX_TOKENS,
@@ -237,7 +244,11 @@ export async function runCitedNote(
       input.evidence.recheck(usedSources, [body], caller.signal),
     );
     caller.remaining();
-    record("release", reasonCodes);
+    record("release", [
+      ...reasonCodes,
+      ...(note.companyContext ? ["company_context"] : []),
+      ...(body.includes(NOTE_PLACEHOLDER) ? ["placeholder_added"] : []),
+    ]);
     return {
       drafts: [
         {

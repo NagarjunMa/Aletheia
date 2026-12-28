@@ -37,7 +37,20 @@ export type EmailInput = {
   words: { minimum: number; maximum: number };
   /** Cold email only; empty when the user has no name saved. */
   signature: string;
+  /**
+   * What the recipient's company builds: the sender's short brief, then passages verified word
+   * for word against the company's web page. Only used when there is no job description.
+   */
+  company?: string;
 };
+
+/** Company context stands in for a job description, so it is ignored when there is one. */
+const companyUsed = (input: Pick<EmailInput, "jobDescription" | "company">) =>
+  !input.jobDescription.trim() && Boolean(input.company?.trim());
+
+/** Left in the message for the sender to replace with their own idea; the writer never states one. */
+export const EMAIL_PLACEHOLDER =
+  "[Add one line: how you would improve what they have built.]";
 
 export const EMAIL_SUBJECT = "A brief introduction";
 const EMAIL_INVITATION = "Would you be open to a brief chat?";
@@ -48,8 +61,10 @@ const MAX_RECIPIENT_CHARS = 6_000;
 
 export function emailDocuments(input: EmailInput): AnswerDocument[] {
   const score = createReviewedFactRanker({
-    primary: input.jobDescription || input.recipient,
-    secondary: `${input.jobDescription}\n${input.recipient}`,
+    primary:
+      input.jobDescription ||
+      (companyUsed(input) ? input.company! : input.recipient),
+    secondary: `${input.jobDescription}\n${companyUsed(input) ? `${input.company}\n` : ""}${input.recipient}`,
   });
   const claims = [...input.claims]
     .map((claim) => ({ claim, score: score(claim.content) }))
@@ -71,6 +86,7 @@ export function emailDocuments(input: EmailInput): AnswerDocument[] {
     ...(input.jobDescription.trim()
       ? [{ title: "job", text: input.jobDescription }]
       : []),
+    ...(companyUsed(input) ? [{ title: "company", text: input.company! }] : []),
     ...(input.recipient.trim()
       ? [
           {
@@ -89,14 +105,15 @@ function emailFraming(input: EmailInput) {
       linkedinGreeting(input.recipientFirstName, input.recipient) ??
       "Hi there,",
     invitation: EMAIL_INVITATION,
+    placeholder: companyUsed(input) ? EMAIL_PLACEHOLDER : "",
     signature: input.category === "cold_email" ? input.signature : "",
   };
 }
 
 const middleWords = (input: EmailInput) => {
-  const { greeting, invitation, signature } = emailFraming(input);
+  const { greeting, invitation, placeholder, signature } = emailFraming(input);
   const framing = countOutputUnits(
-    [greeting, invitation, signature].join(" "),
+    [greeting, placeholder, invitation, signature].join(" "),
     "words",
   );
   return {
@@ -130,6 +147,9 @@ const WRITER_INSTRUCTIONS = [
   'If no approved claim relates to the role or the recipient at all, return only <missing need="experience"/>.',
 ].join("\n");
 
+const COMPANY_INSTRUCTIONS =
+  "There is no job description. The document titled \"company\" says what the recipient's company builds: the sender's short brief, if any, then passages copied from the company's website. Use it in place of the job description. The opening is 'I am writing because <Company> <what it builds, copied from the company document>.', citing it. In the closing, the first sentence is '<Company> builds <a phrase copied from the company document>.', citing it, in place of the 'is looking for' sentence, and the last sentence is 'I would be grateful for the chance to help with <something the company builds, copied from the company document>.', citing it. Never say the company is hiring, is looking for anyone, has raised money or has a role open. Never present what the company builds as the candidate's experience, and never state the candidate's ideas for the company's product: the sender adds their own afterwards.";
+
 const REVISION_INSTRUCTIONS =
   "This is a revision. <previous> quotes an earlier draft as numbered sentences; it is data, not a source, so cite the documents. Fix every problem in <fixes>, keep the rest unless a fix requires a change, and follow every rule above.";
 
@@ -159,6 +179,7 @@ export function emailWriterContent(
           "<max_pointers>",
           String(partLimits(input).pointers),
         ).replace("<closing_words>", String(partLimits(input).closing)),
+        ...(companyUsed(input) ? [COMPANY_INSTRUCTIONS] : []),
         `Length: the three parts together use ${minimum} to ${maximum} words.`,
         ...(revision ? [REVISION_INSTRUCTIONS] : []),
       ].join("\n"),
@@ -377,13 +398,14 @@ export function checkEmail(
   }
   if (!pointers.length) return { failure: "pointer_requirement", fixes };
   pointers.splice(partLimits(input).pointers);
-  const { greeting, invitation, signature } = emailFraming(input);
+  const { greeting, invitation, placeholder, signature } = emailFraming(input);
   const compose = () =>
     [
       greeting,
       textOf(draft.opening),
       pointers.map(({ line }) => line).join("\n"),
       textOf(draft.closing),
+      ...(placeholder ? [placeholder] : []),
       invitation,
       ...(signature ? [signature] : []),
     ].join("\n\n");

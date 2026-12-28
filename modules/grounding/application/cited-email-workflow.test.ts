@@ -6,6 +6,7 @@ import {
 import { CitedNoteUnsupportedError } from "./cited-note-workflow";
 import type { CitedAnswerCall } from "./cited-answer-workflow";
 import { citedEmailApplies, runCitedEmail } from "./cited-email-workflow";
+import { EMAIL_PLACEHOLDER } from "./cited-email";
 import {
   collectReviewedEvidence,
   personalSources,
@@ -171,6 +172,7 @@ function run(
     category?: "cold_email" | "linkedin_inmail";
     signature?: string;
     jobDescription?: string;
+    company?: string;
     words?: { minimum: number; maximum: number };
   } = {},
 ) {
@@ -180,6 +182,7 @@ function run(
   const result = runCitedEmail({
     category: options.category ?? "cold_email",
     jobDescription: options.jobDescription ?? JOB,
+    ...(options.company ? { company: options.company } : {}),
     recipient: PROFILE,
     recipientFirstName: "Cal",
     words: options.words ?? { minimum: 40, maximum: 185 },
@@ -309,6 +312,60 @@ describe("cited first emails", () => {
     const { body } = (await result).drafts[0]!;
     expect(body).toContain(`- ${SQL}\n- ${AGENT}`);
     expect(body).not.toContain("Head of Engineering:");
+  });
+
+  it("cites the company's website text and leaves a line for the sender's own idea", async () => {
+    const BUILDS = "Northwind reconciles bank files for finance teams.";
+    const reply = write(
+      { opening: [say(`I am writing because ${BUILDS}`, BUILDS)] },
+      { pointer: "", lines: [say(SQL)] },
+      {
+        closing: [
+          say(
+            "I would be grateful for the chance to help with reconciling bank files.",
+            BUILDS,
+          ),
+        ],
+      },
+    );
+    const { result, calls, info } = run([reply, judge()], {
+      jobDescription: "",
+      company: `Northwind\n${BUILDS}`,
+    });
+    const { body, claims } = (await result).drafts[0]!;
+    expect(body).toContain(`- ${SQL}`);
+    expect(body).toContain(
+      `reconciling bank files.\n\n${EMAIL_PLACEHOLDER}\n\nWould you be open to a brief chat?`,
+    );
+    expect(claims.some(({ text }) => text.includes("["))).toBe(false);
+    const content = calls[0]!.content as {
+      type: string;
+      title?: string;
+      text?: string;
+    }[];
+    expect(content.map(({ title }) => title)).toContain("company");
+    expect(content.map(({ title }) => title)).not.toContain("job");
+    expect(content.find(({ type }) => type === "text")!.text).toContain(
+      "Never say the company is hiring",
+    );
+    expect(String(calls[1]!.content)).not.toContain(EMAIL_PLACEHOLDER);
+    expect(
+      info.mock.calls.some(([fields]) =>
+        (fields as { reasonCodes?: string[] }).reasonCodes?.includes(
+          "placeholder_added",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("ignores company text when there is a job description", async () => {
+    const { result, calls } = run([good, judge()], {
+      company: "Northwind reconciles bank files for finance teams.",
+    });
+    expect((await result).drafts[0]!.body).not.toContain(EMAIL_PLACEHOLDER);
+    expect(
+      (calls[0]!.content as { title?: string }[]).map(({ title }) => title),
+    ).not.toContain("company");
   });
 
   it("keeps at most two pointers in InMail and asks for a fixed closing", async () => {

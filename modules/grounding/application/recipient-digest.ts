@@ -55,7 +55,8 @@ export const recipientDigestSchema = z.strictObject({
 });
 export type RecipientDigest = z.infer<typeof recipientDigestSchema>;
 
-function strictToolSchema(schema: z.ZodType) {
+/** A strict tool schema checks shape only, so the bounds are removed and enforced by the server. */
+export function strictToolSchema(schema: z.ZodType) {
   const result = z.toJSONSchema(schema, {
     target: "draft-7",
     override: ({ jsonSchema }) => {
@@ -88,13 +89,14 @@ const SYSTEM_PROMPT = [
   "postPhrases: at most 8 phrases of 2 to 6 words copied from the post, each naming a specific topic, for example operational toil or on-call. Never take post phrases from the profile.",
 ].join("\n");
 
-/** Escape role markers and the digest's own data tags. */
-function escapeData(value: string) {
+/** Escape role markers and the named data tags (for example "profile|post"). */
+export function escapeDataTags(value: string, tags: string) {
   return escapeForXmlTag(value).replace(
-    /<\s*(\/?)\s*(profile|post)\s*>/giu,
+    new RegExp(`<\\s*(\\/?)\\s*(${tags})\\s*>`, "giu"),
     "&lt;$1$2&gt;",
   );
 }
+const escapeData = (value: string) => escapeDataTags(value, "profile|post");
 
 type DigestRequest = {
   system: string;
