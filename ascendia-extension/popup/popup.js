@@ -36,8 +36,10 @@ import {
 } from "./popup-core.js";
 import { createExtensionLogger, createOperationId } from "../lib/logger.js";
 import {
-  formatGenerationElapsed,
+  createProgressTrace,
   getGenerationProgress,
+  isProgressMessage,
+  linkedHost,
 } from "./generation-progress.js";
 import { startGenerationOrb } from "./generation-orb.js";
 import {
@@ -57,6 +59,10 @@ const PROFILE_EXTRACTION_CONSENT_KEY = "profileExtractionConsent";
 let profileMonitoringStarted = false;
 const log = createExtensionLogger("popup");
 let generationProgressTimer = null;
+/** The real steps the server reports for the request in flight. */
+let generationTrace = null;
+let generationTraceOperationId = null;
+let generationSucceeded = false;
 let generationProgressStartedAt = 0;
 let generationProgressPhase = "preparing";
 let generationOrb = null;
@@ -82,6 +88,7 @@ function invalidateOutreachDraft() {
   currentOutput = null;
   feedbackOutput = null;
   focusedDraftTarget = null;
+  clearGenerationTrace();
   renderGroundingStatus();
   document.getElementById("output")?.classList.add("hidden");
   document.getElementById("reject-reason")?.classList.add("hidden");
@@ -262,6 +269,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         resetMessageFocus();
         currentOutput = null;
         feedbackOutput = null;
+        clearGenerationTrace();
         popupAuthenticated = false;
         document.getElementById("output")?.classList.add("hidden");
         invalidateProfile();
@@ -1084,6 +1092,7 @@ async function generateMessage() {
     );
 
     setGenerationPhase("generating");
+    generationTraceOperationId = operationId;
     const response = await sendBackgroundMessage({
       action: "generate",
       payload: messageFocus ? { ...payload, messageFocus } : payload,
@@ -1136,6 +1145,7 @@ async function generateMessage() {
               validatedResponse.answers,
             )
           : null;
+      generationSucceeded = true;
       displayOutput(validatedResponse, focusTarget, slots);
       generationCompleted = true;
       generationRequestId = isValidOperationId(response.requestId)
@@ -1466,7 +1476,15 @@ function setGeneratingState(isGenerating) {
     generateText.textContent = "Generating...";
     generationProgressStartedAt = performance.now();
     generationProgressPhase = "preparing";
-    progress?.classList.remove("hidden");
+    generationTrace = createProgressTrace({
+      host: linkedHost(document.getElementById("jdInput")?.value),
+    });
+    generationTraceOperationId = null;
+    generationSucceeded = false;
+    progress?.classList.remove("hidden", "settled");
+    const details = document.getElementById("generationTrace");
+    if (details) details.open = true;
+    renderGenerationTrace();
     updateGenerationProgress();
     clearInterval(generationProgressTimer);
     generationProgressTimer = setInterval(updateGenerationProgress, 1000);
@@ -1491,7 +1509,8 @@ function setGeneratingState(isGenerating) {
     generationProgressTimer = null;
     generationOrb?.stop();
     generationOrb = null;
-    progress?.classList.add("hidden");
+    generationTraceOperationId = null;
+    settleGenerationTrace(progress);
     updateGenerateAvailability();
   }
 }
@@ -1518,10 +1537,54 @@ function updateGenerationProgress() {
   );
   document.getElementById("generationProgressLabel").textContent =
     presentation.label;
-  document.getElementById("generationProgressHint").textContent =
-    presentation.hint;
-  document.getElementById("generationElapsed").textContent =
-    `${formatGenerationElapsed(elapsedMs)} elapsed`;
+  const hint = document.getElementById("generationProgressHint");
+  hint.textContent = presentation.hint;
+  hint.classList.toggle("hidden", !presentation.hint);
+}
+
+/** The steps belong to the draft they produced: when that draft is cleared, so are they. */
+function clearGenerationTrace() {
+  // A request in flight keeps its panel.
+  if (generationProgressTimer !== null) return;
+  generationTrace = null;
+  document.getElementById("generationProgress")?.classList.add("hidden");
+}
+
+/** One line per real server step; the newest is the one in progress. */
+function renderGenerationTrace() {
+  const list = document.getElementById("generationTraceSteps");
+  const details = document.getElementById("generationTrace");
+  if (!list || !details) return;
+  const steps = generationTrace?.steps() ?? [];
+  details.classList.toggle("empty", !steps.length);
+  // Existing lines are updated in place so only a new step animates in.
+  steps.forEach(({ label, status }, index) => {
+    const item =
+      list.children[index] ?? list.appendChild(document.createElement("li"));
+    if (item.textContent !== label) item.textContent = label;
+    item.dataset.status = status;
+  });
+  while (list.children.length > steps.length) list.lastElementChild.remove();
+}
+
+/**
+ * After the request ends the steps stay, collapsed, so the user can see what was done. With
+ * no reported step (an older server, or a request that ended early) the panel is hidden.
+ */
+function settleGenerationTrace(progress) {
+  const steps = generationTrace?.steps() ?? [];
+  if (!steps.length) {
+    progress?.classList.add("hidden");
+    return;
+  }
+  generationTrace.settle(generationSucceeded);
+  renderGenerationTrace();
+  progress?.classList.add("settled");
+  document.getElementById("generationProgressLabel").textContent =
+    generationTrace.summary();
+  document.getElementById("generationProgressHint")?.classList.add("hidden");
+  const details = document.getElementById("generationTrace");
+  if (details) details.open = false;
 }
 
 function handleCopyClick(event) {
@@ -2647,6 +2710,16 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   if (message.action === "profileUpdated") {
     void handleProfileUpdated(message.profile, sender);
   }
+  // Progress comes only from this extension's own background worker, for the request in flight.
+  if (
+    generationTrace &&
+    isProgressMessage(message, sender, {
+      runtimeId: chrome.runtime.id,
+      operationId: generationTraceOperationId,
+    }) &&
+    generationTrace.add(message.event ?? {})
+  )
+    renderGenerationTrace();
 });
 
 async function persistAuthenticationDraft(ownerId) {

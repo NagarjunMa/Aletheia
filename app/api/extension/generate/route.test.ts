@@ -2801,11 +2801,11 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
             },
           ],
         });
-        const send = () =>
+        const send = (headers: Record<string, string> = {}) =>
           POST(
             makeRequest({
               method: "POST",
-              headers: { authorization: "Bearer test" },
+              headers: { authorization: "Bearer test", ...headers },
               body: {
                 category: "linkedin_connection",
                 intent: "job_inquiry",
@@ -2975,6 +2975,101 @@ describe("LinkedIn real target preparation through the HTTP boundary", () => {
             quotaRestoration: "released",
           });
           expect(JSON.stringify(result)).not.toContain(statement);
+        });
+
+        describe("live progress", () => {
+          const asking = { accept: "application/x-ndjson, application/json" };
+          const linesOf = async (response: Response) =>
+            (await response.text())
+              .trim()
+              .split("\n")
+              .map((text) => JSON.parse(text));
+
+          it("streams each real step, then the reply, to a client that asked", async () => {
+            vi.stubEnv("GENERATION_PROGRESS_ENABLED", "true");
+            await useRealPreparation([], [claimed()]);
+            mockAnthropicCreate
+              .mockReset()
+              .mockImplementationOnce(writer)
+              .mockImplementationOnce(judge("supported"));
+            const response = await send(asking);
+            expect(response.status).toBe(200);
+            expect(response.headers.get("content-type")).toContain(
+              "application/x-ndjson",
+            );
+            const lines = await linesOf(response);
+            expect(lines.slice(0, -1)).toEqual([
+              { type: "progress", step: "write" },
+              { type: "progress", step: "check" },
+              { type: "progress", step: "confirm" },
+            ]);
+            const final = lines.at(-1);
+            expect(final).toMatchObject({ type: "result", status: 200 });
+            expect(JSON.parse(final.body).body).toBe(
+              `Hi Cal, ${opening} ${statement} Would love to connect and learn more about the role.`,
+            );
+            // Steps are codes only: no claim, name or draft text outside the reply itself.
+            expect(JSON.stringify(lines.slice(0, -1))).not.toContain(statement);
+          });
+
+          it("streams why a draft was rewritten and the real status of a refusal", async () => {
+            vi.stubEnv("GENERATION_PROGRESS_ENABLED", "true");
+            await useRealPreparation([], [claimed()]);
+            mockAnthropicCreate
+              .mockReset()
+              .mockImplementationOnce(writer)
+              .mockImplementationOnce(judge("unsupported"))
+              .mockImplementationOnce(writer)
+              .mockImplementationOnce(judge("unsupported"));
+            const response = await send(asking);
+            // The stream has already answered 200; the last line carries the refusal.
+            expect(response.status).toBe(200);
+            const lines = await linesOf(response);
+            expect(lines.slice(0, -1)).toEqual([
+              { type: "progress", step: "write" },
+              { type: "progress", step: "check" },
+              { type: "progress", step: "rewrite", reason: "unsupported" },
+              { type: "progress", step: "recheck" },
+            ]);
+            const final = lines.at(-1);
+            expect(final.status).toBe(422);
+            expect(JSON.parse(final.body)).toMatchObject({
+              success: false,
+              code: "INSUFFICIENT_GROUNDING",
+              quotaRestoration: "released",
+            });
+          });
+
+          it.each([
+            ["the flag is off", "false", asking],
+            ["the client did not ask", "true", {}],
+          ] as const)(
+            "keeps the ordinary reply when %s",
+            async (_case, flag, headers) => {
+              vi.stubEnv("GENERATION_PROGRESS_ENABLED", flag);
+              await useRealPreparation([], [claimed()]);
+              mockAnthropicCreate
+                .mockReset()
+                .mockImplementationOnce(writer)
+                .mockImplementationOnce(judge("supported"));
+              const response = await send(headers);
+              expect(response.headers.get("content-type")).toContain(
+                "application/json",
+              );
+              expect((await response.json()).success).toBe(true);
+            },
+          );
+
+          it("answers a request that ends before any step with its ordinary status", async () => {
+            vi.stubEnv("GENERATION_PROGRESS_ENABLED", "true");
+            const response = await POST(
+              makeRequest({ method: "POST", headers: asking }),
+            );
+            expect(response.status).toBe(401);
+            expect(response.headers.get("content-type")).toContain(
+              "application/json",
+            );
+          });
         });
 
         it("keeps the existing workflow when the flag is off", async () => {

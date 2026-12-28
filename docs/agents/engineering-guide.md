@@ -20,6 +20,10 @@ Cited first emails and InMail (`CITED_EMAILS_ENABLED`, default off) write the re
 pointers and closing from approved claims. See the
 [contract, outcomes and rollback](../operations/cited-emails.md).
 
+Live generation progress (`GENERATION_PROGRESS_ENABLED`, default off, extension 1.0.45) streams each
+real server step to the extension in place of an elapsed timer. See the
+[contract, privacy rules and known limits](../operations/generation-progress.md).
+
 Company context (`COMPANY_CONTEXT_ENABLED`, default off) reads the page a user links in the job
 description box and lets the cited note and first email cite what the company builds. See the
 [contract, safety bounds and known limits](../operations/company-context.md).

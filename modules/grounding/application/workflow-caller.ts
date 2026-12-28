@@ -26,6 +26,10 @@ export function createWorkflowCaller<Phase extends string>(input: {
   requestSignal?: AbortSignal;
   logger: SafeLogger;
   observeCheck?: ObserveReviewedCheck;
+  /** Told the phase of each model call just before it starts, for live progress. */
+  observeStep?: (_phase: string) => void;
+  /** Told the content-free reason codes when a draft is sent back for its one rewrite. */
+  observeRewrite?: (_reasonCodes: readonly string[]) => void;
   admit: (
     _step: number,
     _workUnits: number,
@@ -100,6 +104,7 @@ export function createWorkflowCaller<Phase extends string>(input: {
     const callSignal = AbortSignal.any([budget, AbortSignal.timeout(timeout)]);
     input.observeCheck?.("provider_response");
     phase = nextPhase;
+    input.observeStep?.(nextPhase);
     const callStarted = performance.now();
     const message = await withinBudget(callSignal, () =>
       perform({ timeout, signal: callSignal, logger: input.logger }),

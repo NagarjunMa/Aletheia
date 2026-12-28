@@ -44,6 +44,10 @@ import { normalizeMessageFocus } from "../lib/message-focus.js";
 import { sanitizeOutreachGrounding } from "../lib/outreach-grounding.js";
 import { generateWithAuthRecovery } from "./generate-auth-recovery.js";
 import {
+  PROGRESS_ACCEPT,
+  readGenerationStream,
+} from "../lib/generation-stream.js";
+import {
   createExtensionLogger,
   createOperationId,
   startExtensionTimedStage,
@@ -1042,6 +1046,7 @@ async function handleGenerateRequest(
             ...(explicit || focused ? { redirect: "error" } : {}),
             headers: {
               "Content-Type": "application/json",
+              Accept: PROGRESS_ACCEPT,
               Authorization: `Bearer ${accessToken}`,
             },
             body: JSON.stringify(requestData),
@@ -1049,6 +1054,18 @@ async function handleGenerateRequest(
           url,
           operationId,
           {
+            // Each real server step goes to the popup as it starts. Codes only.
+            onProgress: (event) => {
+              chrome.runtime
+                .sendMessage({
+                  action: "generationProgress",
+                  operationId,
+                  event,
+                })
+                .catch(() => {
+                  // The popup closed; the request continues.
+                });
+            },
             // A repeated POST may reach the model again after an ambiguous
             // network failure. The server charges every model start.
             maxAttempts: 1,
@@ -1186,14 +1203,18 @@ async function makeAPIRequest(
 
       await policy.assertBeforeAttempt?.();
 
-      const response = await fetch(url, {
-        ...options,
-        headers: getAletheiaRequestHeaders({
-          ...(options.headers || {}),
-          ...(operationId ? { "X-Aletheia-Operation-Id": operationId } : {}),
+      // A progress stream is read to its end inside the same time limit.
+      const response = await readGenerationStream(
+        await fetch(url, {
+          ...options,
+          headers: getAletheiaRequestHeaders({
+            ...(options.headers || {}),
+            ...(operationId ? { "X-Aletheia-Operation-Id": operationId } : {}),
+          }),
+          signal: controller.signal,
         }),
-        signal: controller.signal,
-      });
+        policy.onProgress,
+      );
 
       clearTimeout(timeoutId);
       const receivedId = response.headers.get("x-request-id");

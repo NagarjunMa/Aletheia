@@ -7,6 +7,7 @@ import {
   flushExtensionDiagnostics,
 } from "../lib/logger.js";
 import { serializeGenerationError } from "./generation-core.js";
+import { readGenerationStream } from "../lib/generation-stream.js";
 import { getGenerationErrorPresentation } from "../popup/popup-core.js";
 const source = readFileSync(
   new URL("./service-worker.js", import.meta.url),
@@ -61,6 +62,7 @@ describe("HTTP attempt diagnostics", () => {
           isValidOperationId,
           log: createExtensionLogger("service-worker"),
           getAletheiaRequestHeaders: (value: unknown) => value,
+          readGenerationStream,
           getSafeErrorCode: () => code,
         },
       ).catch((error: unknown) => error);
@@ -108,6 +110,7 @@ describe("HTTP attempt diagnostics", () => {
           setTimeout,
           clearTimeout,
           getAletheiaRequestHeaders: (value: unknown) => value,
+          readGenerationStream,
           getSafeErrorCode: () => code,
           fetch,
         },
@@ -125,6 +128,86 @@ describe("HTTP attempt diagnostics", () => {
       expect(fetch).toHaveBeenCalledTimes(1);
     },
   );
+  it("reads a progress stream: reports each step, then handles the real reply as usual", async () => {
+    const resetTime = Date.now() + 60_000;
+    const encoder = new TextEncoder();
+    const streamed = (lines: unknown[]) =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            for (const value of lines)
+              controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
+            controller.close();
+          },
+        }),
+        { headers: { "Content-Type": "application/x-ndjson" } },
+      );
+    const sandbox = (reply: Response) => ({
+      isValidOperationId,
+      CONFIG: {
+        DEFAULT_API_URL: "https://example.test",
+        MAX_RETRIES: 3,
+        TIMEOUT: 30_000,
+      },
+      Date,
+      Number,
+      log: { info: vi.fn(), warn: vi.fn() },
+      AbortController,
+      setTimeout,
+      clearTimeout,
+      getAletheiaRequestHeaders: (value: unknown) => value,
+      readGenerationStream,
+      getSafeErrorCode: () => "API_REQUEST_FAILED",
+      fetch: async () => reply,
+      seen: [] as string[],
+    });
+    const run = `(${fn})("/api/extension/generate", {}, null, "operation", {maxAttempts: 1, onProgress: (event) => seen.push(event.step)})`;
+    const success = sandbox(
+      streamed([
+        { type: "progress", step: "write" },
+        { type: "progress", step: "check" },
+        {
+          type: "result",
+          status: 200,
+          headers: {
+            "x-ratelimit-limit": "30",
+            "x-ratelimit-remaining": "27",
+            "x-ratelimit-reset": String(resetTime),
+          },
+          body: JSON.stringify({ success: true, body: "Hi" }),
+        },
+      ]),
+    );
+    const result = await runInNewContext(run, success);
+    expect(success.seen).toEqual(["write", "check"]);
+    expect(result).toMatchObject({
+      success: true,
+      serverQuota: { limit: 30, remaining: 27, resetTime },
+    });
+
+    // The stream answered 200, but the real status and retry guidance are in its last line.
+    const limited = sandbox(
+      streamed([
+        { type: "progress", step: "write" },
+        {
+          type: "result",
+          status: 429,
+          headers: { "retry-after": "600" },
+          body: JSON.stringify({ error: "Limit", code: "WORK_BUDGET_REACHED" }),
+        },
+      ]),
+    );
+    const failure = await runInNewContext(run, limited).catch(
+      (error: unknown) => error,
+    );
+    expect(failure).toMatchObject({
+      status: 429,
+      code: "WORK_BUDGET_REACHED",
+      retryAfterSeconds: 600,
+    });
+    expect(limited.seen).toEqual(["write"]);
+  });
+
   it("returns only validated server quota headers to the popup", async () => {
     const resetTime = Date.now() + 60_000;
     const sandbox = {
@@ -140,6 +223,7 @@ describe("HTTP attempt diagnostics", () => {
       setTimeout,
       clearTimeout,
       getAletheiaRequestHeaders: (value: unknown) => value,
+      readGenerationStream,
       getSafeErrorCode: () => "API_REQUEST_FAILED",
       fetch: async () => ({
         ok: true,
@@ -187,6 +271,7 @@ describe("HTTP attempt diagnostics", () => {
         },
         clearTimeout: vi.fn(),
         getAletheiaRequestHeaders: (v: unknown) => v,
+        readGenerationStream,
         getSafeErrorCode: () => "API_REQUEST_FAILED",
         fetch: async () => {
           time += 10;
@@ -252,6 +337,7 @@ it("does not automatically repeat a chargeable batch after an ambiguous transpor
     },
     clearTimeout,
     getAletheiaRequestHeaders: (value: unknown) => value,
+    readGenerationStream,
     getSafeErrorCode: () => "API_REQUEST_FAILED",
     fetch,
     isValidOperationId,
@@ -293,6 +379,7 @@ it("does not retry with a previous account's token after an account switch", asy
     },
     clearTimeout: vi.fn(),
     getAletheiaRequestHeaders: (value: unknown) => value,
+    readGenerationStream,
     getSafeErrorCode: () => "API_REQUEST_FAILED",
     fetch,
     isValidOperationId,
