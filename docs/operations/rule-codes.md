@@ -120,6 +120,50 @@ Both scans refused ordinary professional wording. They now match the attack, not
   statement; "hell" is no longer refused. The older rewriting sanitizer and its guardrail tests are
   unchanged.
 
+## Meaning rules: block or flag only
+
+A meaning rule is a wording rule on a path where a judge also reads the text. Each one logs
+`meaning_rule.fired` whenever it matches, with `stage` (the path), `rule` and `reason`
+(`enforced` or `flagged`), and appears under `contributing` in the request timeline as
+`meaning_rule.fired[cited_answer]:number+flagged`.
+
+`MEANING_RULES_FLAG_ONLY` is a comma-separated list of rule names, or `all`. A rule on the list
+still records its match but no longer stops or rewrites the draft; the judge decides. The default
+is empty: every rule is enforced.
+
+| Rule             | Where                                                                   | Flag only means                                                                    |
+| ---------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `letter_form`    | cited answers, reviewed workflow answers                                | The answer goes to the judge instead of a rewrite or a 502.                        |
+| `claim_reworded` | cited answers                                                           | A claim in other words goes to the judge. The email pointer still copies it whole. |
+| `number`         | understood answers, cited answers, cited notes, cited emails            | The sentence stays. An understood answer tells the user to check the number.       |
+| `judge_override` | reviewed workflow (`claim_contradicted:<name>`, eight server overrides) | The judge's "supported" stands.                                                    |
+
+Rules on a path with no judge, the safety scans, length limits, the user's excluded phrases and
+the addressee checks are never on this list. Switching one rule off can expose the next: a draft
+the override no longer stops may still be stopped by `missing_opportunity_proof`.
+
+## The stored record
+
+Vercel keeps logs for about 30 minutes. With `RULE_RECORDS_ENABLED=true` the generation route
+also stores one row per request that failed or that a rule changed, in `generation_rule_records`:
+`status`, `root_cause`, `failures`, `contributing`, `request_id`, `created_at`. It holds fixed
+names only and no user id, so a row cannot be tied to a person. The table is server-only (row
+level security, no policy) and rows older than 90 days are removed by the daily quality cleanup.
+
+How often each rule matched, and whether it was enforced:
+
+```sql
+SELECT code, count(*) FROM public.generation_rule_records, unnest(contributing) AS code
+WHERE code LIKE 'meaning_rule.fired%' GROUP BY code ORDER BY count(*) DESC;
+```
+
+What stops requests most:
+
+```sql
+SELECT root_cause, count(*) FROM public.generation_rule_records
+WHERE root_cause IS NOT NULL GROUP BY root_cause ORDER BY count(*) DESC;
+```
+
 ## Still sharing a code
 
 Not changed here; each still hides several rules behind one code:

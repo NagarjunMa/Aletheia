@@ -141,6 +141,7 @@ function contributes(entry: TraceEntry) {
   if (!entry.event || SUMMARY_EVENTS.has(entry.event) || stops(entry))
     return false;
   return (
+    entry.event === "meaning_rule.fired" ||
     entry.result === "rewrite" ||
     entry.outcome === "failure" ||
     entry.level === "warn" ||

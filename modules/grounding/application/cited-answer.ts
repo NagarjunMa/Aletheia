@@ -10,6 +10,7 @@ import {
   strictObject,
   type CitedSentence,
 } from "./cited-text";
+import { enforceMeaningRule } from "./meaning-rules";
 import {
   knownSkill,
   sharedCategory,
@@ -622,6 +623,8 @@ export function rewordedClaims(
 export function sentenceProblems(
   sentences: readonly CitedSentence[],
   documents: readonly AnswerDocument[],
+  /** The path name recorded when a meaning rule matches. */
+  path = "cited_answer",
 ): { failure: AnswerFailure; fixes: AnswerFix[] } | undefined {
   const perSentence = (
     failure: AnswerFailure,
@@ -658,7 +661,10 @@ export function sentenceProblems(
         const allowed = numbersIn(
           citations.map(({ citedText }) => citedText).join("\n"),
         );
-        return [...numbersIn(text)].some((number) => !allowed.has(number));
+        return (
+          [...numbersIn(text)].some((number) => !allowed.has(number)) &&
+          enforceMeaningRule("number", path)
+        );
       },
     )
   );
@@ -720,7 +726,8 @@ export function checkAnswer(
   const broken = sentenceProblems(sentences, documents);
   if (broken) return broken;
   const reworded = rewordedClaims(sentences, documents);
-  if (reworded.length)
+  // The judge reads every sentence against its claim, so this can be switched to flag only.
+  if (reworded.length && enforceMeaningRule("claim_reworded", "cited_answer"))
     return {
       failure: "claim_reworded",
       fixes: reworded.map(({ index, claims }) => ({
@@ -786,11 +793,13 @@ export function checkAnswer(
   try {
     assertFraming?.(body);
   } catch (error) {
-    return whole(
-      "framing",
-      "remove the greeting, sign-off or outreach phrase. Return only the answer.",
-      (error as { detail?: string })?.detail,
-    );
+    const detail = (error as { detail?: string })?.detail;
+    if (enforceMeaningRule("letter_form", "cited_answer", detail))
+      return whole(
+        "framing",
+        "remove the greeting, sign-off or outreach phrase. Return only the answer.",
+        detail,
+      );
   }
   let patternCount: number;
   try {

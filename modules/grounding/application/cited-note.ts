@@ -15,6 +15,7 @@ import {
   strictObject,
   type CitedSentence,
 } from "./cited-text";
+import { enforceMeaningRule } from "./meaning-rules";
 import { assertGroundedBodyLimit } from "./finalize-grounded-output";
 import {
   composeLinkedinNote,
@@ -544,7 +545,10 @@ export function checkNote(
         const allowed = numbersIn(
           citations.map(({ citedText }) => citedText).join("\n"),
         );
-        return [...numbersIn(text)].some((number) => !allowed.has(number));
+        return (
+          [...numbersIn(text)].some((number) => !allowed.has(number)) &&
+          enforceMeaningRule("number", "cited_note")
+        );
       },
     );
   if (broken) return broken;

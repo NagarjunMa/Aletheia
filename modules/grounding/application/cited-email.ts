@@ -316,7 +316,7 @@ export function checkEmail(
     ...draft.pointers.flatMap(({ sentences }) => sentences),
     ...draft.closing,
   ];
-  const broken = sentenceProblems(all, documents);
+  const broken = sentenceProblems(all, documents, "cited_email");
   if (broken) return broken;
   const whole = (failure: EmailFailure, reason: string, sentence?: number) => ({
     failure,

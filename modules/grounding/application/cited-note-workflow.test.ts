@@ -281,6 +281,25 @@ describe("cited LinkedIn note", () => {
     expect(calls.every(({ tool }) => !tool)).toBe(true);
   });
 
+  it("sends an uncited number to the judge when the number rule is flag only", async () => {
+    vi.stubEnv("MEANING_RULES_FLAG_ONLY", "number");
+    const reply = draft(reference, {
+      text: "I cut load time by 80%.",
+      cite: LOADS,
+    } as Line);
+    const { result, calls } = run([reply, verdict()], {
+      evidence: evidenceOf([
+        { statement: KAFKA, short: KAFKA_SHORT },
+        { statement: LOADS },
+      ]),
+    });
+    const body = (await result.finally(() => vi.unstubAllEnvs())).drafts[0]!
+      .body;
+    expect(body).toContain("I cut load time by 80%.");
+    // One writer call and one judge call: no rewrite was asked for.
+    expect(calls).toHaveLength(2);
+  });
+
   it("removes a sentence with no source from the rewrite and sends the rest", async () => {
     const invented = "I also ran the payments team.";
     const { result, calls, info } = run([

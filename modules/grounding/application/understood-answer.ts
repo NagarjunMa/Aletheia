@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { SectionEntry } from "@/lib/ai/career-section";
 import { containsExcludedClaim } from "@/modules/grounding/domain/excluded-claims";
 import { escapeAttribute, escapeData, numbersIn } from "./cited-text";
+import { enforceMeaningRule } from "./meaning-rules";
 import { safeReviewedDraftInput } from "./reviewed-draft";
 
 export const UNDERSTOOD_ANSWER_VERSION = "understood-answer-3";
@@ -325,6 +326,8 @@ export const WITHHELD_ANSWER =
 
 const REMOVED_NUMBER_CHECK =
   "A sentence was removed because it has a number that is not in your information.";
+const UNKNOWN_NUMBER_CHECK =
+  "Check the numbers in this answer: one is not in your information.";
 const BRACKET_CHECK = "Fill in or remove the text in square brackets.";
 
 export const answerWords = (text: string) =>
@@ -441,11 +444,18 @@ export function applyReview(
     if (number.includes(".")) allowed.add(number.split(".")[0]!);
   if (context.today) allowed.add(context.today.slice(0, 4));
   let numberRemovals = 0;
+  let numberFlagged = false;
   for (const sentence of sentencesOf(body)) {
     const unknown = [...numbersIn(withoutBrackets(sentence))].some(
       (number) => !allowed.has(number),
     );
     if (!unknown) continue;
+    // The judge passed this sentence. Flag only: it stays, and the user is told to check it.
+    if (!enforceMeaningRule("number", "understood_answer")) {
+      numberFlagged = true;
+      note("number_flagged");
+      continue;
+    }
     const next = removeText(body, sentence);
     if (next === null) return withhold("number_unlocated");
     body = next;
@@ -480,6 +490,7 @@ export function applyReview(
             ];
   const first = [
     ...removal,
+    ...(numberFlagged ? [UNKNOWN_NUMBER_CHECK] : []),
     ...(/\[[^\]]+\]/u.test(body) ? [BRACKET_CHECK] : []),
   ];
   const room = MAX_CHECKS - first.length;

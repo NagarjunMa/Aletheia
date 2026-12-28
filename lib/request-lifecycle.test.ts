@@ -8,6 +8,11 @@ const requestLogger = vi.hoisted(() => ({
 const createRequestLogger = vi.hoisted(() => vi.fn(() => requestLogger));
 
 vi.mock("@/lib/logger", () => ({ createRequestLogger }));
+const saveRuleRecord = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("@/lib/rule-records", () => ({
+  ruleRecordsEnabled: () => process.env.RULE_RECORDS_ENABLED === "true",
+  saveRuleRecord,
+}));
 
 import { withRequestLifecycle } from "./request-lifecycle";
 
@@ -75,5 +80,30 @@ describe("withRequestLifecycle", () => {
       }),
       "Request failed unexpectedly",
     );
+  });
+
+  describe("the stored rule record", () => {
+    const failing = (module: string) =>
+      withRequestLifecycle(module, makeRequest(), async () =>
+        NextResponse.json({ success: false }, { status: 502 }),
+      );
+    beforeEach(() => saveRuleRecord.mockClear());
+
+    it("is not written unless it is switched on", async () => {
+      await failing("generate-route");
+      expect(saveRuleRecord).not.toHaveBeenCalled();
+    });
+
+    it("is written for the generation route only", async () => {
+      vi.stubEnv("RULE_RECORDS_ENABLED", "true");
+      await failing("settings-api");
+      expect(saveRuleRecord).not.toHaveBeenCalled();
+      await failing("generate-route");
+      vi.unstubAllEnvs();
+      expect(saveRuleRecord).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ failures: [], contributing: [] }),
+        502,
+      );
+    });
   });
 });

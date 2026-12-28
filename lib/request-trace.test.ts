@@ -148,6 +148,25 @@ describe("request trace", () => {
     expect(serialised).not.toContain("private sentence");
   });
 
+  it("lists every meaning rule that matched, enforced or only flagged, as contributing", async () => {
+    const summary = await runWithRequestTrace(async () => {
+      const log = createLogger("meaning-rules");
+      for (const reason of ["enforced", "flagged"])
+        log.info({
+          event: "meaning_rule.fired",
+          stage: "cited_answer",
+          rule: "number",
+          reason,
+        });
+      return requestTraceSummary()!;
+    });
+    expect(summary.failures).toEqual([]);
+    expect(summary.contributing).toEqual([
+      "meaning_rule.fired[cited_answer]:number+enforced",
+      "meaning_rule.fired[cited_answer]:number+flagged",
+    ]);
+  });
+
   it("gives a successful request no root cause even when a draft was refused and rewritten", async () => {
     const lines = await runWithRequestTrace(async () => {
       const log = createLogger("generate-route");

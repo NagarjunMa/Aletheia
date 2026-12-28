@@ -1,13 +1,16 @@
-import { type NextRequest } from "next/server";
+import { after, type NextRequest } from "next/server";
 import { createRequestLogger, type SafeLogger } from "@/lib/logger";
 import {
   requestTraceLines,
   requestTraceSummary,
   runWithRequestTrace,
 } from "@/lib/request-trace";
+import { ruleRecordsEnabled, saveRuleRecord } from "@/lib/rule-records";
 
 /** A fixed code naming what stopped a failed request. Never user text. */
 export const CAUSE_HEADER = "X-Aletheia-Cause";
+/** The only route whose rule codes are stored: note, email and answer generation. */
+const RECORDED_MODULE = "generate-route";
 
 /**
  * Records one safe request start event and exactly one terminal outcome while
@@ -30,6 +33,15 @@ export async function withRequestLifecycle<TResponse extends Response>(
       try {
         for (const line of requestTraceLines(status))
           log.info(line, "Request trace");
+        // Vercel keeps logs for minutes; the generation route also keeps its codes in a table.
+        const summary = requestTraceSummary();
+        if (module === RECORDED_MODULE && summary && ruleRecordsEnabled())
+          try {
+            after(() => saveRuleRecord(summary, status));
+          } catch {
+            // Outside a request scope there is nothing to defer to.
+            void saveRuleRecord(summary, status);
+          }
       } catch {
         // Nothing to do: the request's own outcome is already recorded.
       }

@@ -25,6 +25,10 @@ Every request records its own ordered timeline and states the first event that s
 name, never user text. Use [the tracing reference](../operations/rule-codes.md) to find a root
 cause, and give each new stage and rule its own code.
 
+Meaning rules (`MEANING_RULES_FLAG_ONLY`, default none) can be switched from blocking to flag only
+one by one, and `RULE_RECORDS_ENABLED` (default off) keeps each request's rule codes in
+`generation_rule_records`. Its migration is not applied. See the same reference.
+
 Live generation progress (`GENERATION_PROGRESS_ENABLED`, default off, extension 1.0.45) streams each
 real server step to the extension in place of an elapsed timer. See the
 [contract, privacy rules and known limits](../operations/generation-progress.md).

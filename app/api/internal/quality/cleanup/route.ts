@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withRequestLifecycle } from "@/lib/request-lifecycle";
 import { createStatelessServiceClient } from "@/lib/supabase/server";
 import { cleanupQualityFeedback } from "@/lib/ai/quality-retention";
+import { cleanupRuleRecords } from "@/lib/rule-records";
 import { cleanupDashboardActivity } from "@/modules/dashboard/infrastructure/cleanup-activity";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,6 +27,7 @@ export async function GET(request: NextRequest) {
       const [result, activity] = await Promise.all([
         cleanupQualityFeedback(db),
         cleanupDashboardActivity(db),
+        cleanupRuleRecords(db),
       ]);
       log.info(
         {

@@ -31,6 +31,7 @@ import {
   assertGroundedBodyLimit,
   GroundedOutputLimitError,
 } from "./finalize-grounded-output";
+import { enforceMeaningRule } from "./meaning-rules";
 import {
   collectReviewedEvidence,
   isLinkConnective,
@@ -1759,7 +1760,13 @@ function readParaphraseVerdict(
                         )
                       ? "ownership_qualifier"
                       : undefined;
-    const verdict = override ? ("contradicted" as const) : span.verdict;
+    // A span the judge did not call supported is adverse either way, so only an overruled
+    // "supported" is recorded, and only that can be switched to flag only.
+    const overrules =
+      override !== undefined &&
+      (span.verdict !== "supported" ||
+        enforceMeaningRule("judge_override", "reviewed_workflow", override));
+    const verdict = overrules ? ("contradicted" as const) : span.verdict;
     const claim = {
       start,
       end,
@@ -1768,7 +1775,7 @@ function readParaphraseVerdict(
       refs: resolvedRefs,
       verdict,
       // Present only when a server rule, not the judge, called the span contradicted.
-      ...(override ? { override } : {}),
+      ...(override && overrules ? { override } : {}),
     };
     claims.push(claim);
     if (spanUnlocated) unlocatedClaims.add(claim);

@@ -38,6 +38,7 @@ import {
   AtomicClaimValidationError,
   claimExclusionCheck,
 } from "./validate-atomic-claims";
+import { enforceMeaningRule } from "./meaning-rules";
 import { createWorkflowCaller } from "./workflow-caller";
 import {
   verifyReviewedParaphraseBatch,
@@ -375,7 +376,19 @@ export async function runReviewedGeneration(
         // commitments are removed whole so the verifier judges only the factual middle.
         body = reviewedLinkedinMiddle(body);
       }
-      input.assertFraming?.(body);
+      try {
+        input.assertFraming?.(body);
+      } catch (error) {
+        // The verifier reads this text next, so the letter-form rule can be flag only.
+        if (
+          enforceMeaningRule(
+            "letter_form",
+            "reviewed_workflow",
+            (error as { detail?: string })?.detail,
+          )
+        )
+          throw error;
+      }
       // References are private even if a verifier were to label them as ordinary text.
       if (
         /(?:evidence:|target:\s*(?:opportunity|recipient)|\[(?:opportunity|recipient)\]|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/iu.test(
