@@ -2078,7 +2078,10 @@ async function handlePost(
           : {}),
         // Which validation rejected the draft: a fixed code, never draft text.
         ...(error instanceof AtomicClaimValidationError
-          ? { validationCode: error.code }
+          ? {
+              validationCode: error.code,
+              ...(error.detail ? { validationDetail: error.detail } : {}),
+            }
           : error instanceof GroundedTextSanitizationError
             ? { validationCode: `sanitizer:${error.rule}` }
             : {}),

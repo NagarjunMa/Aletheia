@@ -15,6 +15,22 @@ export function buildGenerationRequestData(payload, acceptedExamples) {
   };
 }
 
+const ROOT_CAUSE =
+  /^[a-z][a-z0-9_.]*(?:\[[a-z0-9_.]+\])?(?:\([a-z_]+\))?:[A-Za-z0-9_.:+-]{1,120}$/u;
+
+/**
+ * The server's name for what stopped a request: fixed rule and event names only, such as
+ * "understood.answer.decision:unsafe_output:sanitizer:profanity". Anything else is dropped.
+ */
+export function safeRootCause(value) {
+  // The server's form is "event[stage](phase):code+code". Any other header value is refused.
+  return typeof value === "string" &&
+    value.length <= 160 &&
+    ROOT_CAUSE.test(value)
+    ? value
+    : undefined;
+}
+
 export function serializeGenerationError(error) {
   const details = error?.apiResponse || {};
   const code = error?.code || details.code;
@@ -67,6 +83,9 @@ export function serializeGenerationError(error) {
     ...(evidenceGap ? { evidenceGap } : {}),
     ...(linkedinGuidance ? { linkedinGuidance } : {}),
     ...(error?.requestId ? { requestId: error.requestId } : {}),
+    ...(safeRootCause(error?.rootCause)
+      ? { rootCause: safeRootCause(error.rootCause) }
+      : {}),
     ...(error?.authCause || details.cause
       ? { cause: error?.authCause || details.cause }
       : {}),

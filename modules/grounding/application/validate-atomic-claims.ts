@@ -18,10 +18,13 @@ export class AtomicClaimValidationError extends Error {
     | "CLAIM_REWRITE"
     | "CLAIM_EXCLUDED"
     | "CLAIM_COVERAGE";
-  constructor(code: AtomicClaimValidationError["code"]) {
+  /** The fixed name of the exact check that failed, for logs. Never draft text. */
+  public readonly detail?: string;
+  constructor(code: AtomicClaimValidationError["code"], detail?: string) {
     super("Generated claims could not be verified");
     this.code = code;
     this.name = "AtomicClaimValidationError";
+    if (detail) this.detail = detail;
   }
 }
 

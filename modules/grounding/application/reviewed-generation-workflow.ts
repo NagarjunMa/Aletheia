@@ -360,7 +360,10 @@ export async function runReviewedGeneration(
         ", ",
       );
       if (/—|\s--\s/u.test(body))
-        throw new AtomicClaimValidationError("CLAIM_COVERAGE");
+        throw new AtomicClaimValidationError(
+          "CLAIM_COVERAGE",
+          "dash_separator",
+        );
       if (input.category === "linkedin_connection") {
         input.observeRecipient?.(
           reviewedLinkedinRecipientState(
@@ -379,7 +382,10 @@ export async function runReviewedGeneration(
           body,
         )
       )
-        throw new AtomicClaimValidationError("CLAIM_SOURCE");
+        throw new AtomicClaimValidationError(
+          "CLAIM_SOURCE",
+          "private_reference",
+        );
       return { id, body, question };
     });
   }
@@ -550,7 +556,13 @@ export async function runReviewedGeneration(
       );
     if (!verdict.usedFacts.length) codes.push("missing_reviewed_fact");
     for (const claim of verdict.claims) {
-      if (claim.verdict === "contradicted") codes.push("claim_contradicted");
+      if (claim.verdict === "contradicted")
+        codes.push(
+          // Which server rule overruled the judge, or the judge's own verdict.
+          ("override" in claim && claim.override
+            ? `claim_contradicted:${claim.override}`
+            : "claim_contradicted") as DecisionReason,
+        );
       if (claim.verdict === "unsupported") codes.push("claim_unsupported");
     }
     return codes;

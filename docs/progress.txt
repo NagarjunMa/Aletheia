@@ -3135,3 +3135,11 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 - Injection scan: "guidance" no longer matches the DAN persona; "return prompt completions" and "show the prompt you are proudest of" pass. Sanitizer for grounded text: "onClick", "Onload Labs", "INSERT INTO statements" and "hell of a migration" pass; attribute, statement and attack forms are still refused. Checked against 16 attack and 13 ordinary sentences.
 - Decided with the user: the model grounds well; the repeated failures come from layered wording rules. Next is to measure each rule against the judge before removing any.
 - Not done: the reviewed writer and verifier workflow and the older paths still share codes; user messages are unchanged; no rule was demoted from blocking except the letter-form rule on understood answers. See docs/operations/rule-codes.md.
+
+2026-12-28 — Every request states its own root cause (fix/answer-message-framing)
+- Decision by the user: no assumption while finding a root cause. Every stage must report, and a failure must name what stopped it.
+- Each request now builds an ordered timeline from its own log lines, across all modules, with no per-rule wiring (lib/request-trace.ts). It ends with request.trace: the steps, the first event that stopped it, what followed, and what changed it without stopping it. A failed request with no stopping event falls back to its summary code, so a cause is always stated.
+- The cause is also returned as the X-Aletheia-Cause header, logged by the extension and shown under the error in the popup with the request reference. `npm run trace` prints a request's timeline from Vercel logs.
+- Lines from module-level loggers now carry the request's ids. The older workflow names which server rule overruled the judge and which check rejected a draft.
+- Proven with the real logger across real modules: a note refused by the sanitizer reports the sanitizer rule as root cause, the decision as what followed, and an approved claim left out before writing as contributing. No draft or claim text is in the timeline.
+- Not done: no run on a deployment yet. `unverified_framing`, `CLAIM_SUPPORT` after a failed rewrite, the number rule and the hiring-status patterns still do not say which sub-rule fired. User messages are unchanged.

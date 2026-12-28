@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildGenerationRequestData,
+  safeRootCause,
   serializeGenerationError,
 } from "./generation-core.js";
 
@@ -363,5 +364,35 @@ describe("generation background bridge", () => {
       status: 429,
       quotaRestoration: "pending_review",
     });
+  });
+});
+
+describe("the server's root cause", () => {
+  it.each([
+    "grounded_output.rejected:OUTPUT_UNSAFE+profanity",
+    "understood.answer.decision(judge):invented_removed+unsafe_output:sanitizer:profanity",
+    "stage.complete[yc.grounding_load]:GROUNDING_FAILED",
+    "generation.timing:INSUFFICIENT_GROUNDING+check:span_text",
+  ])("passes through: %s", (cause) => {
+    expect(safeRootCause(cause)).toBe(cause);
+    expect(
+      serializeGenerationError({ status: 422, rootCause: cause }).rootCause,
+    ).toBe(cause);
+  });
+
+  it.each([
+    "PRIVATE_HEADER",
+    "Hi Cal, I led the Atlas migration.",
+    "event:code with spaces",
+    "event:<script>",
+    `event:${"a".repeat(200)}`,
+    "",
+    undefined,
+    42,
+  ])("refuses anything that is not the server's form: %s", (value) => {
+    expect(safeRootCause(value)).toBeUndefined();
+    expect(
+      serializeGenerationError({ status: 422, rootCause: value }),
+    ).not.toHaveProperty("rootCause");
   });
 });

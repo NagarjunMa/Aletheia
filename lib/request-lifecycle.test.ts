@@ -39,12 +39,17 @@ describe("withRequestLifecycle", () => {
       "example-route",
       expect.any(NextRequest),
     );
-    expect(requestLogger.info).toHaveBeenCalledTimes(3);
+    // Start, the handler's own line, the terminal outcome, then the request's timeline.
+    expect(requestLogger.info).toHaveBeenCalledTimes(4);
+    expect(requestLogger.info).toHaveBeenLastCalledWith(
+      expect.objectContaining({ event: "request.trace", status: 201 }),
+      "Request trace",
+    );
     expect(requestLogger.info).toHaveBeenCalledWith(
       { stage: "handler" },
       "Handler started",
     );
-    expect(requestLogger.info).toHaveBeenLastCalledWith(
+    expect(requestLogger.info).toHaveBeenCalledWith(
       expect.objectContaining({
         event: "request.complete",
         outcome: "success",

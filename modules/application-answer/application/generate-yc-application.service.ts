@@ -1450,7 +1450,8 @@ export async function generateYcApplication(
           validationStage,
           validationCode,
           // Which pattern or safety rule fired: a fixed name, never answer text.
-          ...(error instanceof YcApplicationOutputValidationError &&
+          ...((error instanceof YcApplicationOutputValidationError ||
+            error instanceof AtomicClaimValidationError) &&
           error.detail
             ? { validationDetail: error.detail }
             : error instanceof GroundedTextSanitizationError

@@ -1,17 +1,68 @@
-# Finding which rule stopped a draft
+# Finding what stopped a request
 
 Drafts, answers, questions and profile text are never logged. What is logged is the fixed name of
-our own rule that fired. This page lists those names and where to find them, so a refusal can be
-traced to its rule without reading any user text.
+our own rule or stage. Every request records its own ordered timeline from those names and states
+the first event that stopped it, so a failure is read, not guessed.
+
+## The request timeline
+
+Every route wrapped by `withRequestLifecycle` runs inside a request trace (`lib/request-trace.ts`).
+Each structured log line written while the request is handled, by any module, is added to it in
+order. Nothing is wired per rule: a stage or rule that logs is in the timeline. Lines from
+module-level loggers also gain the request's `requestId` and `operationId`.
+
+At the end the request writes `request.trace` (several lines of at most 20 steps for a long
+request, `part` of `parts`):
+
+| Field                       | Meaning                                                                                                                                                                                     |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rootCause`                 | For a failed request: the first event that stopped it, as `event[stage](phase):code+code`. With no stopping event it is the request's own summary code, so a failure always states a cause. |
+| `failures`                  | Every stopping event in order: the root cause, then what followed from it.                                                                                                                  |
+| `contributing`              | Events that changed the request without stopping it: a rewrite, evidence left out, a path switch, a step that failed and was recovered.                                                     |
+| `steps`                     | Each step: `+ms event[stage](phase) outcome duration codes`.                                                                                                                                |
+| `stepCount`, `droppedSteps` | The timeline keeps 300 events and prints 100.                                                                                                                                               |
+
+A stopping event is a decision of `reject`, `refuse` or `withheld`, an event ending in `.rejected`
+or `.failed`, a failed stage, or an error-level line. The trace copies only fixed code fields
+(`errorCode`, `validationCode`, `validationDetail`, `rule`, `reason`, `reasonCodes`, `patterns`,
+`rules`) after the logger's redaction, so no user text can enter it.
+
+### Where the cause appears
+
+- **Server log:** `request.trace`.
+- **Response:** a failed response carries `X-Aletheia-Cause` with the root cause.
+- **Extension:** the service worker logs it as `rootCause` and the popup shows it under the error as
+  "Reference: cause · request id". The extension accepts only the server's form, so no other header
+  value can be logged or shown.
+
+### Reading it
+
+```
+npm run trace -- --env preview                # the latest failed request
+npm run trace -- --env preview --all          # every request in the log window
+npm run trace -- --env preview --id 1a2b3c4d  # by request or operation id, or its start
+```
+
+It also reads `--file saved.jsonl` or `--stdin`. Vercel's Hobby plan keeps about 30 minutes of logs.
 
 ## How to trace a failed request
 
-1. Find `generation.timing` for the request (`operationId` or `requestId`): status, category, path
-   (`config.claimSelection`).
-2. Read the decision event for that path, below. Its `reasonCodes` name the rule.
-3. If the user was told to add evidence, also look for `reviewed_evidence.filtered` and
-   `reviewed_path.skipped` in the same request window: approved evidence may have been left out, or
-   the request may have taken an older path.
+1. Run `npm run trace` (above), or find `request.trace` by `requestId`. Read `rootCause`, then
+   `failures` and `contributing`.
+2. For more on one rule, read its decision event below; its `reasonCodes` name the rule.
+3. If the user was told to add evidence, check `contributing` for `reviewed_evidence.filtered` and
+   `reviewed_path.skipped`: approved evidence may have been left out, or the request may have taken
+   an older path.
+
+## Rules for new code
+
+- A stage logs `event`, and `outcome` or `result`, and a fixed code when it fails. That is all it
+  takes to appear in the timeline.
+- A rule that stops or changes a draft gets its own code. Never reuse a shared code such as
+  `CLAIM_COVERAGE` without a `detail`; `AtomicClaimValidationError`, `GroundedTextSanitizationError`
+  and `YcApplicationOutputValidationError` all carry one.
+- Never put user text in a code field. Details pass `coded()`, which drops anything that is not a
+  plain rule name.
 
 A code may have the form `code:detail`. The detail is always one of the fixed names on this page.
 Anything that is not a plain rule name is dropped before logging (`coded()` in
@@ -54,7 +105,7 @@ Anything that is not a plain rule name is dropped before logging (`coded()` in
 | `injection_scan.matched`     | The injection scan matched text that decides the path. `surface` (`application_questions_and_job`, `outreach_target`) and `patterns`.                               |
 | `reviewed_path.skipped`      | The request did not use the reviewed paths. `reason`: `injection_scan` or `target_contradiction`.                                                                   |
 
-These three come from a module logger and carry no request id; match them to a request by time.
+These come from module loggers; inside a request they carry its ids and are part of its timeline.
 
 ## Safety scans narrowed (December 28)
 
@@ -73,10 +124,14 @@ Both scans refused ordinary professional wording. They now match the attack, not
 
 Not changed here; each still hides several rules behind one code:
 
-- The reviewed writer and verifier workflow: `claim_contradicted` (ownership, quantity, maturity,
-  borrowed wording, attribution), `unverified_framing`, and immediate rejections that record only a
-  check name.
-- `CLAIM_COVERAGE` and `CLAIM_SUPPORT` on the older paths.
+- The reviewed writer and verifier workflow: `unverified_framing` covers several causes.
+  `claim_contradicted` now names the server rule that overruled the judge
+  (`claim_contradicted:wrong_opening`, `unsupported_commitment`, `attribution`, `wrong_project`,
+  `borrowed_target_wording`, `quantity_or_negation`, `maturity_context`, `ownership_qualifier`), and
+  an immediate rejection carries its check name as `validationDetail`
+  (`greeting_uncorroborated`, `span_text`, `addressee_mismatch`, `dash_separator`,
+  `private_reference` and the rest).
+- `CLAIM_SUPPORT` after a failed rewrite, and the older exact-wording validators.
 - The number rule (`number_removed`, `number_mismatch`) does not say which number.
 - The hiring-status patterns report one code, `TARGET_CONTEXT_CONTRADICTED`.
 

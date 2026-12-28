@@ -5085,13 +5085,15 @@ describe("one verified link between candidate work and the post (ALE-85 Q3)", ()
     [
       "the verifier rates the outcome supported as one candidate span",
       [candidateVerdict(link("which removed"), work)],
-      "claim_contradicted",
+      // The decision names the server rule that overruled the judge.
+      "claim_contradicted:borrowed_target_wording",
     ],
     [
       "the verifier finds the outcome unsupported",
       [candidateVerdict(link("which removed"), work, "unsupported")],
       // The server's borrowed-target-work check also fires, which is stronger.
-      "claim_contradicted",
+      // The decision names the server rule that overruled the judge.
+      "claim_contradicted:borrowed_target_wording",
     ],
     [
       "the verifier splits the outcome verb off as intent",

@@ -1248,6 +1248,9 @@ async function makeAPIRequest(
         );
         apiError.code = errorBody?.code;
         apiError.requestId = response.headers.get("x-request-id") || undefined;
+        // What stopped the request, named by the server: a fixed code, never text.
+        apiError.rootCause =
+          response.headers.get("X-Aletheia-Cause") || undefined;
         apiError.authCause = errorBody?.cause;
         apiError.updateUrl = errorBody?.chromeWebStoreUrl;
         apiError.apiResponse = errorBody;
@@ -1298,6 +1301,15 @@ async function makeAPIRequest(
         outcome: "failure",
         errorCode: getSafeErrorCode(error, "API_REQUEST_FAILED"),
         status: typeof error.status === "number" ? error.status : undefined,
+        // Only the server's "event:code" form; any other header value is never logged.
+        rootCause:
+          typeof error.rootCause === "string" &&
+          error.rootCause.length <= 160 &&
+          /^[a-z][a-z0-9_.]*(?:\[[a-z0-9_.]+\])?(?:\([a-z_]+\))?:[A-Za-z0-9_.:+-]{1,120}$/u.test(
+            error.rootCause,
+          )
+            ? error.rootCause
+            : undefined,
       });
 
       if (error.name === "AbortError") {

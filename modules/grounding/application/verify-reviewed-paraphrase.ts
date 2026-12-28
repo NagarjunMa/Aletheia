@@ -1314,15 +1314,15 @@ function readParaphraseVerdict(
   const { body, isLinkedin, opportunity, targetSources } = draft;
   function rejectCoverage(check: Parameters<ObserveReviewedCheck>[0]): never {
     observeBatchCheck?.(check, "rejected");
-    throw new AtomicClaimValidationError("CLAIM_COVERAGE");
+    throw new AtomicClaimValidationError("CLAIM_COVERAGE", check);
   }
   // Name the exact source-proof check so a hard rejection is never a bare content_proof.
   function rejectSource(check: Parameters<ObserveReviewedCheck>[0]): never {
     observeBatchCheck?.(check, "rejected");
-    throw new AtomicClaimValidationError("CLAIM_SOURCE");
+    throw new AtomicClaimValidationError("CLAIM_SOURCE", check);
   }
   if (claimExclusionCheck(evidence.excludedClaims)(body))
-    throw new AtomicClaimValidationError("CLAIM_EXCLUDED");
+    throw new AtomicClaimValidationError("CLAIM_EXCLUDED", "excluded_claim");
   const facts = new Map(evidence.facts.map((fact) => [fact.id, fact]));
   if (facts.size !== evidence.facts.length)
     throw new AtomicClaimValidationError("CLAIM_SOURCE");
@@ -1714,38 +1714,52 @@ function readParaphraseVerdict(
       );
     // Checks against sources that could not be quoted would invent adverse findings; this
     // span still cannot release because the mapping must be corrected and fully rechecked.
-    const verdict =
-      !spanUnlocated &&
-      (wrongOpening ||
-        unsupportedCommitment ||
-        unsupportedAttribution ||
-        wrongProject ||
-        (integratedWorkflow &&
-          span.scope === "candidate" &&
-          borrowsTargetWork(clause, sourceTexts, targetTerms)) ||
-        assertions.some(
-          (assertion) =>
-            conflictsWithEvidence(
-              assertion,
-              sourceTexts,
-              inheritedLimitedContext,
-            ) ||
-            candidateContextConflict(
-              assertion,
-              sourceTexts,
-              completeCandidates,
-            ) ||
-            completeCandidates.some((source) =>
-              qualifierConflicts.some(
-                ([output, evidence]) =>
-                  output.test(assertion) &&
-                  evidence.test(source) &&
-                  !evidence.test(assertion),
-              ),
-            ),
-        ))
-        ? ("contradicted" as const)
-        : span.verdict;
+    // The deterministic rule that overrules the judge's verdict, by its fixed name. Checks
+    // against sources that could not be quoted would invent adverse findings; such a span
+    // still cannot release because the mapping must be corrected and fully rechecked.
+    const override = spanUnlocated
+      ? undefined
+      : wrongOpening
+        ? "wrong_opening"
+        : unsupportedCommitment
+          ? "unsupported_commitment"
+          : unsupportedAttribution
+            ? "attribution"
+            : wrongProject
+              ? "wrong_project"
+              : integratedWorkflow &&
+                  span.scope === "candidate" &&
+                  borrowsTargetWork(clause, sourceTexts, targetTerms)
+                ? "borrowed_target_wording"
+                : assertions.some((assertion) =>
+                      conflictsWithEvidence(
+                        assertion,
+                        sourceTexts,
+                        inheritedLimitedContext,
+                      ),
+                    )
+                  ? "quantity_or_negation"
+                  : assertions.some((assertion) =>
+                        candidateContextConflict(
+                          assertion,
+                          sourceTexts,
+                          completeCandidates,
+                        ),
+                      )
+                    ? "maturity_context"
+                    : assertions.some((assertion) =>
+                          completeCandidates.some((source) =>
+                            qualifierConflicts.some(
+                              ([output, evidence]) =>
+                                output.test(assertion) &&
+                                evidence.test(source) &&
+                                !evidence.test(assertion),
+                            ),
+                          ),
+                        )
+                      ? "ownership_qualifier"
+                      : undefined;
+    const verdict = override ? ("contradicted" as const) : span.verdict;
     const claim = {
       start,
       end,
@@ -1753,6 +1767,8 @@ function readParaphraseVerdict(
       scope: span.scope,
       refs: resolvedRefs,
       verdict,
+      // Present only when a server rule, not the judge, called the span contradicted.
+      ...(override ? { override } : {}),
     };
     claims.push(claim);
     if (spanUnlocated) unlocatedClaims.add(claim);
