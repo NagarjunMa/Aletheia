@@ -38,6 +38,7 @@ import { createExtensionLogger, createOperationId } from "../lib/logger.js";
 import {
   createProgressTrace,
   getGenerationProgress,
+  isProgressMessage,
   linkedHost,
 } from "./generation-progress.js";
 import { startGenerationOrb } from "./generation-orb.js";
@@ -87,6 +88,7 @@ function invalidateOutreachDraft() {
   currentOutput = null;
   feedbackOutput = null;
   focusedDraftTarget = null;
+  clearGenerationTrace();
   renderGroundingStatus();
   document.getElementById("output")?.classList.add("hidden");
   document.getElementById("reject-reason")?.classList.add("hidden");
@@ -267,6 +269,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         resetMessageFocus();
         currentOutput = null;
         feedbackOutput = null;
+        clearGenerationTrace();
         popupAuthenticated = false;
         document.getElementById("output")?.classList.add("hidden");
         invalidateProfile();
@@ -1539,6 +1542,14 @@ function updateGenerationProgress() {
   hint.classList.toggle("hidden", !presentation.hint);
 }
 
+/** The steps belong to the draft they produced: when that draft is cleared, so are they. */
+function clearGenerationTrace() {
+  // A request in flight keeps its panel.
+  if (generationProgressTimer !== null) return;
+  generationTrace = null;
+  document.getElementById("generationProgress")?.classList.add("hidden");
+}
+
 /** One line per real server step; the newest is the one in progress. */
 function renderGenerationTrace() {
   const list = document.getElementById("generationTraceSteps");
@@ -2701,11 +2712,11 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   }
   // Progress comes only from this extension's own background worker, for the request in flight.
   if (
-    message.action === "generationProgress" &&
-    sender.id === chrome.runtime.id &&
-    !sender.tab &&
     generationTrace &&
-    message.operationId === generationTraceOperationId &&
+    isProgressMessage(message, sender, {
+      runtimeId: chrome.runtime.id,
+      operationId: generationTraceOperationId,
+    }) &&
     generationTrace.add(message.event ?? {})
   )
     renderGenerationTrace();

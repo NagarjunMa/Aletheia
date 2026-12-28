@@ -588,6 +588,7 @@ describe("extension account isolation", () => {
       storyPicker: { resetAccount: vi.fn() },
       invalidateProfile: vi.fn(),
       resetMessageFocus: vi.fn(),
+      clearGenerationTrace: vi.fn(),
       updateMessageFocus: vi.fn(),
       resetApplicationQuestions: vi.fn(),
       renderApplicationQuestionSelection: vi.fn(),

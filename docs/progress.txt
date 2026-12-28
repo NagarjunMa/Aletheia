@@ -3121,3 +3121,4 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 - The service worker rebuilds an ordinary reply from the last line, so error handling is unchanged. The popup shows the steps, removes the timer and the two-minute estimate, and keeps the list collapsed after the draft arrives.
 - Events are codes only. Route tests cover a released note, a refused note with its rewrite reason, the flag off and an early 401.
 - Not done: no run against a live deployment (buffering on Vercel unverified); the popup was checked as a rendered image, not in a loaded extension. See docs/operations/generation-progress.md.
+- After a review of the branch: the step list is cleared with its draft, the page step runs alongside the profile step, the popup's check on who may report a step is a tested function, and a browser test delivers steps to the real popup.

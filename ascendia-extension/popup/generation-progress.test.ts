@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   createProgressTrace,
   getGenerationProgress,
+  isProgressMessage,
   linkedHost,
   progressStepLabel,
 } from "./generation-progress.js";
@@ -35,7 +36,10 @@ describe("linkedHost", () => {
     expect(linkedHost("Northwind builds scanners. http://northwind.io.")).toBe(
       "northwind.io",
     );
-    expect(linkedHost("Notes\nnorthwind.io/about")).toBe("northwind.io");
+    expect(linkedHost("northwind.io/about")).toBe("northwind.io");
+    expect(linkedHost("Notes\nwww.northwind.io")).toBe("northwind.io");
+    // A stack line is not a site, as on the server.
+    expect(linkedHost("Python\nASP.NET\nSQL")).toBe("");
     expect(linkedHost("We need a platform engineer.")).toBe("");
     expect(linkedHost(undefined)).toBe("");
   });
@@ -107,6 +111,27 @@ describe("createProgressTrace", () => {
     ]);
   });
 
+  it("keeps the profile step running while the linked page is read alongside it", () => {
+    const trace = createProgressTrace({ host: "northwind.io" });
+    trace.add({ step: "recipient" });
+    trace.add({ step: "company" });
+    expect(trace.steps().map(({ status }) => status)).toEqual([
+      "active",
+      "active",
+    ]);
+    trace.add({ step: "company", outcome: "unavailable" });
+    expect(trace.steps().map(({ status }) => status)).toEqual([
+      "active",
+      "done",
+    ]);
+    trace.add({ step: "write" });
+    expect(trace.steps().map(({ step, status }) => [step, status])).toEqual([
+      ["recipient", "done"],
+      ["company", "done"],
+      ["write", "active"],
+    ]);
+  });
+
   it("ignores an unknown step", () => {
     const trace = createProgressTrace();
     expect(trace.add({ step: "mystery" })).toBe(false);
@@ -131,5 +156,42 @@ describe("createProgressTrace", () => {
     trace.settle(false);
     expect(trace.steps()[0]!.status).toBe("stopped");
     expect(trace.summary()).toBe("Stopped after 1 step");
+  });
+});
+
+describe("isProgressMessage", () => {
+  const current = { runtimeId: "extension-1", operationId: "op-1" };
+  const message = { action: "generationProgress", operationId: "op-1" };
+  const worker = { id: "extension-1" };
+
+  it("accepts a step from this extension's worker for the request in flight", () => {
+    expect(isProgressMessage(message, worker, current)).toBe(true);
+  });
+
+  it("refuses another request, another sender, a tab, and a popup with nothing in flight", () => {
+    expect(
+      isProgressMessage({ ...message, operationId: "op-2" }, worker, current),
+    ).toBe(false);
+    expect(isProgressMessage(message, { id: "other" }, current)).toBe(false);
+    expect(
+      isProgressMessage(
+        message,
+        { id: "extension-1", tab: { id: 4 } },
+        current,
+      ),
+    ).toBe(false);
+    expect(
+      isProgressMessage(message, worker, { ...current, operationId: null }),
+    ).toBe(false);
+    expect(
+      isProgressMessage({ ...message, operationId: undefined }, worker, {
+        runtimeId: "extension-1",
+        operationId: undefined,
+      }),
+    ).toBe(false);
+    expect(
+      isProgressMessage({ action: "profileUpdated" }, worker, current),
+    ).toBe(false);
+    expect(isProgressMessage(undefined, undefined, current)).toBe(false);
   });
 });

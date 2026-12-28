@@ -22,12 +22,18 @@ const BARE_ADDRESS =
 /** The site named in the job description box, for display only. */
 export function linkedHost(jobText) {
   const text = String(jobText ?? "");
+  // The same rule as the server: an address with no scheme counts only when it is all the box
+  // holds or starts with "www.".
   const address =
     LINK.exec(text)?.[0].replace(/[.,;:!?]+$/u, "") ??
     text
       .split(/\r?\n/u)
       .map((line) => line.trim())
-      .find((line) => BARE_ADDRESS.test(line));
+      .find(
+        (line) =>
+          BARE_ADDRESS.test(line) &&
+          (line === text.trim() || /^www\./iu.test(line)),
+      );
   if (!address) return "";
   try {
     const { hostname } = new URL(
@@ -45,6 +51,21 @@ const REWRITE_LABELS = {
   closer_claim: "Rewriting once with a claim that fits better",
   format: "Rewriting once: the draft did not pass a check",
 };
+
+/**
+ * True for a step message the popup should show: sent by this extension's own background worker
+ * (never a web page or a tab) for the request that is in flight.
+ */
+export function isProgressMessage(message, sender, { runtimeId, operationId }) {
+  return (
+    message?.action === "generationProgress" &&
+    Boolean(runtimeId) &&
+    sender?.id === runtimeId &&
+    !sender.tab &&
+    Boolean(operationId) &&
+    message.operationId === operationId
+  );
+}
 
 /** The line for one real server step. Only fixed text and the site the user typed. */
 export function progressStepLabel(event, context = {}) {
@@ -74,8 +95,8 @@ export function progressStepLabel(event, context = {}) {
 }
 
 /**
- * The steps the server has reported, in order. The newest is active; the rest are done. A
- * second event for the same step (the outcome of reading a page) updates its line in place.
+ * The steps the server has reported, in order. A second event for the same step (the outcome
+ * of reading a page) updates its line in place.
  */
 export function createProgressTrace(context = {}) {
   const steps = [];
@@ -84,14 +105,18 @@ export function createProgressTrace(context = {}) {
     add(event) {
       const label = progressStepLabel(event, context);
       if (!label || settled) return false;
-      const current = steps.at(-1);
-      if (current?.step === event.step) {
-        current.label = label;
+      const existing = steps.find(({ step }) => step === event.step);
+      if (existing) {
+        existing.label = label;
         // An outcome means that step has finished.
-        if (event.outcome) current.status = "done";
+        if (event.outcome) existing.status = "done";
         return true;
       }
-      if (current?.status === "active") current.status = "done";
+      // The linked page is read alongside the profile, so it does not end the step before it.
+      // Every other step starts only after the earlier ones have finished.
+      if (event.step !== "company")
+        for (const step of steps)
+          if (step.status === "active") step.status = "done";
       steps.push({ step: event.step, label, status: "active" });
       return true;
     },
@@ -99,9 +124,9 @@ export function createProgressTrace(context = {}) {
     settle(succeeded) {
       if (settled) return;
       settled = succeeded ? "done" : "stopped";
-      const current = steps.at(-1);
-      if (current?.status === "active")
-        current.status = succeeded ? "done" : "stopped";
+      for (const step of steps)
+        if (step.status === "active")
+          step.status = succeeded ? "done" : "stopped";
     },
     steps: () => steps.map((step) => ({ ...step })),
     summary() {

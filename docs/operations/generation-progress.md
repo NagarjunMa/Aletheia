@@ -20,7 +20,9 @@ A step list under the Generate button. The newest step spins; earlier ones are t
 
 When the request ends the list collapses to one line, "Finished in N steps" (adding "with one
 rewrite") or "Stopped after N steps", and can be opened again. With no reported step the panel is
-hidden as before. A request that runs past two minutes says so; no time or estimate is shown.
+hidden as before. A request that runs past two minutes says so; no time or estimate is shown. The
+list is cleared with the draft it produced, for example when the user moves to another profile. The
+linked page is read alongside the profile, so both of those steps can be in progress together.
 
 ## How it works
 
@@ -57,7 +59,8 @@ approval recheck reports itself.
   `request.complete` keep the real status.
 - Application answers do not report steps.
 - The older writer and verifier workflow reports its calls but not the reason for a rewrite.
-- The popup's step list was checked as a rendered image of its states, not in a loaded extension.
+- The popup's step list is covered by a browser test with a stubbed background worker and by a
+  rendered image of its states. It has not been seen in a loaded extension against a real server.
 
 Rollback: set `GENERATION_PROGRESS_ENABLED` to false and redeploy. Extension 1.0.45 then shows
 "Working on your draft" with no steps.
