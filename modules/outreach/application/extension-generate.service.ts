@@ -28,6 +28,14 @@ import {
   runCitedNote,
 } from "@/modules/grounding/application/cited-note-workflow";
 import {
+  createGenerationProgress,
+  generationProgressRequested,
+  rewriteReason,
+  workflowPhaseStep,
+  type ProgressEvent,
+  type RewriteReason,
+} from "@/lib/generation-progress";
+import {
   buildCompanyContext,
   companyContextApplies,
   companyLink,
@@ -272,6 +280,18 @@ async function releaseOutreachReservations(input: {
 }
 
 export async function POST(request: NextRequest) {
+  // Live progress (flag, and only for a client that asked): real steps as lines, then the reply.
+  const progress = generationProgressRequested(request)
+    ? createGenerationProgress(createGenerateCorsHeaders(request))
+    : undefined;
+  const reply = handleGenerate(request, progress?.emit);
+  return progress ? progress.respond(reply) : reply;
+}
+
+function handleGenerate(
+  request: NextRequest,
+  onProgress?: (_event: ProgressEvent) => void,
+) {
   return withRequestLifecycle("generate-route", request, async (log) => {
     const timing = createGenerationTiming();
     const rhetoricalPlans = rhetoricalPlansEnabled();
@@ -308,6 +328,7 @@ export async function POST(request: NextRequest) {
       onRejected: () => {
         groundingPassed = false;
       },
+      ...(onProgress ? { onProgress } : {}),
     };
     const firstInvocation = !hasHandledGeneration;
     hasHandledGeneration = true;
@@ -1181,6 +1202,7 @@ async function handlePost(
     /** Starts the page read once, after admission, so it runs alongside the recipient digest. */
     const readCompanyPage = () => {
       if (!companyRead && companyPage) {
+        qualityHooks.onProgress?.({ step: "company" });
         companyRead = buildCompanyContext({
           url: companyPage.url,
           fetchPage: fetchCompanyPage,
@@ -1198,6 +1220,7 @@ async function handlePost(
     if (naturalReviewed && recipientDigestApplies(category)) {
       admitted = await admitAttempt();
       if ("response" in admitted) return admitted.response;
+      qualityHooks.onProgress?.({ step: "recipient" });
       void readCompanyPage();
       const digest = await buildRecipientDigest({
         profile: cleanMarkdown,
@@ -1254,6 +1277,10 @@ async function handlePost(
           .join("\n");
         timing.config({ companyContext: "used" });
       }
+      qualityHooks.onProgress?.({
+        step: "company",
+        outcome: passages ? "used" : "unavailable",
+      });
     }
     /** With company context the link's page stands in for the job text. */
     const citedJobText = companyContext ? "" : jdForPrompt;
@@ -1392,6 +1419,25 @@ async function handlePost(
     if ("response" in admission) return admission.response;
     timing.enter("model");
     const startTime = Date.now();
+    /** Live progress for the workflow's calls, its rewrite and the approval recheck. */
+    const workflowProgress = {
+      observeCheck: ((check, detail) => {
+        if (check === "approval_refresh")
+          qualityHooks.onProgress?.({ step: "confirm" });
+        timing.reviewedCheck(check, detail);
+      }) satisfies typeof timing.reviewedCheck,
+      observeStep: (phase: string) => {
+        const step = workflowPhaseStep(phase);
+        if (step && step !== "rewrite") qualityHooks.onProgress?.({ step });
+        // A rewrite whose reason was not reported still shows as a rewrite.
+        else if (step)
+          qualityHooks.onProgress?.({ step, reason: rewriteCause });
+      },
+      observeRewrite: (codes: readonly string[]) => {
+        rewriteCause = rewriteReason(codes);
+      },
+    };
+    let rewriteCause: RewriteReason = "format";
     const admitContinuation: Parameters<
       typeof runReviewedGeneration
     >[0]["admit"] = (step, units, signal) =>
@@ -1419,7 +1465,7 @@ async function handlePost(
           deadline: workflowDeadline,
           requestSignal: request.signal,
           logger: log,
-          observeCheck: timing.reviewedCheck,
+          ...workflowProgress,
           admit: admitContinuation,
           provider: createCitedMessage,
         })
@@ -1440,7 +1486,7 @@ async function handlePost(
             deadline: workflowDeadline,
             requestSignal: request.signal,
             logger: log,
-            observeCheck: timing.reviewedCheck,
+            ...workflowProgress,
             admit: admitContinuation,
             provider: createCitedMessage,
           })
@@ -1473,13 +1519,14 @@ async function handlePost(
               deadline: workflowDeadline,
               requestSignal: request.signal,
               logger: log,
-              observeCheck: timing.reviewedCheck,
+              ...workflowProgress,
               observeRecipient: (recipientCorroboration) =>
                 timing.config({ recipientCorroboration }),
               admit: admitContinuation,
               provider: createReviewedWorkflowMessage,
             })
           : undefined;
+    if (!workflow) qualityHooks.onProgress?.({ step: "write" });
     const response =
       workflow?.message ??
       (await createOutreachDraftMessage({

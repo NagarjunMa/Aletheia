@@ -575,7 +575,7 @@ textarea::placeholder {
 
 .generation-progress {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-3);
   margin: calc(-1 * var(--space-3)) 0 var(--space-6);
   padding: var(--space-3);
@@ -598,26 +598,136 @@ textarea::placeholder {
   flex: 1;
 }
 
-.generation-progress-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.15rem 0.5rem;
+/* The steps the server has reported: active while it works, then collapsed and expandable. */
+.generation-progress.settled .generation-orb {
+  display: none;
 }
 
-.generation-progress-heading strong {
+.generation-trace summary {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: fit-content;
+  border-radius: var(--radius-sm, 4px);
+  cursor: pointer;
+  list-style: none;
+}
+
+.generation-trace summary::-webkit-details-marker {
+  display: none;
+}
+
+.generation-trace summary::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid var(--green-muted);
+  border-bottom: 1.5px solid var(--green-muted);
+  transform: rotate(45deg) translateY(-1px);
+  transition: transform 200ms ease;
+}
+
+.generation-trace[open] summary::after {
+  transform: rotate(225deg) translateY(-1px);
+}
+
+.generation-trace.empty summary {
+  cursor: default;
+}
+
+.generation-trace.empty summary::after {
+  display: none;
+}
+
+.generation-trace summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.generation-trace summary strong {
   color: var(--green-lightest);
   font-size: 12px;
   line-height: 1.35;
 }
 
-#generationElapsed {
-  color: var(--accent-300);
-  font-family: var(--font-family-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+.generation-progress.settled .generation-trace summary strong {
+  color: var(--green-muted);
+  font-weight: 500;
+}
+
+#generationTraceSteps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0.4rem 0 0 0.15rem;
+  padding: 0 0 0 0.6rem;
+  border-left: 1px solid rgba(120, 180, 155, 0.3);
+  list-style: none;
+}
+
+#generationTraceSteps:empty {
+  display: none;
+}
+
+#generationTraceSteps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  color: var(--green-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  animation: trace-step-in 280ms ease-out both;
+}
+
+#generationTraceSteps li::before {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-top: 0.2rem;
+  box-sizing: border-box;
+}
+
+#generationTraceSteps li[data-status="active"] {
+  color: var(--green-lightest);
+}
+
+#generationTraceSteps li[data-status="active"]::before {
+  border: 1.5px solid rgba(120, 180, 155, 0.35);
+  border-top-color: var(--accent-300);
+  border-radius: 50%;
+  animation: spin 700ms linear infinite;
+}
+
+#generationTraceSteps li[data-status="done"]::before {
+  width: 9px;
+  height: 5px;
+  margin-top: 0.25rem;
+  border-left: 1.5px solid var(--accent-300);
+  border-bottom: 1.5px solid var(--accent-300);
+  transform: rotate(-45deg);
+}
+
+#generationTraceSteps li[data-status="stopped"]::before {
+  height: 1.5px;
+  margin-top: 0.5rem;
+  background: var(--green-muted);
+}
+
+@keyframes trace-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #generationTraceSteps li,
+  #generationTraceSteps li[data-status="active"]::before,
+  .generation-trace summary::after {
+    animation: none;
+    transition: none;
+  }
 }
 
 #generationProgressHint {

@@ -11,6 +11,8 @@ declare global {
       clipboardFails: boolean;
       feedbackFails: boolean;
       holdGeneration: boolean;
+      /** Delivers a runtime message to the popup as the given sender. */
+      deliver: (message: unknown, sender: unknown) => void;
       generationCallback?: (response: unknown) => void;
       generationResponse?: Record<string, unknown>;
     };
@@ -69,6 +71,7 @@ async function openPopup(page: Page, authenticated = true) {
         clipboardFails: false,
         feedbackFails: false,
         holdGeneration: false,
+        deliver: () => {},
       };
       const storage = (
         key: string,
@@ -122,6 +125,15 @@ async function openPopup(page: Page, authenticated = true) {
             create: async () => {},
           },
           runtime: {
+            id: "test-extension",
+            onMessage: {
+              addListener: (
+                listener: (message: unknown, sender: unknown) => void,
+              ) => {
+                window.aleTest.deliver = (message, sender) =>
+                  listener(message, sender);
+              },
+            },
             getManifest: () => ({ version: "1.0.18" }),
             sendMessage: (
               message: {
@@ -942,7 +954,7 @@ test("sends no empty subset and discards a diagnostic for edited questions @smok
   await expect(page.locator("#errorMessage")).toBeHidden();
 });
 
-test("ZIP-source popup paints the orb, reports elapsed time, and stops after success @smoke", async ({
+test("ZIP-source popup paints the orb, shows no timer, and stops after success @smoke", async ({
   page,
 }) => {
   await openPopup(page);
@@ -955,7 +967,7 @@ test("ZIP-source popup paints the orb, reports elapsed time, and stops after suc
   await page.click("#generateBtn");
   await expect(page.locator("#generationProgress")).toBeVisible();
   await expect(page.locator("#generationProgressLabel")).toHaveText(
-    "Generating your draft",
+    "Working on your draft",
   );
   await expect(page.locator("#generateBtn")).toHaveAttribute(
     "aria-busy",
@@ -983,10 +995,9 @@ test("ZIP-source popup paints the orb, reports elapsed time, and stops after suc
       }),
     )
     .toBe(true);
-  await expect(page.locator("#generationElapsed")).not.toHaveText(
-    "0:00 elapsed",
-    { timeout: 3_000 },
-  );
+  // No timer and no estimate: the wait is explained by the steps the server reports.
+  await expect(page.locator("#generationElapsed")).toHaveCount(0);
+  await expect(page.locator("#generationProgressHint")).toBeHidden();
   await page.screenshot({ path: "/tmp/aletheia-extension-orb.png" });
   await page.evaluate(() => {
     window.aleTest.generationCallback?.(window.aleTest.generationResponse);
@@ -997,6 +1008,67 @@ test("ZIP-source popup paints the orb, reports elapsed time, and stops after suc
     "false",
   );
   await expect(page.locator(".application-answer")).toHaveCount(1);
+});
+
+test("popup lists the steps its own worker reports and keeps them after the draft @smoke", async ({
+  page,
+}) => {
+  await openPopup(page);
+  await page.selectOption("#category", "yc_application");
+  await page.fill("#jdInput", jd);
+  await page.fill("#ycQuestionInput", "Describe your relevant experience?");
+  await page.evaluate(() => {
+    window.aleTest.holdGeneration = true;
+  });
+  await page.click("#generateBtn");
+  await expect(page.locator("#generationProgress")).toBeVisible();
+  const steps = page.locator("#generationTraceSteps li");
+  await expect(steps).toHaveCount(0);
+  const report = (
+    step: string,
+    change: { operationId?: string; sender?: object } = {},
+  ) =>
+    page.evaluate(
+      ({ step, change }) => {
+        const sent = window.aleTest.messages.find(
+          ({ action }) => action === "generate",
+        ) as { operationId?: string };
+        window.aleTest.deliver(
+          {
+            action: "generationProgress",
+            operationId: change.operationId ?? sent.operationId,
+            event: { step },
+          },
+          change.sender ?? { id: "test-extension" },
+        );
+      },
+      { step, change },
+    );
+  // Another request, another extension and a web page's tab are all ignored.
+  await report("write", {
+    operationId: "00000000-0000-4000-8000-000000000000",
+  });
+  await report("write", { sender: { id: "someone-else" } });
+  await report("write", { sender: { id: "test-extension", tab: { id: 7 } } });
+  await expect(steps).toHaveCount(0);
+  await report("write");
+  await expect(steps).toHaveText(["Writing from your approved claims"]);
+  await expect(steps.first()).toHaveAttribute("data-status", "active");
+  await report("check");
+  await expect(steps).toHaveCount(2);
+  await expect(steps.first()).toHaveAttribute("data-status", "done");
+  await page.evaluate(() => {
+    window.aleTest.generationCallback?.(window.aleTest.generationResponse);
+  });
+  // The steps stay with the draft, collapsed, and can be opened again.
+  await expect(page.locator("#generationProgress")).toBeVisible();
+  await expect(page.locator("#generationProgressLabel")).toHaveText(
+    "Finished in 2 steps",
+  );
+  await expect(steps.first()).toBeHidden();
+  await page.locator("#generationTrace summary").click();
+  await expect(steps).toHaveCount(2);
+  await expect(steps.last()).toHaveAttribute("data-status", "done");
 });
 
 test("generation response is discarded if the connected account changes @smoke", async ({

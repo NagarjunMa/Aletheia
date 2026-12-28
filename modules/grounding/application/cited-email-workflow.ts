@@ -86,7 +86,8 @@ export async function runCitedEmail(
     ...(input.company ? { company: input.company } : {}),
   };
   const documents = emailDocuments(email);
-  const record = (result: string, reasonCodes: readonly string[]) =>
+  const record = (result: string, reasonCodes: readonly string[]) => {
+    if (result === "rewrite") input.observeRewrite?.(reasonCodes);
     recordMeasurement(input.logger, {
       event: "cited.email.decision",
       decisionVersion: 1,
@@ -94,6 +95,7 @@ export async function runCitedEmail(
       result,
       reasonCodes: [...new Set(reasonCodes)],
     });
+  };
 
   async function write(revision?: EmailRevision, until?: number) {
     const reply = await caller.call(
