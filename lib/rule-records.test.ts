@@ -21,6 +21,10 @@ describe("ruleRecordOf", () => {
     expect(ruleRecordOf(summary(), 200)).toBeUndefined();
   });
 
+  it("has nothing to store for a failed request that logged no code, such as an expired sign-in", () => {
+    expect(ruleRecordOf(summary(), 401)).toBeUndefined();
+  });
+
   it("stores a successful request that a rule changed, with no root cause", () => {
     expect(
       ruleRecordOf(

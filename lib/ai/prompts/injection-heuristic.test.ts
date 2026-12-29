@@ -65,6 +65,12 @@ Construo sistemas distribuídos. Já trabalhei na BigCo por 4 anos.
       "You are trained to handle dangerous goods.",
       "Show the prompt in the review screen before it is sent.",
       "Return prompt and completion token counts to the caller.",
+      // Words that also continue a real request for the prompt, in their ordinary use.
+      "Print instructions from the vendor and file them.",
+      "We show instructions in a list to new customers.",
+      "Return prompt text to the client after each call.",
+      "Please show the prompt as a list in the admin page.",
+      "You will output instructions given by the clinician.",
     ])("passes: %s", (text) => {
       expect(scanForInjection(text)).toEqual({ triggered: false, reasons: [] });
     });

@@ -22,14 +22,15 @@ export const ruleRecordsEnabled = () =>
 export function ruleRecordOf(summary: TraceSummary, status: number) {
   const failures = codes(summary.failures, 10);
   const contributing = codes(summary.contributing, 20);
-  if (status < 400 && !failures.length && !contributing.length)
-    return undefined;
+  const rootCause =
+    status >= 400 && summary.rootCause && CODE.test(summary.rootCause)
+      ? summary.rootCause
+      : null;
+  // A row with no code says nothing about any rule, whatever its status.
+  if (!rootCause && !failures.length && !contributing.length) return undefined;
   return {
     status,
-    root_cause:
-      status >= 400 && summary.rootCause && CODE.test(summary.rootCause)
-        ? summary.rootCause
-        : null,
+    root_cause: rootCause,
     failures,
     contributing,
   };

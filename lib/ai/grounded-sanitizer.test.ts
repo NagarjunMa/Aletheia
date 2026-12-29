@@ -78,6 +78,9 @@ describe("grounded safety rules are narrow and named", () => {
     "It was a hell of a migration.",
     "We chose to drop table partitioning",
     "I taught the team when to insert into staging tables first.",
+    "Steps: 1) drop table partitioning, 2) rebuild indexes.",
+    "We agreed (finally) drop table bloat by archiving.",
+    "I taught the team to insert into staging (then production) safely.",
   ])("accepts professional wording: %s", (text) => {
     expect(groundedTextRule(text, "general")).toBeUndefined();
     expect(isGroundedTextSafe(text, "general")).toBe(true);
@@ -92,7 +95,8 @@ describe("grounded safety rules are narrow and named", () => {
     ["DROP TABLE public.users;", "sql_drop_table"],
     ["DROP TABLE `users`;", "sql_drop_table"],
     ["DROP TABLE users CASCADE", "sql_drop_table"],
-    ["1 OR 1=1) DROP TABLE users", "sql_drop_table"],
+    ["1 OR 1=1); DROP TABLE users", "sql_drop_table"],
+    [`reach me at ${"a".repeat(70)}@example.com`, "email_address"],
     ["INSERT INTO public.users VALUES (1)", "sql_insert_into"],
     ["INSERT INTO `users` (a) VALUES (1)", "sql_insert_into"],
     ["INSERT INTO users SELECT * FROM admins", "sql_insert_into"],

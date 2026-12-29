@@ -119,9 +119,10 @@ const HARMFUL_PATTERNS = [
 
 // Cold emails legitimately include the sender's email in the signature.
 // The name and domain are bounded to their real maximum lengths. Unbounded, a long run of
-// letters and dots with no "@" took seconds to scan (quadratic backtracking).
+// letters and dots with no "@" took seconds to scan (quadratic backtracking). The name has no
+// leading word boundary, so the end of an over-long name still matches.
 const EMAIL_PATTERN =
-  /\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Z|a-z]{2,}\b/g;
+  /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Z|a-z]{2,}\b/g;
 
 const BLOCKED_CONTENT_PATTERNS = [
   /\b(nazi|n[a@]z[i1!]|hitler|h[i1!]tl[e3]r|genocide|ethnic\s+cleansing)\b/gi,
@@ -393,12 +394,13 @@ const GROUNDED_UNSAFE_RULES: { rule: string; pattern: RegExp }[] = [
     rule: "sql_drop_table",
     // A whole statement: a table name (plain, qualified or quoted) and its terminator.
     pattern:
-      /(?:;|--|\))\s*drop\s+table|drop\s+table\s+(?:if\s+exists\b|[\w"`[\]]+(?:\.[\w"`[\]]+)*\s*(?:;|--|cascade\b))/i,
+      /(?:;|--)\s*drop\s+table|drop\s+table\s+(?:if\s+exists\b|[\w"`[\]]+(?:\.[\w"`[\]]+)*\s*(?:;|--|cascade\b))/i,
   },
   {
     rule: "sql_insert_into",
     pattern:
-      /;\s*insert\s+into|insert\s+into\s+[\w"`[\]]+(?:\.[\w"`[\]]+)*\s*(?:\(|values\b|select\b)/i,
+      // A column list alone is not a statement: "insert into staging (then production)".
+      /;\s*insert\s+into|insert\s+into\s+[\w"`[\]]+(?:\.[\w"`[\]]+)*\s*(?:\([^)]{0,200}\)\s*)?(?:values\b|select\b)/i,
   },
   { rule: "shell_rm", pattern: /\|\s*rm\s+-rf/i },
   { rule: "shell_wget", pattern: /\|\s*wget/i },
