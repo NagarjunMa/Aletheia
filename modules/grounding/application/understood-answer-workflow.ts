@@ -10,6 +10,9 @@ import { reviewedDraftsEnabled } from "./reviewed-draft";
 import {
   UNDERSTOOD_JUDGE_SYSTEM,
   UNDERSTOOD_WRITER_SYSTEM,
+  MAX_CHECKS,
+  MESSAGE_FORM_CHECK,
+  SUPERLATIVE_CHECK,
   WITHHELD_ANSWER,
   WITHHELD_CHECK,
   answerWords,
@@ -26,6 +29,15 @@ import {
 } from "./understood-answer";
 import { AtomicClaimValidationError } from "./validate-atomic-claims";
 import { createWorkflowCaller } from "./workflow-caller";
+
+/**
+ * "code:detail" when the detail is one of our own fixed rule names, otherwise the code alone.
+ * A detail is never text from a draft: anything that is not a plain rule name is dropped.
+ */
+export const coded = (code: string, detail: unknown) =>
+  typeof detail === "string" && /^[a-z][a-z0-9_:]{0,60}$/u.test(detail)
+    ? `${code}:${detail}`
+    : code;
 
 /** The shortest limit the path accepts; below it an answer is always withheld. */
 const MIN_WORD_LIMIT = 25;
@@ -108,7 +120,13 @@ export async function runUnderstoodAnswers(
     writerTokens: number;
     /** ISO date, so an ended role is written in the past tense. */
     today: string;
+    /** Safety checks on the final text. A failure withholds that answer. */
     assertFraming?: (_body: string) => void;
+    /**
+     * True when the answer reads like a letter (a greeting, a sign-off, an invitation to talk).
+     * That is form, not truth: the answer is kept and the user is told to check it.
+     */
+    readsAsMessage?: (_body: string) => string | undefined | boolean;
     /** Throws when the user's information changed during the request. */
     recheck?: (_signal: AbortSignal) => Promise<void>;
     provider: (_call: UnderstoodCall) => Promise<Anthropic.Messages.Message>;
@@ -188,14 +206,33 @@ export async function runUnderstoodAnswers(
     if (applied.withheld) return applied;
     try {
       input.assertFraming?.(applied.body);
-      return applied;
-    } catch {
+      const form = input.readsAsMessage?.(applied.body);
+      if (!form) return applied;
+      // The notice names what the answer has: a superlative is not a greeting.
+      const notice =
+        form === "candidate_superlative"
+          ? SUPERLATIVE_CHECK
+          : MESSAGE_FORM_CHECK;
+      return {
+        ...applied,
+        // First, so it is never the check that falls off the end of the list.
+        checks: [
+          notice,
+          ...applied.checks.filter((check) => check !== notice),
+        ].slice(0, MAX_CHECKS),
+        reasons: [...applied.reasons, coded("message_form", form)],
+      };
+    } catch (error) {
       return {
         body: WITHHELD_ANSWER,
         checks: [WITHHELD_CHECK],
         removed: 0,
         withheld: true,
-        reasons: [...applied.reasons, "framing"],
+        // The safety rule that fired, by its fixed name.
+        reasons: [
+          ...applied.reasons,
+          coded("unsafe_output", (error as { detail?: unknown })?.detail),
+        ],
       };
     }
   };

@@ -4,7 +4,8 @@ import {
   reviewedDraftsEnabled,
   personalSources,
   recheckReviewedEvidence,
-  safeReviewedDraftInput,
+  noteReviewedPathSkipped,
+  safeReviewedInputFrom,
 } from "@/modules/grounding/application/reviewed-draft";
 import {
   linkedinJobHasRetraction,
@@ -68,23 +69,31 @@ export async function prepareOutreachGroundingContext(
     const candidate = await load();
     input.timing?.enter("groundingBuild");
     const { target } = input;
+    // With the recipient digest, the profile judgement moves after quota reservation, where
+    // the verified digest (or the same regex gate as a fallback) decides it.
+    const targetContradicted = () => {
+      const contradicted = recipientDigestApplies(target.category)
+        ? linkedinJobHasRetraction(linkedinJobParagraphs(target.jobDescription))
+        : linkedinTargetHasContradiction(
+            target.profileMarkdown,
+            target.jobDescription,
+          );
+      // Otherwise this request silently takes the older path with no reviewed evidence.
+      if (contradicted)
+        noteReviewedPathSkipped("target_contradiction", "outreach_target");
+      return contradicted;
+    };
     const reviewedEvidence =
       useReviewedDraft &&
-      safeReviewedDraftInput(
+      safeReviewedInputFrom(
+        "outreach_target",
         [
           target.profileMarkdown,
           target.jobDescription,
           target.conversationContext,
         ].join("\n"),
       ) &&
-      // With the recipient digest, the profile judgement moves after quota reservation, where
-      // the verified digest (or the same regex gate as a fallback) decides it.
-      !(recipientDigestApplies(target.category)
-        ? linkedinJobHasRetraction(linkedinJobParagraphs(target.jobDescription))
-        : linkedinTargetHasContradiction(
-            target.profileMarkdown,
-            target.jobDescription,
-          ))
+      !targetContradicted()
         ? collectReviewedEvidence(candidate, input.selectedEvidenceIds, {
             target: {
               primary: target.jobDescription,

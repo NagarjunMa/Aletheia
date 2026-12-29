@@ -1052,7 +1052,10 @@ test("popup lists the steps its own worker reports and keeps them after the draf
   await report("write", { sender: { id: "test-extension", tab: { id: 7 } } });
   await expect(steps).toHaveCount(0);
   await report("write");
-  await expect(steps).toHaveText(["Writing from your approved claims"]);
+  // Application answers come from projects and the résumé, and the step says so.
+  await expect(steps).toHaveText([
+    "Writing from your confirmed projects and résumé",
+  ]);
   await expect(steps.first()).toHaveAttribute("data-status", "active");
   await report("check");
   await expect(steps).toHaveCount(2);

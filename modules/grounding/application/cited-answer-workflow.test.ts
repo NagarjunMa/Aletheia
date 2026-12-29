@@ -1336,3 +1336,47 @@ describe("citedAnswersApply", () => {
     ).toBe(false);
   });
 });
+
+describe("meaning rules switched to flag only", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const REWORDED =
+    "I wrote 40 robust SQL checks that compare nightly ledger loads with bank files.";
+
+  it("still rewrites a reworded claim by default", async () => {
+    const { result, calls } = run(
+      [EXPERIENCE],
+      [
+        write({ id: "q1", lines: [say(REWORDED, SQL)] }),
+        write(experience),
+        judge(),
+      ],
+    );
+    expect((await result).drafts[0]!.body).toBe(SQL);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("sends a reworded claim with an uncited number to the judge instead of rewriting it", async () => {
+    vi.stubEnv("MEANING_RULES_FLAG_ONLY", "claim_reworded, number");
+    const { result, calls } = run(
+      [EXPERIENCE],
+      [write({ id: "q1", lines: [say(REWORDED, SQL)] }), judge()],
+    );
+    expect((await result).drafts[0]!.body).toBe(REWORDED);
+    // One writer call and one judge call: no rewrite was asked for.
+    expect(calls).toHaveLength(2);
+  });
+
+  it("keeps a rule that is not named in the list", async () => {
+    vi.stubEnv("MEANING_RULES_FLAG_ONLY", "number");
+    const { result, calls } = run(
+      [EXPERIENCE],
+      [
+        write({ id: "q1", lines: [say(REWORDED, SQL)] }),
+        write(experience),
+        judge(),
+      ],
+    );
+    expect((await result).drafts[0]!.body).toBe(SQL);
+    expect(JSON.stringify(calls[1]!.content)).toContain("claim_reworded");
+  });
+});

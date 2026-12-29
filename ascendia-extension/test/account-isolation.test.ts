@@ -13,6 +13,7 @@ import {
   buildGenerationRequestData,
   EVIDENCE_ENDPOINT,
   generationEndpoint,
+  safeRootCause,
 } from "../background/generation-core.js";
 
 const popupSource = readFileSync(
@@ -385,6 +386,7 @@ describe("extension account isolation", () => {
       EVIDENCE_ENDPOINT,
       generationEndpoint,
       PROGRESS_ACCEPT,
+      safeRootCause,
       sanitizeOutreachGrounding,
       makeAPIRequest,
       logUsage: vi.fn(),
@@ -464,6 +466,7 @@ describe("extension account isolation", () => {
             buildGenerationRequestData,
             generationEndpoint,
             PROGRESS_ACCEPT,
+            safeRootCause,
             EVIDENCE_ENDPOINT,
             makeAPIRequest: async (
               _endpoint: string,

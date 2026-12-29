@@ -2,7 +2,12 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { separateJobContext } from "@/lib/ai/prompts/job-context";
 import { scanForInjection } from "@/lib/ai/prompts/injection-heuristic";
-import { isGroundedTextSafe, stripSurrogates } from "@/lib/ai/sanitizer";
+import {
+  groundedTextRule,
+  isGroundedTextSafe,
+  stripSurrogates,
+} from "@/lib/ai/sanitizer";
+import { createLogger } from "@/lib/logger";
 import type { ObserveReviewedCheck } from "@/lib/generation-timing";
 import {
   evidenceFactFields,
@@ -46,8 +51,50 @@ const REVIEWED_CONTEXT_MESSAGE =
 export const reviewedDraftsEnabled = () =>
   process.env.REVIEWED_DRAFTS_ENABLED === "true";
 
+const log = createLogger("reviewed-draft");
+
+/**
+ * The fixed name of the safety rule a text breaks, such as "sanitizer:event_handler" or
+ * "injection:output_verbatim", or undefined when it breaks none. Never any of the text: the
+ * name says which of our rules fired, so a refusal can be traced without reading a draft.
+ */
+export function draftSafetyRule(
+  text: string,
+  platform: "linkedin" | "email" | "general" = "general",
+): string | undefined {
+  const sanitizer = groundedTextRule(text, platform);
+  if (sanitizer) return `sanitizer:${sanitizer}`;
+  const [injection] = scanForInjection(stripSurrogates(text)).reasons;
+  return injection ? `injection:${injection}` : undefined;
+}
+
 export function safeReviewedDraftInput(text: string) {
   return !scanForInjection(stripSurrogates(text)).triggered;
+}
+
+/**
+ * The same scan for text that decides which path a request takes. `surface` names where the
+ * text came from; a match is recorded with the pattern names, so a request that silently took
+ * another path because of this scan can be found. Never the text.
+ */
+export function safeReviewedInputFrom(surface: string, text: string) {
+  const { triggered, reasons } = scanForInjection(stripSurrogates(text));
+  if (triggered) {
+    log.warn(
+      { event: "injection_scan.matched", surface, patterns: reasons },
+      "Injection scan matched",
+    );
+    noteReviewedPathSkipped("injection_scan", surface);
+  }
+  return !triggered;
+}
+
+/** Records why the reviewed path was not used for a request. Content-free. */
+export function noteReviewedPathSkipped(reason: string, surface: string) {
+  log.warn(
+    { event: "reviewed_path.skipped", reason, surface },
+    "Reviewed path skipped",
+  );
 }
 
 export type ReviewedFact = AtomicSource & { rootId: string; title: string };
@@ -155,14 +202,25 @@ export function collectReviewedEvidence(
   } = {},
 ) {
   const excludedClaims = candidate.profile.excludedClaims;
-  const eligible = candidate.confirmedEvidence.filter(
-    (entry) =>
-      entry.confirmed &&
-      !containsExcludedClaim(
-        [...evidenceFactFields(entry), ...entry.links].join("\n"),
-        excludedClaims,
-      ),
-  );
+  /** What this filter left out and which rule did it. Counts and rule names only. */
+  const dropped = {
+    projects: 0,
+    titles: 0,
+    facts: 0,
+    rules: new Set<string>(),
+  };
+  const eligible = candidate.confirmedEvidence.filter((entry) => {
+    if (!entry.confirmed) return false;
+    const excluded = containsExcludedClaim(
+      [...evidenceFactFields(entry), ...entry.links].join("\n"),
+      excludedClaims,
+    );
+    if (excluded) {
+      dropped.projects++;
+      dropped.rules.add("excluded_claim");
+    }
+    return !excluded;
+  });
   const selected = selectedIds?.length
     ? resolveSelectedEvidence(selectedIds, eligible, 2, excludedClaims)
     : undefined;
@@ -176,11 +234,14 @@ export function collectReviewedEvidence(
   for (const entry of entries) {
     const fields = evidenceFactFields(entry);
     const rootId = `evidence:${entry.id}`;
-    const safeTitle =
-      isGroundedTextSafe(normalizeClaimText(entry.title), "general") &&
-      !scanForInjection(entry.title).triggered
-        ? entry.title
-        : undefined;
+    const titleRule =
+      draftSafetyRule(normalizeClaimText(entry.title)) ??
+      draftSafetyRule(entry.title);
+    if (titleRule) {
+      dropped.titles++;
+      dropped.rules.add(titleRule);
+    }
+    const safeTitle = titleRule ? undefined : entry.title;
     const included = !selected || selectedSet.has(entry.id);
     const claimIds = new Map(
       entry.approvedClaims?.flatMap(({ id, shortId }) => [
@@ -192,11 +253,14 @@ export function collectReviewedEvidence(
     for (const fact of readFactReview(entry, entry.factReview)) {
       if (!fields.includes(fact.excerpt)) continue;
       const content = normalizeVerbatimClaimText(fact.excerpt);
-      if (
-        !isGroundedTextSafe(normalizeClaimText(content), "general") ||
-        scanForInjection(content).triggered
-      )
+      const factRule =
+        draftSafetyRule(normalizeClaimText(content)) ??
+        draftSafetyRule(content);
+      if (factRule) {
+        dropped.facts++;
+        dropped.rules.add(factRule);
         continue;
+      }
       if (safeTitle) projectTitles.set(rootId, safeTitle);
       if (!included) break;
       const source: ReviewedFact = {
@@ -218,6 +282,19 @@ export function collectReviewedEvidence(
       groups.push(added);
     }
   }
+  // A fact the user approved that never reaches the writer is otherwise invisible: the user
+  // is told to add evidence. Recorded so that message can be traced to its real cause.
+  if (dropped.projects || dropped.titles || dropped.facts)
+    log.warn(
+      {
+        event: "reviewed_evidence.filtered",
+        droppedProjects: dropped.projects,
+        droppedTitles: dropped.titles,
+        droppedFacts: dropped.facts,
+        rules: [...dropped.rules],
+      },
+      "Approved evidence left out by a safety or exclusion rule",
+    );
   const kept = bounded ? withinInputLimit(groups, target) : groups;
   const facts = kept.flatMap((group) => group.facts);
   // Only when every fact is an approved claim; a mix keeps the whole-field workflow.

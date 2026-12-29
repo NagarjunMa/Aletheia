@@ -3,9 +3,10 @@ import { z } from "zod";
 import type { SectionEntry } from "@/lib/ai/career-section";
 import { containsExcludedClaim } from "@/modules/grounding/domain/excluded-claims";
 import { escapeAttribute, escapeData, numbersIn } from "./cited-text";
+import { enforceMeaningRule } from "./meaning-rules";
 import { safeReviewedDraftInput } from "./reviewed-draft";
 
-export const UNDERSTOOD_ANSWER_VERSION = "understood-answer-2";
+export const UNDERSTOOD_ANSWER_VERSION = "understood-answer-3";
 
 /** The only bracketed whole answer the writer may send; anything else is withheld. */
 export const NO_SOURCE_ANSWER =
@@ -23,7 +24,8 @@ Rules:
 7. Use the past tense for any role whose end date is before today's date.
 8. Answer what is asked, for this job. You may link the candidate's work to what the job asks for; that link is your reasoning, not a new fact.
 9. Plain paragraphs, no lists, no headings, no bold. Specific, no filler.
-10. Stay within the word limit given for each question.`;
+10. Stay within the word limit given for each question.
+11. Write an answer, not a letter: no greeting, no sign-off and no invitation to talk. The one exception is a question that itself asks for a message to someone, such as "Start a conversation with the team"; then write that message.`;
 
 export type UnderstoodQuestion = {
   id: string;
@@ -209,7 +211,7 @@ export function understoodSourceBlock(input: UnderstoodInput): {
 }
 
 const MAX_WRITER_CHECKS = 3;
-const MAX_CHECKS = 4;
+export const MAX_CHECKS = 4;
 const MAX_CHECK_LENGTH = 200;
 const MAX_CONFIRM_LENGTH = 120;
 const MIN_ANSWER_WORDS = 25;
@@ -316,11 +318,19 @@ export function parseAnswerReview(
 
 export const WITHHELD_CHECK =
   "This answer was not written. Write it yourself before you submit.";
+/** Shown with an answer that reads like a letter. It is a matter of form, so the answer is kept. */
+export const MESSAGE_FORM_CHECK =
+  "This reads like a message: it has a greeting, a sign-off or an invitation to talk. Edit it if the form expects a plain answer.";
+/** Shown with an answer that calls the candidate the ideal, perfect or best one. */
+export const SUPERLATIVE_CHECK =
+  "This calls you the ideal, perfect or best candidate. Edit it if you would not say that yourself.";
 export const WITHHELD_ANSWER =
   "[We could not confirm this answer against your information. Please write this one yourself.]";
 
 const REMOVED_NUMBER_CHECK =
   "A sentence was removed because it has a number that is not in your information.";
+const UNKNOWN_NUMBER_CHECK =
+  "Check the numbers in this answer: one is not in your information.";
 const BRACKET_CHECK = "Fill in or remove the text in square brackets.";
 
 export const answerWords = (text: string) =>
@@ -437,11 +447,18 @@ export function applyReview(
     if (number.includes(".")) allowed.add(number.split(".")[0]!);
   if (context.today) allowed.add(context.today.slice(0, 4));
   let numberRemovals = 0;
+  let numberFlagged = false;
   for (const sentence of sentencesOf(body)) {
     const unknown = [...numbersIn(withoutBrackets(sentence))].some(
       (number) => !allowed.has(number),
     );
     if (!unknown) continue;
+    // The judge passed this sentence. Flag only: it stays, and the user is told to check it.
+    if (!enforceMeaningRule("number", "understood_answer")) {
+      numberFlagged = true;
+      note("number_flagged");
+      continue;
+    }
     const next = removeText(body, sentence);
     if (next === null) return withhold("number_unlocated");
     body = next;
@@ -476,6 +493,7 @@ export function applyReview(
             ];
   const first = [
     ...removal,
+    ...(numberFlagged ? [UNKNOWN_NUMBER_CHECK] : []),
     ...(/\[[^\]]+\]/u.test(body) ? [BRACKET_CHECK] : []),
   ];
   const room = MAX_CHECKS - first.length;

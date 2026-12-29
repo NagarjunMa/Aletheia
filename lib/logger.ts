@@ -9,6 +9,8 @@ import {
   type SafeLogFields,
 } from "./logging-core";
 
+import { recordTraceEvent } from "./request-trace";
+
 const isDev = process.env.NODE_ENV !== "production";
 
 const baseLogger = pino({
@@ -37,12 +39,26 @@ function writeLog(
 ) {
   const safeMessage =
     typeof message === "string" ? normalizeLogString(message) : undefined;
+  const bindings = logger.bindings();
   if (typeof fields === "string") {
-    logger[level](normalizeLogString(fields) ?? "");
+    // Still part of the request's timeline, and still tied to its ids.
+    logger[level](
+      recordTraceEvent(level, bindings, {}),
+      normalizeLogString(fields) ?? "",
+    );
     return;
   }
+  const safeFields = sanitizeLogFields(
+    fields instanceof Error ? { error: fields } : fields,
+  );
+  // Every line joins the request's timeline, and a line from a module-level logger gains the
+  // request's ids, so a log can always be matched to the request that produced it.
+  const requestIds = recordTraceEvent(level, bindings, safeFields);
   logger[level](
-    sanitizeLogFields(fields instanceof Error ? { error: fields } : fields),
+    {
+      ...(bindings.requestId ? {} : requestIds),
+      ...safeFields,
+    },
     safeMessage,
   );
 }

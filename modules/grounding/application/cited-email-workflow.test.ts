@@ -358,6 +358,39 @@ describe("cited first emails", () => {
     ).toBe(true);
   });
 
+  it("records which rule left a pointer out of a message that was still sent", async () => {
+    const reply = write(
+      { opening: [say(OPENING)] },
+      { pointer: "Proficient in SQL", lines: [say(SQL)] },
+      // The candidate's own words are not an approved claim, so this pointer is left out.
+      { pointer: "Experience with LLMs", lines: [say(MOTIVATION)] },
+      { closing: [say(CLOSING, OPENING)] },
+    );
+    const { result, info } = run([reply, judge()]);
+    const { body } = (await result).drafts[0]!;
+    expect(body.match(/^- /gmu)).toHaveLength(1);
+    expect(
+      info.mock.calls.flatMap(
+        ([fields]) => (fields as { reasonCodes?: string[] }).reasonCodes ?? [],
+      ),
+    ).toContain("pointer_dropped:pointer_claim");
+  });
+
+  it("names the safety rule when a message is refused as unsafe", async () => {
+    const rude = write(
+      { opening: [say("Northwind builds damn good AI agents.", OPENING)] },
+      { pointer: "Proficient in SQL", lines: [say(SQL)] },
+      { closing: [say(CLOSING, OPENING)] },
+    );
+    const { result, info } = run([rude, rude]);
+    await expect(result).rejects.toBeInstanceOf(AtomicClaimValidationError);
+    const codes = info.mock.calls.flatMap(
+      ([fields]) => (fields as { reasonCodes?: string[] }).reasonCodes ?? [],
+    );
+    expect(codes).toContain("unsafe_output:sanitizer:profanity");
+    expect(JSON.stringify(info.mock.calls)).not.toContain("damn");
+  });
+
   it("ignores company text when there is a job description", async () => {
     const { result, calls } = run([good, judge()], {
       company: "Northwind reconciles bank files for finance teams.",

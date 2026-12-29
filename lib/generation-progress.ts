@@ -12,6 +12,7 @@ export const PROGRESS_STEPS = [
   "write",
   "check",
   "rewrite",
+  "shorten",
   "recheck",
   "confirm",
 ] as const;
@@ -38,6 +39,10 @@ const WORKFLOW_PHASE_STEPS: Record<string, ProgressStep> = {
   verifier: "check",
   repair: "rewrite",
   reverify: "recheck",
+  // Application answers: one judge, and a second pass only for an answer over its word limit.
+  judge: "check",
+  shorten: "shorten",
+  rejudge: "recheck",
 };
 /** The progress step for a workflow call, or undefined for a phase the user is not shown. */
 export const workflowPhaseStep = (phase: string): ProgressStep | undefined =>

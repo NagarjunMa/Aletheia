@@ -2069,6 +2069,8 @@ async function handlePost(
     if (reservedCredit || reservedSlot) timing.enter("refund");
     log.error(
       {
+        // Named, so the request timeline can state this line as what stopped the request.
+        event: "generation.failed",
         errorCode:
           error instanceof LinkedinGroundingUnavailableError
             ? "INSUFFICIENT_GROUNDING"
@@ -2076,6 +2078,15 @@ async function handlePost(
         ...(error instanceof LinkedinGroundingUnavailableError
           ? { reasonCodes: error.reasonCodes }
           : {}),
+        // Which validation rejected the draft: a fixed code, never draft text.
+        ...(error instanceof AtomicClaimValidationError
+          ? {
+              validationCode: error.code,
+              ...(error.detail ? { validationDetail: error.detail } : {}),
+            }
+          : error instanceof GroundedTextSanitizationError
+            ? { validationCode: `sanitizer:${error.rule}` }
+            : {}),
       },
       "Extension generation error",
     );

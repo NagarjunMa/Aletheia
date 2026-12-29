@@ -61,7 +61,11 @@ only those and the résumé are sent. A source, claim or line that trips the inj
    - a sentence with a number found nowhere in the sources, job description or question is removed;
    - the answer is **withheld** (replaced by a notice asking the user to write it) when an invented
      sentence cannot be located, an excluded claim appears, fewer than 25 words remain, the judge says it
-     does not answer the question, or it fails the framing and safety checks.
+     does not answer the question, or it fails the safety checks.
+   - an answer that reads like a letter (a greeting, a sign-off or an invitation to talk) is **kept**
+     with a check asking the user to edit it if the form expects a plain answer. That is form, not
+     truth, and some questions ask for exactly such a message ("Start a conversation with the
+     team"). The writer is told to write a letter only when the question asks for one.
 4. An answer over its word limit gets one shorten call and a second judgement; if it is still too long,
    or no time is left, it is withheld.
    A withheld answer carries one fixed check telling the user to write it. A whole answer in square

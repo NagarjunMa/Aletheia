@@ -1171,6 +1171,9 @@ async function generateMessage() {
         durationMs: Math.max(0, Date.now() - generationStartedAt),
         errorCode: response.code,
         status: response.status,
+        requestId: response.requestId,
+        // The server's own name for what stopped the request.
+        rootCause: response.rootCause,
       });
       if (
         selected &&
@@ -1257,6 +1260,7 @@ async function generateMessage() {
         showAuthError(errMsg);
       } else {
         showGenerationError(presentation);
+        showErrorReference(response);
         if (currentQuestions && presentation.evidenceGuidance) {
           applicationSkipCandidates = skippableApplicationQuestions(
             response,
@@ -1478,6 +1482,8 @@ function setGeneratingState(isGenerating) {
     generationProgressPhase = "preparing";
     generationTrace = createProgressTrace({
       host: linkedHost(document.getElementById("jdInput")?.value),
+      application:
+        document.getElementById("category")?.value === YC_APPLICATION_CATEGORY,
     });
     generationTraceOperationId = null;
     generationSucceeded = false;
@@ -2283,8 +2289,27 @@ function dismissApplicationEvidenceGuidance() {
   if (guidance && !guidance.hidden) hideError();
 }
 
+/**
+ * Under a failed generation: the server's fixed code for what stopped it and the request's
+ * reference, so a report names the exact cause instead of describing a symptom.
+ */
+function showErrorReference(response) {
+  const reference = document.getElementById("errorReference");
+  if (!reference) return;
+  const parts = [
+    response?.rootCause,
+    typeof response?.requestId === "string"
+      ? `request ${response.requestId.slice(0, 8)}`
+      : "",
+  ].filter(Boolean);
+  reference.textContent = parts.length ? `Reference: ${parts.join(" · ")}` : "";
+  reference.hidden = !parts.length;
+}
+
 function hideError() {
   clearTimeout(errorDismissalTimer);
+  const reference = document.getElementById("errorReference");
+  if (reference) reference.hidden = true;
   const error = document.getElementById("errorMessage");
   applicationSkipCandidates = [];
   const skip = document.getElementById("applicationSkipActions");

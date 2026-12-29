@@ -29,6 +29,7 @@ import {
   type ReviewedFact,
 } from "./reviewed-draft";
 import { AtomicClaimValidationError } from "./validate-atomic-claims";
+import { coded } from "./understood-answer-workflow";
 import { createWorkflowCaller } from "./workflow-caller";
 
 export const CITED_EMAIL_VERSION = "cited-email-1";
@@ -57,7 +58,12 @@ export function citedEmailApplies(input: {
   );
 }
 
-type Ready = { body: string; patternCount: number; judged: CitedSentence[] };
+type Ready = {
+  body: string;
+  patternCount: number;
+  judged: CitedSentence[];
+  droppedPointers?: string[];
+};
 
 /** Returns the same result shape as runReviewedGeneration, for one message. */
 export async function runCitedEmail(
@@ -176,6 +182,10 @@ export async function runCitedEmail(
       ...(ready.body.includes(EMAIL_PLACEHOLDER)
         ? ["company_context", "placeholder_added"]
         : []),
+      // A pointer left out of a sent message, and the rule that left it out.
+      ...(ready.droppedPointers ?? []).map((rule) =>
+        coded("pointer_dropped", rule),
+      ),
     ]);
     return {
       drafts: [
@@ -211,7 +221,7 @@ export async function runCitedEmail(
     throw new ReviewedDraftGap([1]);
   }
   if ("failure" in first.checked) {
-    record("rewrite", [first.checked.failure]);
+    record("rewrite", [coded(first.checked.failure, first.checked.detail)]);
     revision = { previous: first.previous, fixes: first.checked.fixes };
   } else {
     const decision = await judge(first.checked, false);
@@ -229,7 +239,7 @@ export async function runCitedEmail(
     const second = await write(revision, until);
     if ("missing" in second) throw new ReviewedDraftGap([1]);
     if ("failure" in second.checked) {
-      record("refuse", [second.checked.failure]);
+      record("refuse", [coded(second.checked.failure, second.checked.detail)]);
       throw ["too_long", "too_short", "no_candidate_source"].includes(
         second.checked.failure,
       )

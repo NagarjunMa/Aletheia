@@ -53,11 +53,30 @@ describe("progressStepLabel", () => {
       "write",
       "check",
       "rewrite",
+      "shorten",
       "recheck",
       "confirm",
     ])
       expect(progressStepLabel({ step }), step).not.toBe("");
     expect(progressStepLabel({ step: "unknown" })).toBe("");
+  });
+
+  it("describes application answers by their real source, not by claims", () => {
+    const application = { application: true };
+    expect(progressStepLabel({ step: "write" }, application)).toBe(
+      "Writing from your confirmed projects and résumé",
+    );
+    expect(progressStepLabel({ step: "check" }, application)).toContain(
+      "your information",
+    );
+    expect(progressStepLabel({ step: "shorten" }, application)).toContain(
+      "word limit",
+    );
+    expect(progressStepLabel({ step: "shorten" })).not.toBe("");
+    // A rewrite keeps its reason in either mode.
+    expect(
+      progressStepLabel({ step: "rewrite", reason: "too_long" }, application),
+    ).toContain("too long");
   });
 
   it("names the linked site and what came of reading it", () => {
