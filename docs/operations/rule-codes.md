@@ -65,6 +65,10 @@ It also reads `--file saved.jsonl` or `--stdin`. Vercel's Hobby plan keeps about
   and `YcApplicationOutputValidationError` all carry one.
 - Never put user text in a code field. Details pass `coded()`, which drops anything that is not a
   plain rule name.
+- The logger enforces this: in `event`, `stage`, `phase`, `outcome`, `result`, `errorCode`,
+  `validationCode`, `validationDetail`, `rule`, `rules`, `reason`, `reasonCodes`, `patterns` and
+  `failed`, a value that is not a plain code is written as `not_a_code`. Seeing that in a log
+  means a caller passed something else.
 
 A code may have the form `code:detail`. The detail is always one of the fixed names on this page.
 Anything that is not a plain rule name is dropped before logging (`coded()` in

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { LOG_CODE_PATTERN, NOT_A_CODE } from "@/lib/logging-core";
 
 /**
  * A per-request timeline built from the log lines themselves. Every structured log written
@@ -26,7 +27,7 @@ const MAX_EXTRA_ENTRIES = 100;
  * A code is a fixed name. Anything else is dropped here, so user text cannot reach the
  * timeline, the cause header or the stored record even if a caller logs it by mistake.
  */
-const CODE = /^[A-Za-z0-9_.:-]{1,80}$/u;
+const CODE = LOG_CODE_PATTERN;
 const MAX_STEPS = 100;
 const STEPS_PER_LINE = 20;
 
@@ -66,7 +67,9 @@ export function runWithRequestTrace<T>(run: () => T): T {
 const text = (value: unknown) =>
   typeof value === "string" && value ? value : undefined;
 const code = (value: unknown) =>
-  typeof value === "string" && CODE.test(value) ? value : undefined;
+  typeof value === "string" && value !== NOT_A_CODE && CODE.test(value)
+    ? value
+    : undefined;
 
 /**
  * Called by the logger for every line. Returns the request's ids so a line written by a

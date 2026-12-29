@@ -3158,3 +3158,4 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 - Record table: the request id column is removed (it could be joined to a log line carrying a shortened user id); a failed write logs a fixed code instead of staying silent.
 - Also: the extension accepts causes up to the 160 characters the server sends; an answer that says "ideal candidate" gets its own notice; SQL statements with qualified or quoted names and an entity-encoded event handler are refused again; the trace tool skips malformed lines.
 - Not done: still no run on a deployment.
+- Follow-up the same day: the logger itself now writes `not_a_code` for any non-code value in a field that names a rule, stage or outcome, so user text cannot reach a log line through those fields either. The extension's two copies of the cause pattern are one. The 19 popup browser tests pass.
