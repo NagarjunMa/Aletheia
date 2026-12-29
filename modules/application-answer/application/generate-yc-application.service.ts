@@ -9,7 +9,12 @@ import {
   understoodAnswersApply,
 } from "@/modules/grounding/application/understood-answer-workflow";
 import { UNDERSTOOD_ANSWER_VERSION } from "@/modules/grounding/application/understood-answer";
-import { inspectGroundedText } from "@/lib/ai/sanitizer";
+import {
+  rewriteReason,
+  workflowPhaseStep,
+  type RewriteReason,
+} from "@/lib/generation-progress";
+import type { ObserveReviewedCheck } from "@/lib/generation-timing";
 import { LEGACY_EXTENSION_VERSION } from "@/lib/extension-contract";
 import {
   REVIEWED_WORKFLOW_VERSION,
@@ -24,7 +29,7 @@ import {
   ReviewedContextTooLargeError,
   ReviewedDraftGap,
   REVIEWED_DRAFT_PROMPT_VERSION,
-  safeReviewedDraftInput,
+  draftSafetyRule,
   validateReviewedDraft,
 } from "@/modules/grounding/application/reviewed-draft";
 import {
@@ -128,6 +133,7 @@ import {
   YcApplicationOutputSanitizationError,
 } from "./sanitize-yc-application-output";
 import {
+  applicationFramingKind,
   assertApplicationAnswerFraming,
   validateYcApplicationOutput,
   YcApplicationOutputValidationError,
@@ -251,12 +257,21 @@ class UnderstoodAnswersWithheld extends Error {
   }
 }
 
-/** Release checks for an understood answer; a failure withholds that answer only. */
+/**
+ * Safety checks for an understood answer; a failure withholds that answer only. The error
+ * carries the fixed name of the rule that fired.
+ */
 function assertUnderstoodAnswerSafe(body: string) {
-  assertApplicationAnswerFraming(body);
-  inspectGroundedText(body, "general");
-  if (!safeReviewedDraftInput(body)) throw new Error("unsafe output");
+  const rule = draftSafetyRule(body);
+  if (rule) throw Object.assign(new Error("unsafe output"), { detail: rule });
 }
+
+/**
+ * The kind of letter form in an answer (a greeting, a sign-off, an invitation to talk), or
+ * undefined. Some questions ask for exactly that ("Start a conversation with the team"), so an
+ * understood answer is kept and flagged, never withheld.
+ */
+const readsAsMessage = applicationFramingKind;
 
 const defaultDependencies: GenerateYcApplicationDependencies = {
   prepareGrounding: prepareYcGroundingContext,
@@ -478,7 +493,26 @@ export async function generateYcApplication(
     }
     completeGrounding("success", { ready: context.readiness.ready });
     const reviewedEvidence = context.reviewedEvidence;
-    const observeCheck = reviewedEvidence ? timing?.reviewedCheck : undefined;
+    const report = input.qualityHooks?.onProgress;
+    const observeCheck: ObserveReviewedCheck | undefined =
+      reviewedEvidence && timing
+        ? (check, detail) => {
+            if (check === "approval_refresh") report?.({ step: "confirm" });
+            timing.reviewedCheck(check, detail);
+          }
+        : undefined;
+    /** Live progress: each model call of an answer workflow, reported as it starts. */
+    let rewriteCause: RewriteReason = "format";
+    const workflowProgress = {
+      observeStep: (phase: string) => {
+        const step = workflowPhaseStep(phase);
+        if (step === "rewrite") report?.({ step, reason: rewriteCause });
+        else if (step) report?.({ step });
+      },
+      observeRewrite: (codes: readonly string[]) => {
+        rewriteCause = rewriteReason(codes);
+      },
+    };
     const reviewedWorkflowRoute = reviewedWorkflowEnabled();
     const naturalReviewed = reviewedEvidence && reviewedWorkflowRoute;
     // The user's whole confirmed career, judged by meaning. Needs an extension that shows checks.
@@ -852,7 +886,9 @@ export async function generateYcApplication(
           ...(input.signal ? { requestSignal: input.signal } : {}),
           logger: operationLog,
           ...(observeCheck ? { observeCheck } : {}),
+          ...workflowProgress,
           assertFraming: assertUnderstoodAnswerSafe,
+          readsAsMessage,
           recheck: understood.recheck,
           admit: admitContinuation,
           provider:
@@ -892,6 +928,7 @@ export async function generateYcApplication(
             ...(input.signal ? { requestSignal: input.signal } : {}),
             logger: operationLog,
             ...(observeCheck ? { observeCheck } : {}),
+            ...workflowProgress,
             assertFraming: assertApplicationAnswerFraming,
             admit: admitContinuation,
             provider: dependencies.createCitedMessage ?? createCitedMessage,
@@ -913,6 +950,7 @@ export async function generateYcApplication(
               ...(input.signal ? { requestSignal: input.signal } : {}),
               logger: operationLog,
               ...(observeCheck ? { observeCheck } : {}),
+              ...workflowProgress,
               assertFraming: assertApplicationAnswerFraming,
               admit: admitContinuation,
               provider:
@@ -920,6 +958,7 @@ export async function generateYcApplication(
                 createReviewedWorkflowMessage,
             })
           : undefined;
+    if (!workflow) report?.({ step: "write" });
     const message =
       workflow?.message ??
       (await dependencies.createMessage({
@@ -1410,6 +1449,14 @@ export async function generateYcApplication(
           event: "yc.output_validation.failed",
           validationStage,
           validationCode,
+          // Which pattern or safety rule fired: a fixed name, never answer text.
+          ...((error instanceof YcApplicationOutputValidationError ||
+            error instanceof AtomicClaimValidationError) &&
+          error.detail
+            ? { validationDetail: error.detail }
+            : error instanceof GroundedTextSanitizationError
+              ? { validationDetail: `sanitizer:${error.rule}` }
+              : {}),
           ...(validationItem === undefined
             ? {}
             : { itemIndex: validationItem }),

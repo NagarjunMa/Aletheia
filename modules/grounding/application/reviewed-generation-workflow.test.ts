@@ -372,6 +372,62 @@ it.each([false, true])(
   },
 );
 
+it.each([
+  ["rejects", undefined],
+  ["sends to the verifier", "letter_form"],
+])(
+  "%s an answer the letter-form rule matches (flag only: %s)",
+  async (_case, flagOnly) => {
+    if (flagOnly) vi.stubEnv("MEANING_RULES_FLAG_ONLY", flagOnly);
+    const question = "How do you check a support agent before it acts?";
+    const first =
+      "I built a review queue for a support agent so operators could inspect the proposed resolution and its supporting record before taking action on a customer request,";
+    const result =
+      "and I reduced manual sorting from twenty minutes to seven per batch during an internal pilot that measured the workflow on a set of sample cases.";
+    const body = first + " " + result;
+    const framing = Object.assign(new Error("framing"), { detail: "sign_off" });
+    const { input, provider } = workflow({
+      category: "yc_application",
+      questions: [{ id: "q1", question }],
+      opportunity: "Overjet is hiring a Forward Deployed Engineer.",
+      deadline: performance.now() + 1_000,
+      assertFraming: () => {
+        throw framing;
+      },
+    });
+    input.evidence.facts[0] = { ...facts[0], content: body };
+    provider.mockReset();
+    provider
+      .mockResolvedValueOnce(
+        response("return_reviewed_wording", { items: [{ id: "q1", body }] }),
+      )
+      .mockResolvedValueOnce(
+        response("verify_reviewed_wording", {
+          items: [
+            {
+              id: "q1",
+              relevance: "relevant",
+              spans: [first, result].map((text) => ({
+                text,
+                scope: "candidate",
+                verdict: "supported",
+                refs: [{ id: facts[0].id, excerpt: text }],
+              })),
+            },
+          ],
+        }),
+      );
+    const run = runReviewedGeneration(input).finally(() => vi.unstubAllEnvs());
+    if (flagOnly) {
+      await expect(run).resolves.toMatchObject({ drafts: [{ body }] });
+      expect(provider).toHaveBeenCalledTimes(2);
+    } else {
+      await expect(run).rejects.toBe(framing);
+      expect(provider).toHaveBeenCalledTimes(1);
+    }
+  },
+);
+
 const gapQuestion =
   "What is the impact you're most proud of having driven through something you built?";
 const gapBody =
@@ -5085,13 +5141,15 @@ describe("one verified link between candidate work and the post (ALE-85 Q3)", ()
     [
       "the verifier rates the outcome supported as one candidate span",
       [candidateVerdict(link("which removed"), work)],
-      "claim_contradicted",
+      // The decision names the server rule that overruled the judge.
+      "claim_contradicted:borrowed_target_wording",
     ],
     [
       "the verifier finds the outcome unsupported",
       [candidateVerdict(link("which removed"), work, "unsupported")],
       // The server's borrowed-target-work check also fires, which is stronger.
-      "claim_contradicted",
+      // The decision names the server rule that overruled the judge.
+      "claim_contradicted:borrowed_target_wording",
     ],
     [
       "the verifier splits the outcome verb off as intent",
@@ -5120,6 +5178,25 @@ describe("one verified link between candidate work and the post (ALE-85 Q3)", ()
       expect(recheck).toHaveBeenCalledOnce();
     },
   );
+
+  it("leaves the judge's supported verdict alone when the override rule is flag only", async () => {
+    vi.stubEnv("MEANING_RULES_FLAG_ONLY", "judge_override");
+    const { input, provider, decisions } = linkFixture();
+    const outcome = link("which removed");
+    const fixed = link();
+    provider
+      .mockResolvedValueOnce(write(outcome))
+      .mockResolvedValueOnce(linkedinVerdict([candidateVerdict(outcome, work)]))
+      .mockResolvedValueOnce(write(fixed))
+      .mockResolvedValueOnce(linkedinVerdict(linkSpans()));
+    await runReviewedGeneration(input).finally(() => vi.unstubAllEnvs());
+    // The server no longer calls the span contradicted. A different rule still asks for the
+    // rewrite here: one candidate span leaves no proof of the post.
+    expect(decisions()[0]).toMatchObject({
+      result: "rewrite",
+      reasonCodes: ["missing_opportunity_proof"],
+    });
+  });
 
   it("never releases an outcome hidden in the target span after a listed connective", async () => {
     const { input, provider, recheck, decisions } = linkFixture();

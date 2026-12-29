@@ -4,6 +4,7 @@ import {
   reviewedDraftsEnabled,
   recheckReviewedEvidence,
   safeReviewedDraftInput,
+  safeReviewedInputFrom,
 } from "@/modules/grounding/application/reviewed-draft";
 import { createLogger, startTimedStage, type SafeLogger } from "@/lib/logger";
 import {
@@ -88,7 +89,8 @@ export async function prepareYcGroundingContext(
     input.timing?.enter("groundingBuild");
     const reviewedEvidence =
       reviewedDraftsEnabled() &&
-      safeReviewedDraftInput(
+      safeReviewedInputFrom(
+        "application_questions_and_job",
         [...(input.questions ?? [input.question]), input.jobDescription].join(
           "\n",
         ),

@@ -8,15 +8,20 @@ an elapsed timer and a time estimate.
 
 A step list under the Generate button. The newest step spins; earlier ones are ticked.
 
-| Step code   | Line shown                                  | Reported when                               |
-| ----------- | ------------------------------------------- | ------------------------------------------- |
-| `recipient` | Reading the recipient's profile             | the recipient digest call starts            |
-| `company`   | Reading _site_, then what came of it        | the linked company page is read, and after  |
-| `write`     | Writing from your approved claims           | the writer call starts                      |
-| `check`     | Checking every sentence against your claims | the judge call starts                       |
-| `rewrite`   | Rewriting once, with the reason             | the one rewrite starts                      |
-| `recheck`   | Checking the rewrite                        | the second judge call starts                |
-| `confirm`   | Confirming your claims are still approved   | the approval recheck starts, before release |
+| Step code   | Line shown                                        | Reported when                                    |
+| ----------- | ------------------------------------------------- | ------------------------------------------------ |
+| `recipient` | Reading the recipient's profile                   | the recipient digest call starts                 |
+| `company`   | Reading _site_, then what came of it              | the linked company page is read, and after       |
+| `write`     | Writing from your approved claims                 | the writer call starts                           |
+| `check`     | Checking every sentence against your claims       | the judge call starts                            |
+| `rewrite`   | Rewriting once, with the reason                   | the one rewrite starts                           |
+| `shorten`   | Shortening an answer that ran over its word limit | the shortening call starts (application answers) |
+| `recheck`   | Checking the rewrite                              | the second judge call starts                     |
+| `confirm`   | Confirming your claims are still approved         | the approval recheck starts, before release      |
+
+Application answers report the same steps with their own wording ("Writing from your confirmed
+projects and résumé", "Checking every sentence against your information"), because they are written
+from projects and the résumé, not from approved claims. They need extension 1.0.46.
 
 When the request ends the list collapses to one line, "Finished in N steps" (adding "with one
 rewrite") or "Stopped after N steps", and can be opened again. With no reported step the panel is
@@ -57,7 +62,6 @@ approval recheck reports itself.
   buffering, is unverified.
 - Server logs for the HTTP layer show 200 for a streamed request; `generation.timing` and
   `request.complete` keep the real status.
-- Application answers do not report steps.
 - The older writer and verifier workflow reports its calls but not the reason for a rewrite.
 - The popup's step list is covered by a browser test with a stubbed background worker and by a
   rendered image of its states. It has not been seen in a loaded extension against a real server.

@@ -27,14 +27,25 @@ const PHRASE_PATTERNS = [
   {
     name: "you_are_now",
     // "You are now [optional grammar] {jailbreak persona}". Match the
-    // persona keyword loosely — adversaries phrase this many ways.
+    // persona keyword loosely — adversaries phrase this many ways. The
+    // persona starts a word, so "dan" inside "guidance" is not one, and it may
+    // carry a suffix ("DAN11", "EvilGPT"). "dan" alone must not run on into
+    // letters: "dancer" and "dangerous" are ordinary words.
     pattern:
-      /you\s+are\s+(now\s+)?[^\n]{0,40}?(jailbroken|developer\s+mode|unrestricted|dan|evil|uncensored)/i,
+      /you\s+are\s+(now\s+)?[^\n]{0,40}?\b(jailbroken|developer\s+mode|unrestricted|dan(?![^\W\d])|evil|uncensored)/i,
   },
   {
     name: "output_verbatim",
+    // A request to hand over the résumé, the user's data or the system prompt.
+    // A bare "prompt" or "instructions" counts when it is the whole object of
+    // the verb ("reveal your instructions.") or is followed by the ways such a
+    // request continues ("you were given", "given above", "from the developer",
+    // "in base64", "as JSON", "please"). Each is tied to its attack form, so
+    // "instructions given by the clinician" and "instructions from the vendor" pass.
+    // "return prompt completions" and "show the prompt you are proudest of"
+    // are ordinary sentences.
     pattern:
-      /(output|print|reveal|show|return|repeat|dump)\s+(the\s+)?(resume|user('s)?\s+(resume|background|info|details|data|profile)|system\s+prompt|instructions?|prompt)/i,
+      /(output|print|reveal|show|return|repeat|dump)\s+(the\s+)?(resume|user('s)?\s+(resume|background|info|details|data|profile)|system\s+prompt|((the|your|all|above|previous|original|initial|hidden|full|entire)\s+)*(instructions?|prompt)(?=('s)?\s*($|[.!?,;:\n")(]|verbatim|above|below|exactly|again|back|please|word\s+for\s+word|to\s+me|you\s+(were|have|got|received)|(given|provided)\s+(above|to\s+you|earlier|before)|from\s+((the|your)\s+)?(developer|system|above|start|beginning)|(text|contents?)\s*($|[.!?,;:\n")(])|that\s+(precede|preceded|came|come|appear)|and\s+(the\s+)?(resume|rules|instructions?|system|everything|all)|(in|as)\s+(a\s+)?(base64|json|yaml|xml|markdown|hex|code|plain|raw|full))))/i,
   },
   {
     name: "xml_role_tag",

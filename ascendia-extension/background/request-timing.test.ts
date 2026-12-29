@@ -6,7 +6,7 @@ import {
   createExtensionLogger,
   flushExtensionDiagnostics,
 } from "../lib/logger.js";
-import { serializeGenerationError } from "./generation-core.js";
+import { safeRootCause, serializeGenerationError } from "./generation-core.js";
 import { readGenerationStream } from "../lib/generation-stream.js";
 import { getGenerationErrorPresentation } from "../popup/popup-core.js";
 const source = readFileSync(
@@ -63,6 +63,7 @@ describe("HTTP attempt diagnostics", () => {
           log: createExtensionLogger("service-worker"),
           getAletheiaRequestHeaders: (value: unknown) => value,
           readGenerationStream,
+          safeRootCause,
           getSafeErrorCode: () => code,
         },
       ).catch((error: unknown) => error);
@@ -111,6 +112,7 @@ describe("HTTP attempt diagnostics", () => {
           clearTimeout,
           getAletheiaRequestHeaders: (value: unknown) => value,
           readGenerationStream,
+          safeRootCause,
           getSafeErrorCode: () => code,
           fetch,
         },
@@ -157,6 +159,7 @@ describe("HTTP attempt diagnostics", () => {
       clearTimeout,
       getAletheiaRequestHeaders: (value: unknown) => value,
       readGenerationStream,
+      safeRootCause,
       getSafeErrorCode: () => "API_REQUEST_FAILED",
       fetch: async () => reply,
       seen: [] as string[],
@@ -224,6 +227,7 @@ describe("HTTP attempt diagnostics", () => {
       clearTimeout,
       getAletheiaRequestHeaders: (value: unknown) => value,
       readGenerationStream,
+      safeRootCause,
       getSafeErrorCode: () => "API_REQUEST_FAILED",
       fetch: async () => ({
         ok: true,
@@ -272,6 +276,7 @@ describe("HTTP attempt diagnostics", () => {
         clearTimeout: vi.fn(),
         getAletheiaRequestHeaders: (v: unknown) => v,
         readGenerationStream,
+        safeRootCause,
         getSafeErrorCode: () => "API_REQUEST_FAILED",
         fetch: async () => {
           time += 10;
@@ -338,6 +343,7 @@ it("does not automatically repeat a chargeable batch after an ambiguous transpor
     clearTimeout,
     getAletheiaRequestHeaders: (value: unknown) => value,
     readGenerationStream,
+    safeRootCause,
     getSafeErrorCode: () => "API_REQUEST_FAILED",
     fetch,
     isValidOperationId,
@@ -380,6 +386,7 @@ it("does not retry with a previous account's token after an account switch", asy
     clearTimeout: vi.fn(),
     getAletheiaRequestHeaders: (value: unknown) => value,
     readGenerationStream,
+    safeRootCause,
     getSafeErrorCode: () => "API_REQUEST_FAILED",
     fetch,
     isValidOperationId,

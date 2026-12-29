@@ -124,6 +124,28 @@ describe("createRequestLogger", () => {
     ).toEqual({ nested: { safeCount: 2 }, status: 401 });
   });
 
+  it("never writes a value that is not a plain code in a field that names a rule or stage", () => {
+    const safe = sanitizeLogFields({
+      event: "draft.failed",
+      reason: "I led the migration at Northwind, jane@example.com",
+      rule: "sanitizer:profanity",
+      reasonCodes: ["too_long", "Dear Sam, I would love to talk"],
+      reviewedChecks: {
+        failed: "the span about Atlas",
+        lastPassed: "item_ids",
+      },
+      status: 422,
+    });
+    expect(safe).toEqual({
+      event: "draft.failed",
+      reason: "not_a_code",
+      rule: "sanitizer:profanity",
+      reasonCodes: ["too_long", "not_a_code"],
+      reviewedChecks: { failed: "not_a_code", lastPassed: "item_ids" },
+      status: 422,
+    });
+  });
+
   it("drops raw error values regardless of their field name", () => {
     expect(
       sanitizeLogFields({

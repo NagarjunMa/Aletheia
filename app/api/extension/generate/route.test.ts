@@ -4796,9 +4796,9 @@ ${long}`,
             : scenario === "short hiring sentence"
               ? "The AI Agents team at Example is hiring Engineers!"
               : scenario === "legacy unsafe JD"
-                ? "The AI Agents team at Hell is hiring Engineers!"
+                ? "The AI Agents team at Damn is hiring Engineers!"
                 : scenario === "unsafe JD"
-                  ? "The Parser team at Hell is hiring Engineers!"
+                  ? "The Parser team at Damn is hiring Engineers!"
                   : scenario === "long JD"
                     ? "The AI Agents team at Example is hiring Engineers! " +
                       "Engineers collaborate with teammates to improve the support workflow. ".repeat(
@@ -4953,7 +4953,7 @@ ${long}`,
     const profileMarkdown = [
       ...Array.from(
         { length: 16 },
-        (_, index) => `Software Engineer at Hell Labs ${index}`,
+        (_, index) => `Software Engineer at Damn Labs ${index}`,
       ),
       "Senior Security Engineer at Example Labs",
     ].join("\n\n");
@@ -5846,7 +5846,7 @@ ${long}`,
           category: "linkedin_connection",
           connectionNoteLimit: 200,
           profileMarkdown:
-            "Published an evaluation article.\n\nEngineering Manager at Onload Labs | AI Evaluation",
+            "Published an evaluation article.\n\nEngineering Manager at Damn Labs | AI Evaluation",
         },
       }),
     );

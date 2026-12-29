@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  MESSAGE_FORM_CHECK,
+  SUPERLATIVE_CHECK,
   WITHHELD_ANSWER,
   WITHHELD_CHECK,
   type UnderstoodInput,
 } from "./understood-answer";
 import {
+  coded,
   runUnderstoodAnswers,
   understoodAnswersApply,
   type UnderstoodCall,
@@ -78,6 +81,8 @@ function run(
     admit?: () => Promise<unknown>;
     maximum?: number;
     assertFraming?: (_body: string) => void;
+    readsAsMessage?: (_body: string) => string | undefined | boolean;
+    observeStep?: (_phase: string) => void;
     recheck?: () => Promise<void>;
   } = {},
 ) {
@@ -102,6 +107,10 @@ function run(
     today: "2026-12-24",
     provider,
     ...(options.assertFraming ? { assertFraming: options.assertFraming } : {}),
+    ...(options.readsAsMessage
+      ? { readsAsMessage: options.readsAsMessage }
+      : {}),
+    ...(options.observeStep ? { observeStep: options.observeStep } : {}),
     ...(options.recheck ? { recheck: options.recheck } : {}),
   });
   return { result, calls, info };
@@ -355,6 +364,92 @@ describe("runUnderstoodAnswers", () => {
     });
     const { drafts } = await result;
     expect(drafts.map(({ withheld }) => withheld)).toEqual([false, true]);
+  });
+
+  it("names a superlative, not a greeting, when that is what the answer has", async () => {
+    const { result } = run([answers({ q1: GOOD1, q2: GOOD2 }), passAll], {
+      readsAsMessage: (body) =>
+        body === GOOD2 ? "candidate_superlative" : undefined,
+    });
+    const { drafts } = await result;
+    expect(drafts[1]!.checks[0]).toBe(SUPERLATIVE_CHECK);
+    expect(drafts[1]!.checks).not.toContain(MESSAGE_FORM_CHECK);
+  });
+
+  it("keeps an answer that reads like a message and tells the user to check it", async () => {
+    const { result, info } = run([answers({ q1: GOOD1, q2: GOOD2 }), passAll], {
+      readsAsMessage: (body) => body === GOOD2,
+    });
+    const { drafts } = await result;
+    expect(drafts.map(({ withheld }) => withheld)).toEqual([false, false]);
+    expect(drafts[1]!.body).toBe(GOOD2);
+    expect(drafts[1]!.checks[0]).toBe(MESSAGE_FORM_CHECK);
+    expect(drafts[0]!.checks).not.toContain(MESSAGE_FORM_CHECK);
+    expect(
+      info.mock.calls.some(([fields]) =>
+        (fields as { reasonCodes?: string[] }).reasonCodes?.includes(
+          "message_form",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("records which letter-form pattern and which safety rule fired, by name", async () => {
+    const formed = run([answers({ q1: GOOD1, q2: GOOD2 }), passAll], {
+      readsAsMessage: (body) => (body === GOOD2 ? "greeting_start" : undefined),
+    });
+    await formed.result;
+    expect(
+      decisions(formed.info).flatMap(({ reasonCodes }) => reasonCodes),
+    ).toContain("message_form:greeting_start");
+
+    const unsafe = run([answers({ q1: GOOD1, q2: GOOD2 }), passAll], {
+      assertFraming: (body) => {
+        if (body === GOOD2)
+          throw Object.assign(new Error("unsafe"), {
+            detail: "sanitizer:profanity",
+          });
+      },
+    });
+    await unsafe.result;
+    const codes = decisions(unsafe.info).flatMap(
+      ({ reasonCodes }) => reasonCodes,
+    );
+    expect(codes).toContain("unsafe_output:sanitizer:profanity");
+    // The old shared code no longer hides a safety rejection behind "framing".
+    expect(codes).not.toContain("framing");
+  });
+
+  it("never lets draft text into a reason code", () => {
+    expect(coded("unsafe_output", "sanitizer:profanity")).toBe(
+      "unsafe_output:sanitizer:profanity",
+    );
+    expect(coded("unsafe_output", "I led the Atlas migration.")).toBe(
+      "unsafe_output",
+    );
+    expect(coded("unsafe_output", "Has Capitals")).toBe("unsafe_output");
+    expect(coded("unsafe_output", undefined)).toBe("unsafe_output");
+    expect(coded("unsafe_output", { text: "x" })).toBe("unsafe_output");
+  });
+
+  it("still withholds an answer that fails a safety check, message or not", async () => {
+    const { result } = run([answers({ q1: GOOD1, q2: GOOD2 }), passAll], {
+      assertFraming: (body) => {
+        if (body === GOOD2) throw new Error("unsafe");
+      },
+      readsAsMessage: () => true,
+    });
+    const { drafts } = await result;
+    expect(drafts.map(({ withheld }) => withheld)).toEqual([false, true]);
+  });
+
+  it("reports each model call as it starts", async () => {
+    const steps: string[] = [];
+    const { result } = run([answers({ q1: GOOD1, q2: GOOD2 }), passAll], {
+      observeStep: (phase) => steps.push(phase),
+    });
+    await result;
+    expect(steps).toEqual(["writer", "judge"]);
   });
 
   it("releases nothing when the user's information changed during the request", async () => {

@@ -15,6 +15,7 @@ import {
   strictObject,
   type CitedSentence,
 } from "./cited-text";
+import { enforceMeaningRule } from "./meaning-rules";
 import { assertGroundedBodyLimit } from "./finalize-grounded-output";
 import {
   composeLinkedinNote,
@@ -22,6 +23,7 @@ import {
   linkedinGreeting,
   reviewedLinkedinMiddle,
   reviewedLinkedinOpportunity,
+  draftSafetyRule,
   safeReviewedDraftInput,
   type ReviewedClaim,
   type ReviewedFact,
@@ -409,6 +411,8 @@ function composeNote(
         NoteFailure,
         "over_limit" | "unsafe_output" | "excluded_claim"
       >;
+      /** The fixed name of the rule that fired, for the decision record only. */
+      detail?: string | undefined;
     } {
   const { greeting, closings } = framing(input);
   // The placeholder is kept only when it fits: it never costs a claim or the greeting.
@@ -435,9 +439,17 @@ function composeNote(
       }),
     );
   } catch {
-    return { failure: "unsafe_output" };
+    // The sanitizer, or the final length assert when the sanitizer passes.
+    return {
+      failure: "unsafe_output",
+      detail: draftSafetyRule(note, "linkedin") ?? "body_limit",
+    };
   }
-  if (!safeReviewedDraftInput(note)) return { failure: "unsafe_output" };
+  if (!safeReviewedDraftInput(note))
+    return {
+      failure: "unsafe_output",
+      detail: draftSafetyRule(note, "linkedin"),
+    };
   if (claimExclusionCheck(input.excludedClaims)(note))
     return { failure: "excluded_claim" };
   return { note, patternCount };
@@ -487,7 +499,7 @@ export function checkNote(
   allowDroppingGreeting: boolean,
 ):
   | { note: string; patternCount: number }
-  | { failure: NoteFailure; fixes: NoteFix[] } {
+  | { failure: NoteFailure; detail?: string | undefined; fixes: NoteFix[] } {
   const middle = middleOf(sentences);
   const composed = composeNote(middle, input, allowDroppingGreeting);
   const { repair } = framing(input);
@@ -533,7 +545,10 @@ export function checkNote(
         const allowed = numbersIn(
           citations.map(({ citedText }) => citedText).join("\n"),
         );
-        return [...numbersIn(text)].some((number) => !allowed.has(number));
+        return (
+          [...numbersIn(text)].some((number) => !allowed.has(number)) &&
+          enforceMeaningRule("number", "cited_note")
+        );
       },
     );
   if (broken) return broken;
@@ -555,6 +570,7 @@ export function checkNote(
   if (!("failure" in composed)) return composed;
   return {
     failure: composed.failure,
+    ...(composed.detail ? { detail: composed.detail } : {}),
     fixes: [
       overLimit
         ? lengthFix

@@ -1167,6 +1167,18 @@ textarea::placeholder {
   line-height: 1.5;
 }
 
+/* The server's code for what stopped a request. Selectable, so it can be copied into a report. */
+.error-reference {
+  display: block;
+  margin-top: 0.35rem;
+  color: var(--green-muted);
+  font-family: var(--font-family-mono);
+  font-size: 10px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .error-action {
   width: fit-content;
   color: var(--green-lightest);

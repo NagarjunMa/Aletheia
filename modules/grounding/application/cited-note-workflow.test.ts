@@ -281,6 +281,25 @@ describe("cited LinkedIn note", () => {
     expect(calls.every(({ tool }) => !tool)).toBe(true);
   });
 
+  it("sends an uncited number to the judge when the number rule is flag only", async () => {
+    vi.stubEnv("MEANING_RULES_FLAG_ONLY", "number");
+    const reply = draft(reference, {
+      text: "I cut load time by 80%.",
+      cite: LOADS,
+    } as Line);
+    const { result, calls } = run([reply, verdict()], {
+      evidence: evidenceOf([
+        { statement: KAFKA, short: KAFKA_SHORT },
+        { statement: LOADS },
+      ]),
+    });
+    const body = (await result.finally(() => vi.unstubAllEnvs())).drafts[0]!
+      .body;
+    expect(body).toContain("I cut load time by 80%.");
+    // One writer call and one judge call: no rewrite was asked for.
+    expect(calls).toHaveLength(2);
+  });
+
   it("removes a sentence with no source from the rewrite and sends the rest", async () => {
     const invented = "I also ran the payments team.";
     const { result, calls, info } = run([
@@ -657,6 +676,46 @@ describe("dropUncited", () => {
       sentence(1, "No source."),
     ];
     expect(dropUncited(sentences, documents)).toEqual(sentences);
+  });
+});
+
+describe("decision records name the rule that fired", () => {
+  const codesOf = (info: ReturnType<typeof vi.fn>) =>
+    info.mock.calls.flatMap(
+      ([fields]) => (fields as { reasonCodes?: string[] }).reasonCodes ?? [],
+    );
+
+  it("names the safety rule behind an unsafe note, never its text", async () => {
+    const rude = draft(
+      {
+        text: "Your damn good Kafka pipelines caught my eye.",
+        cite: REQUIREMENT,
+      },
+      claimLine(KAFKA_SHORT),
+    );
+    const { result, info } = run([rude, rude]);
+    await expect(result).rejects.toBeInstanceOf(AtomicClaimValidationError);
+    expect(codesOf(info)).toContain("unsafe_output:sanitizer:profanity");
+    expect(JSON.stringify(info.mock.calls)).not.toContain("damn");
+  });
+
+  it("records that the server removed a sentence it read as a commitment", async () => {
+    const { result, info } = run([
+      draft(reference, claimLine(KAFKA_SHORT), {
+        text: "I will send my portfolio tomorrow.",
+        cite: REQUIREMENT,
+      }),
+      verdict(),
+    ]);
+    const { body } = (await result).drafts[0]!;
+    expect(body).not.toContain("portfolio");
+    expect(codesOf(info)).toContain("framing_stripped");
+  });
+
+  it("does not add the code when nothing was removed", async () => {
+    const { result, info } = run([faithful, verdict()]);
+    await result;
+    expect(codesOf(info)).not.toContain("framing_stripped");
   });
 });
 

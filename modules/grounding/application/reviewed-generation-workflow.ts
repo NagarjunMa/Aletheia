@@ -38,6 +38,7 @@ import {
   AtomicClaimValidationError,
   claimExclusionCheck,
 } from "./validate-atomic-claims";
+import { enforceMeaningRule } from "./meaning-rules";
 import { createWorkflowCaller } from "./workflow-caller";
 import {
   verifyReviewedParaphraseBatch,
@@ -360,7 +361,10 @@ export async function runReviewedGeneration(
         ", ",
       );
       if (/—|\s--\s/u.test(body))
-        throw new AtomicClaimValidationError("CLAIM_COVERAGE");
+        throw new AtomicClaimValidationError(
+          "CLAIM_COVERAGE",
+          "dash_separator",
+        );
       if (input.category === "linkedin_connection") {
         input.observeRecipient?.(
           reviewedLinkedinRecipientState(
@@ -372,14 +376,29 @@ export async function runReviewedGeneration(
         // commitments are removed whole so the verifier judges only the factual middle.
         body = reviewedLinkedinMiddle(body);
       }
-      input.assertFraming?.(body);
+      try {
+        input.assertFraming?.(body);
+      } catch (error) {
+        // The verifier reads this text next, so the letter-form rule can be flag only.
+        if (
+          enforceMeaningRule(
+            "letter_form",
+            "reviewed_workflow",
+            (error as { detail?: string })?.detail,
+          )
+        )
+          throw error;
+      }
       // References are private even if a verifier were to label them as ordinary text.
       if (
         /(?:evidence:|target:\s*(?:opportunity|recipient)|\[(?:opportunity|recipient)\]|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/iu.test(
           body,
         )
       )
-        throw new AtomicClaimValidationError("CLAIM_SOURCE");
+        throw new AtomicClaimValidationError(
+          "CLAIM_SOURCE",
+          "private_reference",
+        );
       return { id, body, question };
     });
   }
@@ -550,7 +569,13 @@ export async function runReviewedGeneration(
       );
     if (!verdict.usedFacts.length) codes.push("missing_reviewed_fact");
     for (const claim of verdict.claims) {
-      if (claim.verdict === "contradicted") codes.push("claim_contradicted");
+      if (claim.verdict === "contradicted")
+        codes.push(
+          // Which server rule overruled the judge, or the judge's own verdict.
+          ("override" in claim && claim.override
+            ? `claim_contradicted:${claim.override}`
+            : "claim_contradicted") as DecisionReason,
+        );
       if (claim.verdict === "unsupported") codes.push("claim_unsupported");
     }
     return codes;

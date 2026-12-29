@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   MAX_UNDERSTOOD_SOURCE_CHARS,
   NO_SOURCE_ANSWER,
@@ -371,6 +371,25 @@ describe("applyReview", () => {
     });
     expect(result.checks).toEqual([
       "A sentence was removed because it has a number that is not in your information.",
+    ]);
+  });
+
+  it("keeps that sentence and asks the user to check it when the number rule is flag only", () => {
+    vi.stubEnv("MEANING_RULES_FLAG_ONLY", "number");
+    const result = applyReview(
+      answer({ body: `${body} It handled 9,000 requests a second.` }),
+      review(),
+      context,
+    );
+    vi.unstubAllEnvs();
+    expect(result.body).toContain("9,000 requests a second");
+    expect(result).toMatchObject({
+      removed: 0,
+      withheld: false,
+      reasons: ["number_flagged"],
+    });
+    expect(result.checks).toEqual([
+      "Check the numbers in this answer: one is not in your information.",
     ]);
   });
 

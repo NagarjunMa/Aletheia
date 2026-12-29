@@ -26,6 +26,7 @@ import type { CitedSentence } from "./cited-text";
 import type { ReviewedEvidence, ReviewedFact } from "./reviewed-draft";
 import { reviewedWorkflowEnabled } from "./reviewed-generation-workflow";
 import { AtomicClaimValidationError } from "./validate-atomic-claims";
+import { coded } from "./understood-answer-workflow";
 import { createWorkflowCaller } from "./workflow-caller";
 
 export const CITED_ANSWER_VERSION = "cited-answer-1";
@@ -191,7 +192,12 @@ export async function runCitedAnswers(
       }
       const checked = checkAnswer(item, documents, answer, input.assertFraming);
       if (!("failure" in checked)) return [{ ...item, ...checked }];
-      record(item.id, "rewrite", [checked.failure]);
+      record(item.id, "rewrite", [
+        coded(
+          checked.failure,
+          "detail" in checked ? checked.detail : undefined,
+        ),
+      ]);
       state.need =
         checked.failure === "no_related_work" ? "experience" : "detail";
       state.modelFault = ![

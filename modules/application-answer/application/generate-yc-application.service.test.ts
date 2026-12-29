@@ -4918,6 +4918,7 @@ describe("understood application answers", () => {
       withClaims?: boolean;
       sources?: unknown[];
       laterSources?: unknown[];
+      onProgress?: (_event: { step: string }) => void;
     } = {},
   ) {
     for (const flag of [
@@ -4967,6 +4968,14 @@ describe("understood application answers", () => {
           ),
           corsHeaders: {},
           applicationBaseUrl: "https://aletheia.live",
+          ...(options.onProgress
+            ? {
+                qualityHooks: {
+                  generationId: "ae900000-9999-4999-8999-999999999999",
+                  onProgress: options.onProgress,
+                },
+              }
+            : {}),
         },
         deps,
       );
@@ -5009,7 +5018,7 @@ describe("understood application answers", () => {
     expect(body.answers[0].checks[0]).toMatch(/^A sentence was removed/u);
     expect(body.answers[1].checks).toEqual(["Confirm you can relocate."]);
     expect(body.evalMetadata).toMatchObject({
-      promptVersion: "understood-answer-2",
+      promptVersion: "understood-answer-3",
       model: "claude-sonnet-5-6",
     });
     expect(createUnderstoodMessage).toHaveBeenCalledTimes(2);
@@ -5020,6 +5029,38 @@ describe("understood application answers", () => {
     expect(writer.content).toContain(statement);
     expect(writer.content).toContain("Today's date: 2026-12-24");
     expect(JSON.stringify(body)).not.toMatch(/evidence:|resume:/u);
+  });
+
+  it("keeps an answer written as a message, with a note, instead of refusing every answer", async () => {
+    // A question such as "Start a conversation with the team" asks for a greeting. Both answers
+    // read like messages; before, both were withheld and the request failed with a 422.
+    const { response, body } = await run([
+      written(
+        `Hi Northwind team, ${GOOD1}`,
+        `${GOOD2} I would love to discuss this with you.`,
+      ),
+      judged(),
+    ]);
+    expect(response.status, JSON.stringify(body)).toBe(200);
+    expect(body.answers[0].body).toMatch(/^Hi Northwind team,/u);
+    for (const answer of body.answers)
+      expect(answer.checks[0]).toMatch(/^This reads like a message/u);
+  });
+
+  it("tells the writer when a greeting is allowed", async () => {
+    const { createUnderstoodMessage } = await run([written(), judged()]);
+    const [writer] = createUnderstoodMessage.mock.calls[0]!;
+    expect(writer.system).toContain("Write an answer, not a letter");
+    expect(writer.system).toContain("asks for a message to someone");
+  });
+
+  it("reports each real step as it starts", async () => {
+    const steps: string[] = [];
+    const { response } = await run([written(), judged()], {
+      onProgress: ({ step }) => steps.push(step),
+    });
+    expect(response.status).toBe(200);
+    expect(steps).toEqual(["write", "check"]);
   });
 
   it.each([

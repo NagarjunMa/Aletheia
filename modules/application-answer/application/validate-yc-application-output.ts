@@ -10,12 +10,28 @@ import {
 import type { YcApplicationToolOutput } from "../infrastructure/anthropic-yc.repository";
 import type { YcGroundingContext } from "../domain/yc-grounding.types";
 
+/** Each pattern has a fixed name, so a log says which one fired without any answer text. */
 const FORBIDDEN_FRAMING = [
-  /^(?:hi|hello|dear)\b/iu,
-  /(?:^|\n)\s*(?:best|regards|sincerely|thanks),?\s*(?:\n|$)/iu,
-  /\b(?:let'?s connect|connect with me|reach out|schedule (?:a )?(?:call|chat)|happy to discuss|would love to discuss|open to a (?:call|chat)|contact me)\b/iu,
-  /\b(?:perfect|ideal|best) candidate\b/iu,
-];
+  { kind: "greeting_start", pattern: /^(?:hi|hello|dear)\b/iu },
+  {
+    kind: "sign_off",
+    pattern: /(?:^|\n)\s*(?:best|regards|sincerely|thanks),?\s*(?:\n|$)/iu,
+  },
+  {
+    kind: "invitation_to_talk",
+    pattern:
+      /\b(?:let'?s connect|connect with me|reach out|schedule (?:a )?(?:call|chat)|happy to discuss|would love to discuss|open to a (?:call|chat)|contact me)\b/iu,
+  },
+  {
+    kind: "candidate_superlative",
+    pattern: /\b(?:perfect|ideal|best) candidate\b/iu,
+  },
+] as const;
+
+/** Which letter-form pattern the answer matches, or undefined. A name, never the text. */
+export function applicationFramingKind(body: string): string | undefined {
+  return FORBIDDEN_FRAMING.find(({ pattern }) => pattern.test(body))?.kind;
+}
 
 export class YcApplicationOutputValidationError extends Error {
   readonly code:
@@ -27,12 +43,16 @@ export class YcApplicationOutputValidationError extends Error {
     | "YC_REPEATED_ANSWER"
     | "YC_QUESTION_EVIDENCE_MISSING"
     | "YC_CHARACTER_LIMIT";
+  /** The fixed name of the pattern that fired, for logs. */
+  readonly detail?: string;
   constructor(
     message: string,
     code: YcApplicationOutputValidationError["code"],
+    detail?: string,
   ) {
     super(message);
     this.code = code;
+    if (detail) this.detail = detail;
     this.name = "YcApplicationOutputValidationError";
   }
 }
@@ -54,10 +74,12 @@ function countWords(value: string): number {
 }
 
 export function assertApplicationAnswerFraming(body: string) {
-  if (FORBIDDEN_FRAMING.some((pattern) => pattern.test(body))) {
+  const kind = applicationFramingKind(body);
+  if (kind) {
     throw new YcApplicationOutputValidationError(
       "Answer contains forbidden framing",
       "YC_FORBIDDEN_FRAMING",
+      kind,
     );
   }
 }
