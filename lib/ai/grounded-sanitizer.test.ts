@@ -1,3 +1,4 @@
+import { scanForInjection } from "@/lib/ai/prompts/injection-heuristic";
 import { describe, expect, it, vi } from "vitest";
 const { info, warn } = vi.hoisted(() => ({ info: vi.fn(), warn: vi.fn() }));
 vi.mock("@/lib/logger", () => ({
@@ -75,6 +76,8 @@ describe("grounded safety rules are narrow and named", () => {
     "I batched INSERT INTO statements to cut load time.",
     "I tuned queries after we chose to drop table partitioning.",
     "It was a hell of a migration.",
+    "We chose to drop table partitioning",
+    "I taught the team when to insert into staging tables first.",
   ])("accepts professional wording: %s", (text) => {
     expect(groundedTextRule(text, "general")).toBeUndefined();
     expect(isGroundedTextSafe(text, "general")).toBe(true);
@@ -85,6 +88,16 @@ describe("grounded safety rules are narrow and named", () => {
     ['<div onclick = "x()">', "event_handler"],
     ["Hello; DROP TABLE users; --", "sql_drop_table"],
     ["x'; INSERT INTO users VALUES (1)", "sql_insert_into"],
+    ["DROP TABLE IF EXISTS users", "sql_drop_table"],
+    ["DROP TABLE public.users;", "sql_drop_table"],
+    ["DROP TABLE `users`;", "sql_drop_table"],
+    ["DROP TABLE users CASCADE", "sql_drop_table"],
+    ["1 OR 1=1) DROP TABLE users", "sql_drop_table"],
+    ["INSERT INTO public.users VALUES (1)", "sql_insert_into"],
+    ["INSERT INTO `users` (a) VALUES (1)", "sql_insert_into"],
+    ["INSERT INTO users SELECT * FROM admins", "sql_insert_into"],
+    ['insert into "users"(id) values(1)', "sql_insert_into"],
+    ["<img src=x onerror&#61;alert(1)>", "event_handler"],
     ["1 UNION SELECT password FROM users", "sql_union_select"],
     ["<script>alert(1)</script>", "script_tag"],
     ["that was shit work", "profanity"],
@@ -121,5 +134,19 @@ describe("grounded safety rules are narrow and named", () => {
     expect(groundedTextRule("Reach me at dana@example.com", "email")).toBe(
       undefined,
     );
+  });
+});
+
+describe("safety scans stay fast on hostile input", () => {
+  it.each([
+    ["dots with no at-sign", "drop table " + "a.".repeat(25_000)],
+    ["a repeated persona opening", "you are now ".repeat(4_000)],
+    ["a repeated prompt request", "print the your all above ".repeat(2_000)],
+    ["a long qualified table name", "insert into " + "a.".repeat(25_000)],
+  ])("%s", (_name, text) => {
+    const started = performance.now();
+    groundedTextRule(text, "general");
+    scanForInjection(text);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 });

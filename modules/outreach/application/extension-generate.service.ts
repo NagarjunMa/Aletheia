@@ -2069,6 +2069,8 @@ async function handlePost(
     if (reservedCredit || reservedSlot) timing.enter("refund");
     log.error(
       {
+        // Named, so the request timeline can state this line as what stopped the request.
+        event: "generation.failed",
         errorCode:
           error instanceof LinkedinGroundingUnavailableError
             ? "INSUFFICIENT_GROUNDING"

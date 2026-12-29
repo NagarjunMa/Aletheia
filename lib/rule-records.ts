@@ -1,6 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createLogger } from "@/lib/logger";
 import type { TraceSummary } from "@/lib/request-trace";
 
+const log = createLogger("rule-records");
 const TABLE = "generation_rule_records";
 const RETENTION_DAYS = 90;
 /** The same shape the request trace writes: fixed names, never user text. */
@@ -14,7 +16,8 @@ export const ruleRecordsEnabled = () =>
 
 /**
  * The row for a request, or undefined when nothing stopped or changed it. It holds the
- * request's own fixed codes and no user id, so a row cannot be tied to a person.
+ * request's own fixed codes and neither a user id nor a request id, so a row cannot be joined
+ * to a log line or a person.
  */
 export function ruleRecordOf(summary: TraceSummary, status: number) {
   const failures = codes(summary.failures, 10);
@@ -22,7 +25,6 @@ export function ruleRecordOf(summary: TraceSummary, status: number) {
   if (status < 400 && !failures.length && !contributing.length)
     return undefined;
   return {
-    request_id: summary.requestId?.slice(0, 64) ?? null,
     status,
     root_cause:
       status >= 400 && summary.rootCause && CODE.test(summary.rootCause)
@@ -32,6 +34,12 @@ export function ruleRecordOf(summary: TraceSummary, status: number) {
     contributing,
   };
 }
+
+const failed = () =>
+  log.warn(
+    { event: "rule_record.save_failed", errorCode: "RULE_RECORD_SAVE_FAILED" },
+    "Rule record was not stored",
+  );
 
 /** Stores the record. Diagnostic only: it never throws and never changes a response. */
 export async function saveRuleRecord(
@@ -45,9 +53,11 @@ export async function saveRuleRecord(
     // Loaded on use, so the request wrapper does not pull the database client into every route.
     const client =
       db ?? (await import("@/lib/supabase/server")).createBearerServiceClient();
-    await client.from(TABLE).insert(row);
+    // The client returns an error instead of throwing; a missing table must not be silent.
+    const { error } = await client.from(TABLE).insert(row);
+    if (error) failed();
   } catch {
-    // The request's outcome is already in the log.
+    failed();
   }
 }
 

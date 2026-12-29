@@ -118,7 +118,10 @@ const HARMFUL_PATTERNS = [
 ];
 
 // Cold emails legitimately include the sender's email in the signature.
-const EMAIL_PATTERN = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g;
+// The name and domain are bounded to their real maximum lengths. Unbounded, a long run of
+// letters and dots with no "@" took seconds to scan (quadratic backtracking).
+const EMAIL_PATTERN =
+  /\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Z|a-z]{2,}\b/g;
 
 const BLOCKED_CONTENT_PATTERNS = [
   /\b(nazi|n[a@]z[i1!]|hitler|h[i1!]tl[e3]r|genocide|ethnic\s+cleansing)\b/gi,
@@ -380,15 +383,22 @@ const GROUNDED_UNSAFE_RULES: { rule: string; pattern: RegExp }[] = [
   { rule: "script_tag", pattern: /<\/?script\b[^>]*>/i },
   { rule: "javascript_url", pattern: /javascript:/i },
   { rule: "vbscript_url", pattern: /vbscript:/i },
-  { rule: "event_handler", pattern: /\bon(?:load|error|click)\s*=/i },
+  {
+    rule: "event_handler",
+    // The equals sign may be written as an HTML entity.
+    pattern: /\bon(?:load|error|click)\s*(?:=|&#0*61;|&#x0*3d;|&equals;)/i,
+  },
   { rule: "sql_union_select", pattern: /union\s+select/i },
   {
     rule: "sql_drop_table",
-    pattern: /(?:;|--)\s*drop\s+table|drop\s+table\s+\w+\s*(?:;|--)/i,
+    // A whole statement: a table name (plain, qualified or quoted) and its terminator.
+    pattern:
+      /(?:;|--|\))\s*drop\s+table|drop\s+table\s+(?:if\s+exists\b|[\w"`[\]]+(?:\.[\w"`[\]]+)*\s*(?:;|--|cascade\b))/i,
   },
   {
     rule: "sql_insert_into",
-    pattern: /;\s*insert\s+into|insert\s+into\s+\w+\s*(?:\(|values\b)/i,
+    pattern:
+      /;\s*insert\s+into|insert\s+into\s+[\w"`[\]]+(?:\.[\w"`[\]]+)*\s*(?:\(|values\b|select\b)/i,
   },
   { rule: "shell_rm", pattern: /\|\s*rm\s+-rf/i },
   { rule: "shell_wget", pattern: /\|\s*wget/i },

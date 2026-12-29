@@ -373,6 +373,9 @@ describe("the server's root cause", () => {
     "understood.answer.decision(judge):invented_removed+unsafe_output:sanitizer:profanity",
     "stage.complete[yc.grounding_load]:GROUNDING_FAILED",
     "generation.timing:INSUFFICIENT_GROUNDING+check:span_text",
+    // The server sends up to 160 characters, and a stage or phase may hold a digit.
+    `x.decision(reverify):${"code_one+".repeat(15)}end`,
+    "meaning_rule.fired[cited_answer](attempt2):number+flagged",
   ])("passes through: %s", (cause) => {
     expect(safeRootCause(cause)).toBe(cause);
     expect(

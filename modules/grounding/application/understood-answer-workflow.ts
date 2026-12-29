@@ -12,6 +12,7 @@ import {
   UNDERSTOOD_WRITER_SYSTEM,
   MAX_CHECKS,
   MESSAGE_FORM_CHECK,
+  SUPERLATIVE_CHECK,
   WITHHELD_ANSWER,
   WITHHELD_CHECK,
   answerWords,
@@ -207,12 +208,17 @@ export async function runUnderstoodAnswers(
       input.assertFraming?.(applied.body);
       const form = input.readsAsMessage?.(applied.body);
       if (!form) return applied;
+      // The notice names what the answer has: a superlative is not a greeting.
+      const notice =
+        form === "candidate_superlative"
+          ? SUPERLATIVE_CHECK
+          : MESSAGE_FORM_CHECK;
       return {
         ...applied,
         // First, so it is never the check that falls off the end of the list.
         checks: [
-          MESSAGE_FORM_CHECK,
-          ...applied.checks.filter((check) => check !== MESSAGE_FORM_CHECK),
+          notice,
+          ...applied.checks.filter((check) => check !== notice),
         ].slice(0, MAX_CHECKS),
         reasons: [...applied.reasons, coded("message_form", form)],
       };

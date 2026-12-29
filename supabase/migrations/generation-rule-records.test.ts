@@ -15,6 +15,7 @@ const sql = readFileSync(
 describe("generation_rule_records migration", () => {
   it("cannot be tied to a person or hold user text", () => {
     expect(sql).not.toContain("user_id");
+    expect(sql).not.toContain("request_id");
     expect(sql).not.toMatch(/references\s+public\./u);
     expect(sql).toContain("char_length(root_cause) <= 160");
     expect(sql).toContain("cardinality(failures) <= 10");

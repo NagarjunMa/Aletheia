@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MESSAGE_FORM_CHECK,
+  SUPERLATIVE_CHECK,
   WITHHELD_ANSWER,
   WITHHELD_CHECK,
   type UnderstoodInput,
@@ -363,6 +364,16 @@ describe("runUnderstoodAnswers", () => {
     });
     const { drafts } = await result;
     expect(drafts.map(({ withheld }) => withheld)).toEqual([false, true]);
+  });
+
+  it("names a superlative, not a greeting, when that is what the answer has", async () => {
+    const { result } = run([answers({ q1: GOOD1, q2: GOOD2 }), passAll], {
+      readsAsMessage: (body) =>
+        body === GOOD2 ? "candidate_superlative" : undefined,
+    });
+    const { drafts } = await result;
+    expect(drafts[1]!.checks[0]).toBe(SUPERLATIVE_CHECK);
+    expect(drafts[1]!.checks).not.toContain(MESSAGE_FORM_CHECK);
   });
 
   it("keeps an answer that reads like a message and tells the user to check it", async () => {

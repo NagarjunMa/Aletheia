@@ -31,7 +31,6 @@ describe("ruleRecordOf", () => {
         200,
       ),
     ).toEqual({
-      request_id: "0b0e0d7c-6f0f-4f0e-9a51-1d2a3b4c5d6e",
       status: 200,
       root_cause: null,
       failures: [],
@@ -54,7 +53,6 @@ describe("ruleRecordOf", () => {
     expect(Object.keys(row!).sort()).toEqual([
       "contributing",
       "failures",
-      "request_id",
       "root_cause",
       "status",
     ]);
@@ -75,6 +73,9 @@ describe("ruleRecordOf", () => {
   });
 });
 
+const { warn } = vi.hoisted(() => ({ warn: vi.fn() }));
+vi.mock("@/lib/logger", () => ({ createLogger: () => ({ warn }) }));
+
 describe("saveRuleRecord", () => {
   it("inserts one row", async () => {
     const insert = vi.fn().mockResolvedValue({ error: null });
@@ -84,6 +85,21 @@ describe("saveRuleRecord", () => {
     } as never);
     expect(from).toHaveBeenCalledWith("generation_rule_records");
     expect(insert).toHaveBeenCalledOnce();
+  });
+
+  it("logs a fixed code when the table refuses the row, such as a missing table", async () => {
+    warn.mockClear();
+    const insert = vi.fn().mockResolvedValue({ error: { code: "42P01" } });
+    await saveRuleRecord(summary({ failures: ["a.failed:CODE"] }), 502, {
+      from: () => ({ insert }),
+    } as never);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      {
+        event: "rule_record.save_failed",
+        errorCode: "RULE_RECORD_SAVE_FAILED",
+      },
+      expect.any(String),
+    );
   });
 
   it("never throws, whatever the database does", async () => {

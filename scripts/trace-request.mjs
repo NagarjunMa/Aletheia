@@ -60,6 +60,7 @@ export function appLines(raw) {
     } catch {
       continue;
     }
+    if (!outer || typeof outer !== "object") continue;
     const inner = typeof outer.message === "string" ? outer.message : record;
     for (const part of inner.split("\n")) {
       if (!part.trim().startsWith("{")) continue;
@@ -78,7 +79,10 @@ export function appLines(raw) {
 export function collectTraces(lines) {
   const traces = new Map();
   for (const line of lines) {
-    if (line.event !== "request.trace" || !line.requestId) continue;
+    if (!line || line.event !== "request.trace" || !line.requestId) continue;
+    // A malformed line must not stop the tool: lists are lists or they are ignored.
+    for (const key of ["failures", "contributing", "steps"])
+      if (line[key] !== undefined && !Array.isArray(line[key])) delete line[key];
     const trace = traces.get(line.requestId) ?? {
       requestId: line.requestId,
       operationId: line.operationId,
@@ -133,7 +137,8 @@ function main() {
   const chosen = id
     ? traces.filter(
         ({ requestId, operationId }) =>
-          requestId.startsWith(id) || operationId?.startsWith(id),
+          String(requestId).startsWith(id) ||
+          String(operationId ?? "").startsWith(id),
       )
     : flag("all")
       ? traces

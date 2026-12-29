@@ -321,6 +321,9 @@ export const WITHHELD_CHECK =
 /** Shown with an answer that reads like a letter. It is a matter of form, so the answer is kept. */
 export const MESSAGE_FORM_CHECK =
   "This reads like a message: it has a greeting, a sign-off or an invitation to talk. Edit it if the form expects a plain answer.";
+/** Shown with an answer that calls the candidate the ideal, perfect or best one. */
+export const SUPERLATIVE_CHECK =
+  "This calls you the ideal, perfect or best candidate. Edit it if you would not say that yourself.";
 export const WITHHELD_ANSWER =
   "[We could not confirm this answer against your information. Please write this one yourself.]";
 

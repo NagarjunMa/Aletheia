@@ -14,18 +14,20 @@ module-level loggers also gain the request's `requestId` and `operationId`.
 At the end the request writes `request.trace` (several lines of at most 20 steps for a long
 request, `part` of `parts`):
 
-| Field                       | Meaning                                                                                                                                                                                     |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rootCause`                 | For a failed request: the first event that stopped it, as `event[stage](phase):code+code`. With no stopping event it is the request's own summary code, so a failure always states a cause. |
-| `failures`                  | Every stopping event in order: the root cause, then what followed from it.                                                                                                                  |
-| `contributing`              | Events that changed the request without stopping it: a rewrite, evidence left out, a path switch, a step that failed and was recovered.                                                     |
-| `steps`                     | Each step: `+ms event[stage](phase) outcome duration codes`.                                                                                                                                |
-| `stepCount`, `droppedSteps` | The timeline keeps 300 events and prints 100.                                                                                                                                               |
+| Field                       | Meaning                                                                                                                                                                                                                                                                     |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rootCause`                 | For a failed request: the event that stopped it, as `event[stage](phase):code+code`. It is the first stopping event after the last rewrite or release, so a refusal the request recovered from is never named. With no stopping event it is the request's own summary code. |
+| `failures`                  | Every stopping event in order, including earlier ones the request recovered from.                                                                                                                                                                                           |
+| `contributing`              | Events that changed the request without stopping it: a rewrite, evidence left out, a path switch, a step that failed and was recovered.                                                                                                                                     |
+| `steps`                     | Each step: `+ms event[stage](phase) outcome duration codes`.                                                                                                                                                                                                                |
+| `stepCount`, `droppedSteps` | The timeline keeps 300 events and prints 100.                                                                                                                                                                                                                               |
 
 A stopping event is a decision of `reject`, `refuse` or `withheld`, an event ending in `.rejected`
 or `.failed`, a failed stage, or an error-level line. The trace copies only fixed code fields
 (`errorCode`, `validationCode`, `validationDetail`, `rule`, `reason`, `reasonCodes`, `patterns`,
-`rules`) after the logger's redaction, so no user text can enter it.
+`rules`) after the logger's redaction, and keeps a value only if it is a plain code
+(`[A-Za-z0-9_.:-]`, at most 80 characters), so no user text can enter it. Past 300 events only
+warnings, errors and stopping events are kept, up to 100 more.
 
 ### Where the cause appears
 
@@ -146,8 +148,9 @@ the override no longer stops may still be stopped by `missing_opportunity_proof`
 
 Vercel keeps logs for about 30 minutes. With `RULE_RECORDS_ENABLED=true` the generation route
 also stores one row per request that failed or that a rule changed, in `generation_rule_records`:
-`status`, `root_cause`, `failures`, `contributing`, `request_id`, `created_at`. It holds fixed
-names only and no user id, so a row cannot be tied to a person. The table is server-only (row
+`status`, `root_cause`, `failures`, `contributing`, `created_at`. It holds fixed names only, with
+no user id and no request id, so a row cannot be joined to a log line or a person. A failed write
+logs `rule_record.save_failed`. The table is server-only (row
 level security, no policy) and rows older than 90 days are removed by the daily quality cleanup.
 
 How often each rule matched, and whether it was enforced:

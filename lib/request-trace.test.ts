@@ -148,6 +148,85 @@ describe("request trace", () => {
     expect(serialised).not.toContain("private sentence");
   });
 
+  it("never names a refusal the request recovered from as the root cause", async () => {
+    const summary = await runWithRequestTrace(async () => {
+      createLogger("sanitizer").warn({
+        event: "grounded_output.rejected",
+        errorCode: "OUTPUT_UNSAFE",
+        rule: "profanity",
+      });
+      const log = createLogger("generate-route");
+      log.info({ event: "cited.note.decision", result: "rewrite" });
+      log.info({ event: "cited.note.decision", result: "release" });
+      log.info({
+        event: "stage.complete",
+        stage: "repository.rate_limit",
+        outcome: "failure",
+        errorCode: "RATE_LIMIT_UNAVAILABLE",
+      });
+      return requestTraceSummary()!;
+    });
+    expect(summary.rootCause).toBe(
+      "stage.complete[repository.rate_limit]:RATE_LIMIT_UNAVAILABLE",
+    );
+    // The earlier refusal is still in the history.
+    expect(summary.failures).toEqual([
+      "grounded_output.rejected:OUTPUT_UNSAFE+profanity",
+      "stage.complete[repository.rate_limit]:RATE_LIMIT_UNAVAILABLE",
+    ]);
+  });
+
+  it("names the refusal of the rewrite, not of the first draft, when both were refused", async () => {
+    const summary = await runWithRequestTrace(async () => {
+      const refuse = (rule: string) =>
+        createLogger("sanitizer").warn({
+          event: "grounded_output.rejected",
+          errorCode: "OUTPUT_UNSAFE",
+          rule,
+        });
+      const log = createLogger("generate-route");
+      refuse("profanity");
+      log.info({ event: "cited.note.decision", result: "rewrite" });
+      refuse("email_address");
+      log.info({ event: "cited.note.decision", result: "reject" });
+      return requestTraceSummary()!;
+    });
+    expect(summary.rootCause).toBe(
+      "grounded_output.rejected:OUTPUT_UNSAFE+email_address",
+    );
+  });
+
+  it("drops any value that is not a plain code, so user text cannot become a cause", async () => {
+    const summary = await runWithRequestTrace(async () => {
+      createLogger("generate-route").error({
+        event: "draft.failed",
+        reason: "I led the migration at Northwind <b>hi</b> jane@example.com",
+        rule: "x".repeat(81),
+        reasonCodes: ["too_long", "Dear Sam, I would love to talk"],
+        stage: "a stage with spaces",
+      });
+      return requestTraceSummary()!;
+    });
+    expect(summary.rootCause).toBe("draft.failed:too_long");
+    expect(JSON.stringify(summary)).not.toMatch(/Northwind|jane|Dear Sam|xxx/u);
+  });
+
+  it("keeps a stopping event that arrives after the cap", async () => {
+    const summary = await runWithRequestTrace(async () => {
+      const log = createLogger("generate-route");
+      for (let index = 0; index < 400; index++)
+        log.info({ event: "step.done", outcome: "success" });
+      log.info({
+        event: "cited.note.decision",
+        result: "reject",
+        reasonCodes: ["missing_claim"],
+      });
+      return requestTraceSummary()!;
+    });
+    expect(summary.rootCause).toBe("cited.note.decision:missing_claim");
+    expect(summary.droppedSteps).toBeGreaterThanOrEqual(100);
+  });
+
   it("lists every meaning rule that matched, enforced or only flagged, as contributing", async () => {
     const summary = await runWithRequestTrace(async () => {
       const log = createLogger("meaning-rules");

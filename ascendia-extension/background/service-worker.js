@@ -1302,10 +1302,11 @@ async function makeAPIRequest(
         errorCode: getSafeErrorCode(error, "API_REQUEST_FAILED"),
         status: typeof error.status === "number" ? error.status : undefined,
         // Only the server's "event:code" form; any other header value is never logged.
+        // The same pattern as safeRootCause in generation-core.js: change both together.
         rootCause:
           typeof error.rootCause === "string" &&
           error.rootCause.length <= 160 &&
-          /^[a-z][a-z0-9_.]*(?:\[[a-z0-9_.]+\])?(?:\([a-z_]+\))?:[A-Za-z0-9_.:+-]{1,120}$/u.test(
+          /^[a-z][a-z0-9_.]*(?:\[[A-Za-z0-9_.:-]+\])?(?:\([A-Za-z0-9_.:-]+\))?:[A-Za-z0-9_.:+-]{1,160}$/u.test(
             error.rootCause,
           )
             ? error.rootCause
