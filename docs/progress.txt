@@ -3160,3 +3160,12 @@ VoiceOver/actual zoom and ALE-75's deployment gates remain pending. Keep open.
 - Not done: still no run on a deployment.
 - Follow-up the same day: the logger itself now writes `not_a_code` for any non-code value in a field that names a rule, stage or outcome, so user text cannot reach a log line through those fields either. The extension's two copies of the cause pattern are one. The 19 popup browser tests pass.
 - Second review pass, four findings fixed: the SQL rule no longer refuses a numbered list ("1) drop table partitioning") or a bracket after a table name; the prompt-request scan ties "from", "given", "text" and "as/in" to their attack forms, so ordinary job sentences pass; the email check matches the end of an over-long name again; a failed request that logged no code stores no row.
+
+2026-12-30 — Released to production (release pull request #217)
+- The 25 commits on development are on main and deployed: understood application answers, company context, live generation steps, cited note and email fixes, named rules with a per-request root cause, extension 1.0.46.
+- Production database: `candidate_understanding` and `generation_rule_records` applied before the merge (recorded there as versions 20261230171000 and 20261230171002). Row level security, policies and grants checked.
+- Production settings, by the user's decision: UNDERSTOOD_ANSWERS_ENABLED, CAREER_UNDERSTANDING_ENABLED, COMPANY_CONTEXT_ENABLED, GENERATION_PROGRESS_ENABLED and RULE_RECORDS_ENABLED on; MEANING_RULES_FLAG_ONLY=all; GENERATION_WORK_UNIT_LIMIT=200. A CRON_SECRET was generated and set, because production had none and the daily cleanups refused to run.
+- The release check first failed on the extension audit: two new advisories covered the pinned minimatch 11.0.8. The pin moved to 11.0.31 (#218); lint tooling only.
+- Extension 1.0.46 is uploaded to the Chrome Web Store and awaits approval. Until the store serves it, store users stay on the earlier answer path and see no step list.
+- The release was merged by rebase, so main and development hold the same files under different commit ids. Merge main back into development before the next release, and use a merge commit for releases.
+- Not done: no generation observed in production; no rule record row seen written on Vercel; step-list streaming unverified; the first cleanup run with the new secret unconfirmed; CHROME_WEB_STORE_PUBLISHED_VERSION still says 1.0.41 until the store approves 1.0.46.

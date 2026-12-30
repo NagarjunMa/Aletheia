@@ -12,6 +12,10 @@ before it reaches production users.
 4. Open a `development` → `main` pull request to release. Merging it deploys to
    production.
 
+Merge the release pull request with "Create a merge commit". A rebase or squash merge gives `main`
+new commit ids, so the two branches drift even when their files match (this happened on 2026-12-30);
+repair it by merging `main` back into `development`.
+
 Hotfixes may still target `main`; merge `main` back into `development`
 afterwards so the two do not drift.
 
