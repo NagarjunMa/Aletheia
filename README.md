@@ -1,8 +1,8 @@
-# Aletheia — LinkedIn Message Drafts for Professional Networking
+# Aletheia — Evidence-Backed Drafts for Professional Outreach
 
-Aletheia helps professionals draft LinkedIn connection notes, networking emails, follow-ups, and role-fit replies from context they choose. Users review and edit every draft before sending. The app combines selected profile or opportunity context with the user's resume and intent, then runs the output through sanitization, formatting, and AI-fingerprint cleanup.
+Aletheia helps professionals draft LinkedIn connection notes, first emails, InMail and job application answers from context they choose. Users review and edit every draft before sending. A draft may only state what the user has entered or approved: the server writes from the user's reviewed projects, résumé and claims, checks the exact final text against those sources, and refuses or flags what it cannot support.
 
-**Pipeline:** PR → `ci.yml` (lint + type + test + guardrails + smoke build) → merge to `main` → Vercel auto-deploys.
+**Pipeline:** feature branch → PR to `development` (CI + Vercel preview) → release PR `development` → `main` → Vercel deploys production.
 **License:** MIT
 
 ---
@@ -26,27 +26,30 @@ Open [http://localhost:3000](http://localhost:3000).
 ```
 Chrome Extension (MV3)                  Next.js Web App
   background/service-worker.js            app/auth/        ← login, register, OAuth
-  content/linkedin-reader.js              app/dashboard/   ← usage stats, recent drafts
-  content/auto-filler.js                  app/settings/    ← preferences, voice profile
-  popup/popup.html + popup.js             app/profile/
-  settings/settings.html
+  content/linkedin-reader.js              app/dashboard/   ← usage, activity, setup checklist
+  content/auto-filler.js                  app/profile/     ← résumé, projects, claims review
+  popup/ (side panel UI)                  app/settings/    ← preferences
+  settings/                               app/install, demo, status, privacy, terms
          │ Bearer token                          │ Cookie auth
          ▼                                       ▼
          Next.js Server (Vercel)
            proxy.ts              ← auth refresh, security headers, CSP
            app/api/extension/
-             generate/           ← POST  core generation endpoint
+             generate/           ← POST  core generation endpoint (JSON or streamed steps)
              feedback/           ← POST  approval/rejection + style learning
+             evidence/           ← GET   reviewed evidence for the picker
              config/             ← GET   user config for extension
              session/            ← GET   cookie → token bridge
-           app/api/auth/me/      ← GET   user info + usage
-           app/api/feedback/     ← POST  general feedback
-           app/api/health/       ← GET   health check
+             version/            ← GET   app + extension versions
+           app/api/{auth/me,feedback,health,billing,resumes,profile,dashboard,settings}/
+           app/api/internal/     ← daily cron jobs (cleanup, digests), CRON_SECRET only
+           modules/              ← outreach, grounding, application-answer,
+                                   candidate-context, dashboard, refund-review
                  │
-        ┌────────┼────────┐
-        ▼        ▼        ▼
-   Supabase  Anthropic  Sentry
-   (DB+Auth) (Claude)   (errors)
+        ┌────────┼────────┬─────────┐
+        ▼        ▼        ▼         ▼
+   Supabase  Anthropic  Sentry   Resend
+   (DB+Auth) (Claude)   (errors) (email)
 ```
 
 ---
@@ -57,56 +60,63 @@ Chrome Extension (MV3)                  Next.js Web App
 aletheia/
 ├── app/
 │   ├── api/
-│   │   ├── extension/{generate,feedback,config,session}/
+│   │   ├── extension/{generate,feedback,evidence,config,session,version}/
 │   │   │   ├── route.ts        ← HTTP handler
 │   │   │   ├── schema.ts       ← Zod schema (imported by route + tests)
 │   │   │   └── route.test.ts   ← schema + handler tests
-│   │   ├── {auth/me,feedback,health}/
-│   │   └── settings/
+│   │   ├── {auth/me,feedback,health,billing,resumes,profile,dashboard,settings,admin}/
+│   │   └── internal/{quality,refunds,resumes}/   ← cron routes
 │   ├── auth/{login,register,callback,forgot-password,reset-password}/
-│   ├── {dashboard,settings,profile}/
-│   ├── privacy/page.tsx          ← Privacy Policy (Phase 29)
-│   ├── terms/page.tsx            ← Terms of Service (Phase 29)
+│   ├── {dashboard,settings,profile,install,demo,status}/
+│   ├── privacy/page.tsx, terms/page.tsx
 │   └── layout.tsx, page.tsx, providers.tsx
 │
-├── ascendia-extension/          ← Chrome MV3 extension (separate from web app)
-│   ├── background/service-worker.js
-│   ├── content/{linkedin-reader.js,auto-filler.js}
-│   ├── popup/{popup.html,popup.js,popup.css,popup-core.js}
-│   ├── settings/{settings.html,settings.js,settings.css}
+├── modules/                     ← domain / application / infrastructure per area
+│   ├── outreach/                ← generation service, admission, Anthropic repository
+│   ├── grounding/               ← cited notes, emails and answers; understood answers;
+│   │                              reviewed writer and verifier; meaning rules
+│   ├── application-answer/      ← job application question handling
+│   ├── candidate-context/       ← evidence, claims, career understanding
+│   ├── dashboard/               ← activity metrics
+│   └── refund-review/           ← refund queue and receipts
+│
+├── ascendia-extension/          ← Chrome MV3 extension (separate package)
+│   ├── background/              ← service worker, auth, generation core
+│   ├── content/                 ← LinkedIn reader, auto-filler, auth bridge
+│   ├── popup/, settings/        ← side panel UI and settings page
+│   ├── lib/                     ← logger, API origin, generation stream
+│   ├── build.mjs                ← esbuild bundle (dist/, or dist-dev/ for a preview build)
 │   └── manifest.json
 │
 ├── components/
-│   ├── landing/                 ← Landing page components (Hero, Navbar, WhyAletheia, HowItWorks, Pricing, FAQ, CTA, FounderNote, Footer, FloatingSidebar)
-│   │   └── Testimonials.tsx     ← HIDDEN — re-mount in app/page.tsx once real attributed beta quotes are collected (see component docblock)
-│   ├── ShaderBackground.tsx     ← Full-viewport evergreen gradient backdrop reused across application surfaces
-│   └── AuroraBackground.tsx     ← Legacy CSS aurora shards. No active importers; kept on disk
-│
-├── public/fonts/                ← Local brand font assets
-│
-├── ascendia-extension/assets/fonts/  ← Same Flaviotte bundled into extension for popup + settings
+│   ├── landing/                 ← landing page sections
+│   └── ShaderBackground.tsx     ← full-viewport evergreen gradient backdrop
 │
 ├── lib/
 │   ├── ai/
-│   │   ├── prompts/             ← Category-specific system prompt builders
+│   │   ├── prompts/             ← prompt builders, escaping, injection heuristic
 │   │   ├── sanitizer.ts         ← sanitizeAIOutput() — content + safety filtering
-│   │   ├── ai-fingerprint-detector.ts  ← detectAIFingerprints() — 21 patterns
+│   │   ├── ai-fingerprint-detector.ts  ← style inspection
+│   │   ├── claim-extraction.ts, claim-judge.ts, career-section.ts
 │   │   └── style-analyzer.ts    ← analyzeStyle() + mergeStylePatterns()
 │   ├── supabase/{client.ts,server.ts}
 │   ├── database/types.ts        ← generated Supabase types
-│   ├── logger.ts                ← Pino → stdout (Vercel logs)
-│   ├── logger.edge.ts           ← Proxy-compatible console logger (proxy only)
+│   ├── logger.ts, logging-core.ts   ← Pino → stdout, redaction and code-only fields
+│   ├── logger.edge.ts           ← proxy-compatible logger (proxy only)
+│   ├── request-trace.ts         ← per-request timeline and root cause
+│   ├── rule-records.ts          ← stored rule codes per generation request
 │   └── cors.ts
 │
-├── supabase/migrations/         ← SQL migrations (YYYYMMDD_NNN_description.sql)
-├── proxy.ts                      ← auth session refresh + security headers + CSP nonce
-├── next.config.js
-├── vitest.config.ts
-├── vitest.guardrails.config.ts
-├── playwright.config.ts
+├── supabase/migrations/         ← SQL migrations (timestamp_description.sql)
+├── scripts/                     ← extension ZIP, request trace, policy check
+├── e2e/                         ← Playwright tests
+├── docs/
+│   ├── agents/engineering-guide.md  ← canonical engineering conventions
+│   ├── operations/              ← one contract per feature: flags, rollout, rollback
+│   └── progress.txt             ← implementation and decision log
+├── proxy.ts                     ← auth session refresh + security headers + CSP nonce
 ├── Makefile
-├── docs/agents/engineering-guide.md  ← Canonical engineering conventions
-└── AGENTS.md / CLAUDE.md         ← Thin agent-tool entry points
+└── AGENTS.md / CLAUDE.md        ← thin agent-tool entry points
 ```
 
 ---
@@ -126,15 +136,42 @@ Copy `.env.local.example` to `.env.local`.
 
 ### Optional
 
-| Variable                          | Default                       | Purpose                                                                                |
-| --------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------- |
-| `LOG_LEVEL`                       | `debug` (dev) / `info` (prod) | Pino log level                                                                         |
-| `NEXT_PUBLIC_SENTRY_DSN`          | —                             | Sentry client errors                                                                   |
-| `SENTRY_DSN`                      | —                             | Sentry server/edge errors                                                              |
-| `EXTENSION_DAILY_LIMIT`           | `30`                          | Max generation requests per user per day                                               |
-| `CREDIT_BILLING_ENABLED`          | `false`                       | Enable credit debit enforcement for generation                                         |
-| `CREDIT_BILLING_UNLIMITED_EMAILS` | `nagarjunmallesh@gmail.com`   | Comma-separated verified-auth emails that bypass credit debits for development/testing |
-| `NEXT_TELEMETRY_DISABLED`         | —                             | Set `1` to opt out of Next.js telemetry                                                |
+| Variable                                       | Default                       | Purpose                                                              |
+| ---------------------------------------------- | ----------------------------- | -------------------------------------------------------------------- |
+| `NEXT_PUBLIC_APP_URL`                          | —                             | Canonical app URL (CORS allow-list)                                  |
+| `CHROME_EXTENSION_ID` / `CHROME_EXTENSION_IDS` | —                             | Extension ids allowed to exchange a web session for a token          |
+| `CRON_SECRET`                                  | —                             | Bearer secret for `app/api/internal/*`; cron jobs refuse without it  |
+| `LOG_LEVEL`                                    | `debug` (dev) / `info` (prod) | Pino log level                                                       |
+| `NEXT_PUBLIC_SENTRY_DSN` / `SENTRY_DSN`        | —                             | Sentry browser and server errors                                     |
+| `RESEND_API_KEY` / `TRANSACTIONAL_EMAIL_FROM`  | —                             | Transactional email                                                  |
+| `EXTENSION_DAILY_LIMIT`                        | `30`                          | Generation requests per user per day                                 |
+| `GENERATION_BURST_LIMIT`                       | `6`                           | Generation starts per user per ten minutes                           |
+| `GENERATION_WORK_UNIT_LIMIT`                   | `60`                          | Output-budget work units per user per 24 hours                       |
+| `CREDIT_BILLING_ENABLED`                       | `false`                       | Enforce credit debits for generation                                 |
+| `CREDIT_BILLING_UNLIMITED_EMAILS`              | —                             | Comma-separated verified emails that bypass credit debits in testing |
+| `NEXT_TELEMETRY_DISABLED`                      | —                             | Set `1` to opt out of Next.js telemetry                              |
+
+### Feature flags
+
+Every flag defaults to off in code. A flag takes effect at build time on Vercel, so changing one needs a redeploy. Each has a contract in `docs/operations/` covering behavior, rollout and rollback.
+
+| Flag                                                         | What it turns on                                                                 |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `REVIEWED_DRAFTS_ENABLED`                                    | Drafts written only from facts the user reviewed                                 |
+| `REVIEWED_WRITER_VERIFIER_ENABLED`                           | Writer plus verifier workflow for notes and answers                              |
+| `CLAIM_INGESTION_ENABLED` (+ `NEXT_PUBLIC_` twin)            | Extract atomic claims from a project or résumé for the user to approve           |
+| `AUTO_CLAIMS_ENABLED`                                        | Judge extracted claims and approve only faithful ones                            |
+| `CITED_NOTES_ENABLED`                                        | LinkedIn notes built from approved claims with citations and one judge           |
+| `CITED_EMAILS_ENABLED`                                       | First emails and InMail built from approved claims                               |
+| `CITED_ANSWERS_ENABLED`                                      | Application answers (up to five questions) from approved claims                  |
+| `CAREER_UNDERSTANDING_ENABLED`, `UNDERSTOOD_ANSWERS_ENABLED` | Answers written from confirmed projects and résumé in full, judged by meaning    |
+| `COMPANY_CONTEXT_ENABLED`                                    | Read the page linked in the job description box and cite what the company builds |
+| `GENERATION_PROGRESS_ENABLED`                                | Stream each real server step to the extension                                    |
+| `MEANING_RULES_FLAG_ONLY`                                    | List of wording rules (or `all`) that flag a match without blocking              |
+| `RULE_RECORDS_ENABLED`                                       | Store each generation request's rule codes (no user or request id)               |
+| `NEXT_PUBLIC_RESUME_DIRECT_UPLOAD_ENABLED`                   | Direct résumé upload to private storage                                          |
+| `WELCOME_EMAIL_ENABLED`, `RECIPIENT_DIGEST_ENABLED`          | Welcome email; recipient digest for notes                                        |
+| `REFUND_REVIEW_ENABLED`, `RHETORICAL_PLANS_ENABLED`          | Refund review queue; constrained rhetorical plans                                |
 
 ---
 
@@ -153,8 +190,9 @@ make test          # unit tests, single run
 make guardrails    # guardrail tests (mandatory before lib/ai/ PRs)
 make e2e-smoke     # Playwright @smoke tests (local server, no real APIs)
 make e2e           # Run all Playwright E2E tests
-make ci            # full pipeline: lint → type-check → test → guardrails → build
+make ci            # full pipeline: audit → lint → type-check → test → guardrails → build
 make test-ext      # extension unit + integration tests
+make extension-ci  # the extension audit and validation that CI runs
 make build-ext     # extension esbuild → ascendia-extension/dist/
 make clean         # rm -rf .next coverage node_modules/.cache
 ```
@@ -162,77 +200,83 @@ make clean         # rm -rf .next coverage node_modules/.cache
 ```bash
 npm run build:extension   # build local Chrome Web Store upload artifact
                           # → ascendia-extension/dist/aletheia-extension.zip
+npm run trace -- --env preview   # print a request's timeline and root cause from Vercel logs
+npm run policy:check             # validate the engineering policy installation
 ```
 
-All targets map 1:1 to `npm run` scripts. See `Makefile`.
+See `Makefile` for every target.
 
 ---
 
 ## AI Pipeline
 
-Every message generated by `POST /api/extension/generate` passes through:
+Every draft comes from `POST /api/extension/generate`. The rule that shapes the pipeline: a draft states only what the user entered or approved, and the check is on meaning, not on matching wording.
 
-### Stage 1 — Prompt building (the moat)
+### 1 — Admission
 
-`lib/ai/prompts/linkedin-connection.ts`
-Category-specific system prompts with grounding rules, banned phrase lists (39 LinkedIn, 25 email), no-fabrication enforcement. User inputs escaped via `escapeForXmlTag()` before injection.
+Before any model call the server reserves a daily slot and checks one active generation per user, a burst limit and a 24-hour work budget. Admission fails closed: if the database check fails, the request is refused without calling the model. See `docs/operations/generation-admission.md`.
 
-### Stage 2 — Claude generation
+### 2 — Sources
 
-- Model: `claude-sonnet-4-6`
-- Temperature: 0.8
-- Max tokens: 600
-- Timeout: 30s (returns 504 on exceed)
+The request is built from sources the user owns and has reviewed: confirmed projects, the résumé, approved claims, saved motivation, the selected profile or post, and the job description. With company context on, the page linked in the job description box is read under strict bounds. All user input is escaped with `escapeForXmlTag()` and screened by an injection heuristic before it reaches a prompt.
 
-### Stage 3 — Sanitization
+### 3 — Writing and checking
 
-`sanitizeAIOutput()` in `lib/ai/sanitizer.ts`
+Which path runs depends on the category and the flags that are on:
 
-- HTML tag stripping (regex — AI output is text-only, never rendered as HTML)
-- Profanity filtering (5 pattern groups)
-- PII redaction: SSN, credit card, email (context-aware — preserved for cold email)
-- Injection blocking: `<script>`, `javascript:`, SQL/command patterns
-- Hate speech / violence → returns `success: false`
+| Output                     | Path                                                                                                                                          |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| LinkedIn connection note   | Cited note: built from approved claims with citations, read by one judge                                                                      |
+| First email, InMail        | Cited email: reason, requirement pointers and closing from approved claims                                                                    |
+| Application answers        | Understood answers: written from the user's information in full, judged by meaning, returned with what to check instead of refusing the batch |
+| Any of the above, fallback | Reviewed writer and verifier, then the earlier reviewed-draft and legacy paths                                                                |
 
-### Stage 4 — AI fingerprint stripping
+Models are constants in `modules/outreach/infrastructure/anthropic.repository.ts`; never hardcode a model string elsewhere. Every model call has a timeout.
 
-`detectAIFingerprints()` in `lib/ai/ai-fingerprint-detector.ts`
-21 regex patterns (em-dash, "hope this finds you well", corporate buzzwords, formality formulas) rewritten with human equivalents. No scoring — patterns are stripped or not.
+### 4 — Final validation
 
-### Stage 5 — Style learning (feedback loop)
+The exact final text is sanitized (`lib/ai/sanitizer.ts`: HTML stripping, PII redaction, injection and unsafe-content refusal), inspected for style without rewriting facts, validated against its sources, and held to the channel limit. A note is never truncated to fit. Invalid output fails with fair compensation; there is no hidden repair call.
 
-`POST /api/extension/feedback` synchronously inserts the `user_feedback` row (preserves eval signal even if the worker dies), then returns 200 and runs `analyzeStyle()` + `mergeStylePatterns()` fire-and-forget. Style merge updates `user_preferences.style_patterns` via atomic RPC (`increment_approved_count`). The next generate request reads style patterns + recent approved messages and injects them as `acceptedExamples` + `styleProfile` into the prompt.
+| Category              | Format                   | Limit                           |
+| --------------------- | ------------------------ | ------------------------------- |
+| `linkedin_connection` | Plain text               | 300 characters (200 on request) |
+| `cold_email`          | JSON `{ subject, body }` | Word limit per email mode       |
+| `linkedin_inmail`     | JSON `{ subject, body }` | Word limit per email mode       |
+| `yc_application`      | Up to five answers       | Word range per answer           |
 
-### Eval metadata
+### 5 — Root cause for every request
 
-Each generate response includes an `evalMetadata` blob (`promptVersion`, `model`, `temperature`, `category`, `intent`, `generationTimeMs`, `inputTokens`, `outputTokens`). The extension echoes it back on `POST /api/extension/feedback`; it's persisted in `user_feedback.metadata` for per-prompt-version regression analysis. Bump `PROMPT_VERSION` in `lib/ai/prompts/linkedin-connection.ts` on every prompt change.
+Each request records an ordered timeline of its own stages and names the first event that stopped it: the `request.trace` log event, the `X-Aletheia-Cause` response header, and `npm run trace`. Every rule logs a fixed name, never user text. Wording rules can be switched one by one from blocking to flag only, and rule codes can be stored for later analysis. See `docs/operations/rule-codes.md`.
 
-**Category constraints:**
+### 6 — Style learning (feedback loop)
 
-| Category              | Format                   | Limit     |
-| --------------------- | ------------------------ | --------- |
-| `linkedin_connection` | Plain text               | 300 chars |
-| `cold_email`          | JSON `{ subject, body }` | 150 words |
-| `linkedin_inmail`     | JSON `{ subject, body }` | 120 words |
+`POST /api/extension/feedback` synchronously inserts the `user_feedback` row, returns 200, then runs `analyzeStyle()` + `mergeStylePatterns()` fire-and-forget. Approved examples shape future prompts; they never override source support.
+
+Each generate response includes `evalMetadata` (prompt version, model, category, timing, token counts). The extension echoes it back with feedback so results can be compared per prompt version.
 
 ---
 
 ## Database
 
-**Active tables:**
+Supabase (PostgreSQL + Auth). Row level security is on for every table.
 
-| Table                   | Purpose                                                                 | Used by                            |
-| ----------------------- | ----------------------------------------------------------------------- | ---------------------------------- |
-| `profiles`              | User profile data, synced from Supabase Auth                            | Web + extension                    |
-| `generated_drafts`      | All generated messages                                                  | Web (dashboard list)               |
-| `user_feedback`         | Thumbs-up/down feedback on drafts + eval metadata                       | Extension (sync write), web (read) |
-| `user_preferences`      | Per-user settings + learned style patterns + approved/rejected counters | Web + extension                    |
-| `extension_rate_limits` | Daily rolling window per user — fail-closed gate                        | Extension generate flow            |
-| `user_inputs`           | Request history                                                         | Web app only                       |
-| `threads`               | Conversation container                                                  | Web app only                       |
-| `thread_folders`        | Organize threads                                                        | Web app only                       |
+**Main tables:**
 
-**Migrations:** Files in `supabase/migrations/` follow `YYYYMMDD_NNN_description.sql`. Apply via Supabase Dashboard SQL Editor or `supabase db push`.
+| Table                                                            | Purpose                                                          |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `profiles`, `user_preferences`                                   | Account data, settings, learned style patterns                   |
+| `user_resumes`, `resume_uploads`                                 | Résumés and the quarantined direct-upload pipeline               |
+| `candidate_evidence`, `candidate_claims`, `candidate_profiles`   | Projects, approved atomic claims, application profile            |
+| `candidate_understanding`, `understanding_build_usage`           | Stored career sections per source, and their daily build limit   |
+| `generated_drafts`, `user_feedback`                              | Drafts and thumbs-up/down feedback with eval metadata            |
+| `generation_daily_reservations`, `generation_admission_state`    | Admission: daily slots, burst and work budgets                   |
+| `extension_rate_limits`, `public_feedback_limits`                | Fail-closed rate limits                                          |
+| `user_credit_accounts`, `credit_ledger`                          | Credit billing                                                   |
+| `refund_review_cases`, `refund_review_events`, `refund_receipts` | Refund review and receipts                                       |
+| `dashboard_generation_activity`, `dashboard_activity_coverage`   | Dashboard metrics                                                |
+| `generation_rule_records`                                        | Rule codes per generation request; server-only, 90-day retention |
+
+**Migrations:** files in `supabase/migrations/` are named `<timestamp>_<description>.sql`. Apply a new migration to the development project first and to production only as part of a release. See `docs/operations/development-environment.md`.
 
 **Regenerate TypeScript types:**
 
@@ -242,7 +286,7 @@ npx supabase gen types typescript --linked > lib/database/types.ts
 
 Do not hand-edit `lib/database/types.ts`.
 
-**RLS:** Enabled on all tables. Use `createClient()` (anon) for user queries. Only use `createStatelessServiceClient()` (service role) for background jobs.
+**RLS:** use `createClient()` (anon) for user queries. Only use `createStatelessServiceClient()` (service role) for background jobs.
 
 ---
 
@@ -254,13 +298,13 @@ The Chrome extension lives in `ascendia-extension/` — separate codebase.
 
 1. `chrome://extensions`
 2. Enable "Developer mode" (top right)
-3. "Load unpacked" → select `ascendia-extension/`
+3. Run `make build-ext`, then "Load unpacked" → select `ascendia-extension/dist/`
 
 **Install in Chrome (end user):**
 
 1. Visit the deployed app and click **Get Aletheia on Chrome**.
 2. Install Aletheia from the official Chrome Web Store listing.
-3. Sign in and add a primary resume in the dashboard.
+3. Sign in, add a résumé and projects, and review the claims in the dashboard.
 
 The Chrome Web Store upload artifact is generated by `scripts/build-extension-zip.mjs`:
 
@@ -274,6 +318,9 @@ The zip is **gitignored** and written to `ascendia-extension/dist/`; it is not s
 | --------------------------------- | ----------------------------------------------------------------- |
 | `background/service-worker.js`    | Routes popup messages: generate, auth, logout                     |
 | `background/auth-core.js`         | Token lifecycle, session bridge, 20-min proactive refresh         |
+| `background/generation-core.js`   | Request building, error and root-cause handling                   |
+| `lib/generation-stream.js`        | Reads the streamed step list from the server                      |
+| `popup/generation-progress.js`    | Shows each real generation step                                   |
 | `content/linkedin-reader.js`      | Reads LinkedIn profile via `innerText`                            |
 | `content/auto-filler.js`          | Fills LinkedIn compose box with generated draft                   |
 | `popup/popup.js`                  | Main UI — triggers generation, captures feedback                  |
@@ -284,90 +331,91 @@ The zip is **gitignored** and written to `ascendia-extension/dist/`; it is not s
 
 **Auth recovery workaround:** In the same Chrome profile, open `https://www.aletheia.live` and sign in. If the extension still shows a stale connection, disconnect it, select **Connect to Aletheia**, and retry only after it reports connected.
 
-**Host permissions:** `linkedin.com`, `app.apollo.io`, `localhost:3000`, `*.vercel.app`
+**Host permissions:** `www.linkedin.com`, `app.apollo.io`, `www.aletheia.live`, `aletheia.live`. The store build reaches production only.
 
-Reload extension after any change: `chrome://extensions` → refresh icon on extension card.
+**Development build:** to test against a preview, build a copy that may also reach exactly one preview address, then load `ascendia-extension/dist-dev/` unpacked. Never upload `dist-dev/` to the store.
+
+```bash
+cd ascendia-extension && node build.mjs --dev-api-origin=https://<preview-host>
+```
+
+Every extension change needs a version bump in `manifest.json` and `package.json`; CI checks it. Rebuild and reload after any change: `chrome://extensions` → refresh icon on the extension card.
 
 ---
 
 ## Testing
 
-**235 root unit tests + 13 guardrails + 94 extension tests + 3 Playwright `@smoke`** — all co-located with source.
+As of 2026-12-30: about 5,300 server unit tests, 17 guardrail tests and 468 extension tests, co-located with source, plus Playwright browser tests in `e2e/`.
 
 ### Unit tests — `make test`
 
-| Test file                                  | Coverage                                                        |
-| ------------------------------------------ | --------------------------------------------------------------- |
-| `lib/ai/*.test.ts`                         | Sanitizer, fingerprint detector, style analyzer, prompt builder |
-| `app/api/**/*.test.ts`                     | Auth guards, CORS, all route handlers                           |
-| `app/api/extension/generate/route.test.ts` | Schema validation, business logic, error branches               |
-| `__tests__/helpers/`                       | Module mocks for Supabase + Anthropic                           |
+| Test file                       | Coverage                                                              |
+| ------------------------------- | --------------------------------------------------------------------- |
+| `lib/ai/*.test.ts`              | Sanitizer, style inspection, prompt builders, claim extraction, judge |
+| `modules/**/*.test.ts`          | Generation paths, grounding checks, admission, billing, refunds       |
+| `app/api/**/*.test.ts`          | Auth guards, CORS, schemas, route handlers                            |
+| `supabase/migrations/*.test.ts` | Migration contracts (RLS, grants, security-definer functions)         |
+| `__tests__/helpers/`            | Module mocks for Supabase + Anthropic                                 |
+
+Unit tests never call a real external API.
 
 ### Guardrail tests — `make guardrails`
 
-Mandatory before any PR touching `lib/ai/`. Adversarial sanitizer inputs:
-
-- XSS (`<script>` injection)
-- SQL injection (`UNION SELECT`, `DROP TABLE`)
-- Command injection (`| rm -rf`)
-- PII (SSN, credit card)
-- Hate speech / violence (incl. leet-speak obfuscation)
+Mandatory before any PR touching `lib/ai/`. Adversarial inputs: XSS, SQL injection, command injection, PII, hate speech and violence (including obfuscated forms), and prompt-injection phrasing.
 
 ### E2E tests — `make e2e-smoke`
 
-Playwright, Chromium, `@smoke` tag. `e2e/health.spec.ts` + `e2e/ui-smoke.spec.ts`. No real APIs. Safe with dummy env vars.
+Playwright, Chromium, `@smoke` tag. No real APIs. Safe with dummy env vars.
 
 ### Extension tests — `make test-ext`
 
-Run from `ascendia-extension/`. Covers auth core, profile extractor, popup core, and full generate-flow integration with chrome.\* API mocks.
+Run from `ascendia-extension/`. Covers auth, profile extraction, popup logic, the generation stream and the full generate flow with `chrome.*` API mocks.
 
 ### Schemas in `schema.ts`
 
-Each API route has a `schema.ts` sibling exporting the Zod schema. Imported by both `route.ts` and `route.test.ts`. Keeps tests free of Next.js routing constraints (Next.js only allows HTTP method exports from `route.ts`).
-
-```
-app/api/extension/generate/
-  schema.ts       ← export const generateRequestSchema = z.object(...)
-  route.ts        ← import { generateRequestSchema } from './schema'
-  route.test.ts   ← import { generateRequestSchema } from './schema'
-```
+Each API route has a `schema.ts` sibling exporting the Zod schema, imported by both `route.ts` and `route.test.ts`. This keeps tests free of Next.js routing constraints.
 
 ---
 
 ## CI/CD & Local Hooks
 
-Single-stage pipeline. PR-gated. Vercel auto-deploys `main` to production.
+Two long-lived branches. Vercel deploys `main` to production and `development` to a preview backed by a separate development Supabase project.
 
 ```
-feature/* → PR to main
-              └── ci.yml  (PR gate — no real APIs)
-                    lint-and-typecheck: ESLint + tsc --noEmit
-                    test: 232 unit + 13 guardrail tests
-                    smoke-test: next build + curl /api/health
+feature/* → PR to development
+              ├── ci.yml  (no real APIs)
+              │     Lint & Type Check: policy check, dependency audit, tsc, ESLint
+              │     Unit Tests: unit tests with coverage gate, guardrails, database contracts
+              │     Extension Security & Build: version bump, audit, extension tests, build
+              │     Smoke Test & Health Check: next build, health check, browser smoke checks
+              ├── engineering-policy.yml  (PR description: risk tier + verification evidence)
+              └── Vercel preview
 
-merge to main
-              └── Vercel auto-deploys → production
+development → release PR to main  (merge with "Create a merge commit")
+              └── Vercel deploys → production
 ```
 
-**Branch protection on `main`:** require 1 PR approval + all 3 `ci.yml` checks green before merge.
+Hotfixes may target `main` directly; merge `main` back into `development` afterwards.
 
-**Required GitHub Secrets:**
+**Release checklist:** apply new migrations to production, merge the release PR, set any new flags in Vercel production and redeploy, then publish the extension to the Chrome Web Store if its version changed. Details: `docs/operations/development-environment.md`.
 
-- `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (build-time)
-- `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, `SENTRY_DSN` (runtime — set in Vercel project env)
+**Branch protection on `main`:** the `ci.yml` checks must pass before merge.
 
-**Husky pre-commit:** lint-staged formats and fixes staged files, then the hook runs repository lint, type-check, unit tests, guardrails, and a production build. Extension changes additionally run the extension version policy and extension CI target.
+**PR description:** must include `Risk: <tier> — <reason>` and a Verification section with at least one `Passed:`, `Failed:`, `Blocked:` or `Not run:` line.
+
+**Husky pre-commit:** lint-staged formats and fixes staged files, then the hook runs the policy check, lint, type-check, unit tests, guardrails and a production build. Extension changes additionally run the version policy, the extension CI target and ZIP packaging.
 
 ---
 
 ## Adding a Feature
 
-1. Create `schema.ts` next to the route with your Zod schema (never inline in `route.ts`).
-2. Create `route.ts` importing from `schema.ts`.
-3. Create `route.test.ts` importing from `schema.ts` — test schema validation + handler logic.
-4. For any `lib/ai/` change: update `lib/ai/*.test.ts` and `lib/ai/*.guardrails.test.ts`.
-5. Run `make ci` — all checks must pass locally before opening PR.
-6. Open PR to `main`.
+1. Branch from the latest `development`.
+2. Create `schema.ts` next to the route with your Zod schema (never inline in `route.ts`), then `route.ts` and `route.test.ts` importing from it.
+3. Put new behavior behind a server flag that defaults to off, and write its contract in `docs/operations/`.
+4. Give each new stage and rule its own fixed log code (see `docs/operations/rule-codes.md`). Never log user text.
+5. For any `lib/ai/` change: update `lib/ai/*.test.ts` and the guardrail tests.
+6. Run `make ci` — all checks must pass locally.
+7. Open the PR against `development`.
 
 Full conventions are in `docs/agents/engineering-guide.md`.
 
@@ -473,10 +521,13 @@ Single visual language across landing, auth, dashboard, profile, settings, priva
 
 ## Monitoring & Health
 
-| System           | Trigger          | Endpoint / check                      |
-| ---------------- | ---------------- | ------------------------------------- |
-| **Health check** | Always on        | `GET /api/health`                     |
-| **Pino logging** | Always on        | JSON to stdout → Vercel function logs |
-| **Sentry**       | Set `SENTRY_DSN` | Client + server + edge error tracking |
+| System            | Trigger          | Endpoint / check                                                      |
+| ----------------- | ---------------- | --------------------------------------------------------------------- |
+| **Health check**  | Always on        | `GET /api/health`                                                     |
+| **Version**       | Always on        | `GET /api/extension/version`, `/status`                               |
+| **Pino logging**  | Always on        | JSON to stdout → Vercel function logs; codes only, no content         |
+| **Request trace** | Always on        | `request.trace` event, `X-Aletheia-Cause` header, `npm run trace`     |
+| **Rule records**  | Flag             | `generation_rule_records` table (see `docs/operations/rule-codes.md`) |
+| **Sentry**        | Set `SENTRY_DSN` | Client + server + edge error tracking                                 |
 
-Vercel function logs cover the 10–50 user MVP tier. For higher retention or log query language, add a log aggregator (Axiom, Better Stack, or Grafana Cloud Loki) by extending `lib/logger.ts` with a custom pino stream.
+Logs never contain drafts, questions, profile text, prompts, tokens or email addresses. Vercel's Hobby plan keeps function logs for a short time, which is why rule codes can be stored in the database.
