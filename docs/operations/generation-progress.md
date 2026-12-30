@@ -1,6 +1,7 @@
 # Live generation progress
 
-Server flag `GENERATION_PROGRESS_ENABLED`, default off, and extension 1.0.45 or later. The extension
+Server flag `GENERATION_PROGRESS_ENABLED`, default off in code (on in Preview and, since 2026-12-30,
+in production), and extension 1.0.45 or later. The extension
 shows each real step of a LinkedIn note, first email or InMail as the server starts it, in place of
 an elapsed timer and a time estimate.
 

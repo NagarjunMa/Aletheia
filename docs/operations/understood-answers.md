@@ -1,8 +1,8 @@
 # Understood application answers
 
 Risk: Critical — changes the prompts and the release decision for answers sent under the user's name.
-Two server flags, both default off. Not enabled anywhere yet. The migration is applied to the
-development database only.
+Two server flags, both default off in code. Both are on in the Preview scope and, since 2026-12-30,
+in production. The migration is applied to the development and production databases.
 
 | Flag                           | Default | Needs                                                                 |
 | ------------------------------ | ------- | --------------------------------------------------------------------- |
@@ -134,10 +134,12 @@ written for the test. Approved claims were not among the measured sources.
 ## Known gaps
 
 - Prompt version `understood-answer-2` and the judge rules added after the hand check are not measured.
-- The migration is applied to the development database only (2026-12-24, version `20261223120000`):
-  two tables with row level security, five policies, and the build-limit function, which `anon`
-  cannot run. The banner has not been seen in a browser.
-- The route has not been run against a live model. The measurement used the script, not the route.
+- The migration is applied to the development database (2026-12-24, version `20261223120000`) and
+  to production (2026-12-30, recorded there as version `20261230171000`): two tables with row level
+  security, five policies, and the build-limit function, which `anon` cannot run. The banner has not
+  been seen in a browser.
+- The route has run against a live model on the development preview only, by hand, with no
+  measurement. No production request has been observed. The measurement used the script, not the route.
 - A withheld answer inside a released request is still charged; only an all-withheld request is refunded.
 - An independent review found three major defects, all fixed with tests: a bracketed answer could be
   sent unjudged, checks could be cut off, and an oversized section could not be saved. The fixes have
@@ -160,6 +162,11 @@ written for the test. Approved claims were not among the measured sources.
 5. Set `CAREER_UNDERSTANDING_ENABLED=true`, redeploy, press Update on one account and read the stored rows.
 6. Set `UNDERSTOOD_ANSWERS_ENABLED=true`, redeploy, run one request and read `understood.answer.decision`.
 7. Watch for a week: withheld rate, 502 rate, median duration, cost per request.
+
+State on 2026-12-30: steps 1 to 3 are done (production version `20261230171000`). Extension 1.0.46
+is uploaded to the store and awaits approval. Both flags were set in production in one redeploy,
+with `GENERATION_WORK_UNIT_LIMIT=200`, before the checks in steps 5 and 6 were run; those checks and
+step 7 are still owed. Until the store serves 1.0.43 or later, store users stay on the earlier path.
 
 ## Rollback
 

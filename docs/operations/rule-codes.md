@@ -157,6 +157,11 @@ no user id and no request id, so a row cannot be joined to a log line or a perso
 logs `rule_record.save_failed`. The table is server-only (row
 level security, no policy) and rows older than 90 days are removed by the daily quality cleanup.
 
+State on 2026-12-30: the migration is applied to the development and production databases, and
+production runs with `RULE_RECORDS_ENABLED=true` and `MEANING_RULES_FLAG_ONLY=all`. No row has been
+seen written on Vercel yet, on preview or production. Production had no `CRON_SECRET` before this
+date, so the daily cleanups could not run there; one is set now and the first run is unconfirmed.
+
 How often each rule matched, and whether it was enforced:
 
 ```sql
