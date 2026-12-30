@@ -1,6 +1,7 @@
 # Company context from a linked page
 
-Server flag `COMPANY_CONTEXT_ENABLED`, default off. It only changes requests that already use the
+Server flag `COMPANY_CONTEXT_ENABLED`, default off in code (on in Preview and, since 2026-12-30, in
+production). It only changes requests that already use the
 cited LinkedIn note (`CITED_NOTES_ENABLED`) or the cited first email and InMail
 (`CITED_EMAILS_ENABLED`).
 

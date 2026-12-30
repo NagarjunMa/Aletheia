@@ -5,15 +5,16 @@
 Evidence claim ingestion lets users approve atomic claims extracted from a
 project or résumé, behind two flags that default off. See the
 [contract, rollback and known gaps](../operations/evidence-claim-ingestion.md).
-The migration is not applied and review is pending.
+The migration is applied to production; both flags are on there.
 Automatic claims (`AUTO_CLAIMS_ENABLED`, default off) judge extracted claims and
 approve only faithful ones after a confirmed save; its statement-length
-migration is not applied. See the "Automatic claims" section of the same document.
+migration is applied to production and the flag is on there. See the "Automatic claims" section of the same document.
 
 Understood application answers (`UNDERSTOOD_ANSWERS_ENABLED` and `CAREER_UNDERSTANDING_ENABLED`,
 both default off) write answers from the user's confirmed projects and résumé in full, judge them by
-meaning, and return what to check instead of refusing the batch. The migration is not applied and it
-has not run against a live route. See the
+meaning, and return what to check instead of refusing the batch. Released on 2026-12-30: the
+migration is applied to production and both flags are on there; it needs extension 1.0.43 or later.
+No production request has been observed yet. See the
 [contract, known gaps and enablement checklist](../operations/understood-answers.md).
 
 Cited first emails and InMail (`CITED_EMAILS_ENABLED`, default off) write the reason, requirement
@@ -27,14 +28,17 @@ cause, and give each new stage and rule its own code.
 
 Meaning rules (`MEANING_RULES_FLAG_ONLY`, default none) can be switched from blocking to flag only
 one by one, and `RULE_RECORDS_ENABLED` (default off) keeps each request's rule codes in
-`generation_rule_records`. Its migration is not applied. See the same reference.
+`generation_rule_records`. Released on 2026-12-30: the migration is applied to production, where
+`MEANING_RULES_FLAG_ONLY=all` and `RULE_RECORDS_ENABLED=true`. See the same reference.
 
 Live generation progress (`GENERATION_PROGRESS_ENABLED`, default off, extension 1.0.45) streams each
-real server step to the extension in place of an elapsed timer. See the
+real server step to the extension in place of an elapsed timer. On in production since 2026-12-30;
+streaming without buffering on Vercel is still unverified. See the
 [contract, privacy rules and known limits](../operations/generation-progress.md).
 
 Company context (`COMPANY_CONTEXT_ENABLED`, default off) reads the page a user links in the job
-description box and lets the cited note and first email cite what the company builds. See the
+description box and lets the cited note and first email cite what the company builds. On in
+production since 2026-12-30. See the
 [contract, safety bounds and known limits](../operations/company-context.md).
 
 Cited application answers (`CITED_ANSWERS_ENABLED`, default off) answer up to five
